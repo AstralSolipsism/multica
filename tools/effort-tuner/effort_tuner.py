@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Codex effort auto-tuner (OL-259 / OL-1463 / OL-1767 / OL-1794 / OL-1838 / OL-1869).
+"""Codex effort auto-tuner (OL-259 / OL-1463 / OL-1767 / OL-1794 / OL-1838 / OL-1869 / OL-2015).
 
-Reads codexradar.com's four-task intelligence-trends dataset for the models
-used by managed Codex agents and moves each agent to the cheapest reasoning
-effort level whose score is within TIE_RANGE points of the best. Each round
-rewrites the tracking issue's `## 最新状态` section in place, skipped when
-nothing changed. See README.md.
+Reads codexradar.com's five-task trend block (`codex-five-task-trend`, embedded
+in the homepage) for the models used by managed Codex agents and moves each
+agent to the reasoning effort level with the highest score; only exact ties go
+to the cheaper level. Each round rewrites the tracking issue's `## 最新状态`
+section in place, skipped when nothing changed. See README.md.
 """
 
 import argparse
@@ -23,12 +23,19 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 
 # ---- tunables (spec OL-1463 §3) ----
-TIE_RANGE = 5            # efforts scoring >= S - TIE_RANGE count as tied
 HISTORY_WINDOW_DAYS = 7
 FRESHNESS_HOURS = 72     # a model's latest batch older than this is not used
 FUTURE_TOLERANCE_HOURS = 24  # completed_at may lead the clock by at most this
-TRENDS_URL = "https://codexradar.com/data/intelligence-trends.json"
-TRENDS_SCHEMA = "intelligence-trends/1"
+# Since 2026-12-12 the site's headline total is the five-task weighted score
+# (奶龙 90 / 秦始皇 24 / 庞贝 18 / 鹈鹕 9 / 糖果 9), published only as a JSON
+# block embedded in the homepage: the newest round at the top, older ones in
+# `previous[]` oldest first. The four-task intelligence-trends.json it replaced
+# no longer tells the rungs apart (OL-2015).
+HOME_URL = "https://codexradar.com/"
+TREND_BLOCK_ID = "codex-five-task-trend"
+TREND_OPEN_TAG = '<script type="application/json" id="%s">' % TREND_BLOCK_ID
+TREND_CLOSE_TAG = "</script>"
+FIVE_TASK_PROTOCOL = "five-nailong-weighted-150-20261212"
 SCORE_MAX = 150
 USER_AGENT = "labrastro-effort-tuner/1"
 REQUEST_TIMEOUT_S = 130   # cold-cache requests hang ~2min then return 524
@@ -115,10 +122,30 @@ def run_multica(args):
     return json.loads(proc.stdout)
 
 
-def http_get_json(url, timeout=REQUEST_TIMEOUT_S):
+def http_get_text(url, timeout=REQUEST_TIMEOUT_S):
     req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
     with urllib.request.urlopen(req, timeout=timeout) as resp:
-        return json.loads(resp.read().decode("utf-8"))
+        return resp.read().decode("utf-8")
+
+
+def trend_block(html):
+    """The homepage's parsed `codex-five-task-trend` JSON block.
+
+    The block sits in a <script type="application/json"> element. JSON cannot
+    hold a literal `</script` (a browser would end the element there), so the
+    first closing tag after the opening one ends the block.
+    """
+    start = html.find(TREND_OPEN_TAG)
+    if start < 0:
+        raise TunerError("首页缺少 %s 数据块" % TREND_BLOCK_ID)
+    start += len(TREND_OPEN_TAG)
+    end = html.find(TREND_CLOSE_TAG, start)
+    if end < 0:
+        raise TunerError("首页 %s 数据块没有闭合" % TREND_BLOCK_ID)
+    try:
+        return json.loads(html[start:end])
+    except ValueError:
+        raise TunerError("首页 %s 数据块不是合法 JSON" % TREND_BLOCK_ID) from None
 
 
 def parse_ts(value):
@@ -214,55 +241,45 @@ def finite_number(value):
     return isinstance(value, int) or math.isfinite(value)
 
 
-def score_max_ok(value):
-    """Value is a numeric 150; bool is not a number and NaN/Inf never match."""
-    if not finite_number(value):
-        return False
-    return value == SCORE_MAX
-
-
 def fetch_trends(deadline, http_get=None):
-    """Fetch intelligence-trends.json with one retry and validate its envelope.
+    """Fetch the homepage and return its validated five-task trend block.
 
     Each attempt's timeout is capped by the time left before the deadline, so
     the whole fetch stays inside FETCH_BUDGET_S. Raises TunerError on a failed
-    fetch or an incompatible payload: the round then changes nothing.
+    fetch or an incompatible block: the round then changes nothing.
     """
     if http_get is None:
-        http_get = http_get_json
-    payload = None
+        http_get = http_get_text
+    html = None
     for attempt_no in (1, 2):
         left = deadline - time.monotonic()
         if left <= 0:
             break
         try:
-            payload = http_get(TRENDS_URL, timeout=min(REQUEST_TIMEOUT_S, left))
+            html = http_get(HOME_URL, timeout=min(REQUEST_TIMEOUT_S, left))
             break
         except Exception as exc:  # timeouts, 524s, DNS — all retryable
-            print("trends fetch failed (attempt %d): %s" % (attempt_no, exc),
+            print("homepage fetch failed (attempt %d): %s" % (attempt_no, exc),
                   file=sys.stderr)
-    if payload is None:
-        raise TunerError("intelligence-trends 抓取失败")
-    if not isinstance(payload, dict):
-        raise TunerError("intelligence-trends 返回格式不对：expected dict, got %s"
-                         % type(payload).__name__)
-    schema = payload.get("schema")
-    if schema != TRENDS_SCHEMA:
-        raise TunerError("intelligence-trends schema 不对：expected %s, got %s"
-                         % (safe(TRENDS_SCHEMA), safe(schema)))
-    score_max = payload.get("score_max")
-    if not score_max_ok(score_max):
-        raise TunerError("intelligence-trends score_max 不是 %d：%s"
-                         % (SCORE_MAX, safe(score_max)))
-    batches = payload.get("batches")
-    if not isinstance(batches, list):
-        raise TunerError("intelligence-trends batches 不是列表：got %s"
-                         % type(batches).__name__)
-    for batch in batches:
-        if not isinstance(batch, dict):
-            raise TunerError("intelligence-trends batches 含非对象元素：got %s"
-                             % type(batch).__name__)
-    return payload
+    if html is None:
+        raise TunerError("codexradar 首页抓取失败")
+    block = trend_block(html)
+    if not isinstance(block, dict):
+        raise TunerError("%s 返回格式不对：expected dict, got %s"
+                         % (TREND_BLOCK_ID, type(block).__name__))
+    protocol = block.get("protocol")
+    if protocol != FIVE_TASK_PROTOCOL:
+        raise TunerError("%s protocol 不对：expected %s, got %s"
+                         % (TREND_BLOCK_ID, safe(FIVE_TASK_PROTOCOL), safe(protocol)))
+    for key in ("points", "previous"):
+        if not isinstance(block.get(key), list):
+            raise TunerError("%s %s 不是列表：got %s"
+                             % (TREND_BLOCK_ID, key, type(block[key]).__name__))
+    for entry in block["previous"]:
+        if not isinstance(entry, dict):
+            raise TunerError("%s previous 含非对象元素：got %s"
+                             % (TREND_BLOCK_ID, type(entry).__name__))
+    return block
 
 
 @dataclass
@@ -271,18 +288,17 @@ class TrendBatch:
     completed: datetime | None
     points_by_model: dict
     points_valid: bool
-    score_max_valid: bool
-
-    def claims_model(self, model):
-        efforts = self.raw.get("model_efforts")
-        return model in self.points_by_model or (
-            isinstance(efforts, dict) and model in efforts)
+    protocol_valid: bool
 
 
-def prepare_batches(payload):
-    """Parse dates and index points once for selection and history."""
+def prepare_batches(block):
+    """Parse dates and index the rounds' points once for selection and history.
+
+    The block's own round is the site's newest, but every round is sorted by
+    completion here, newest first, so the order of `previous` does not matter.
+    """
     batches = []
-    for raw in payload["batches"]:
+    for raw in [block, *block["previous"]]:
         points = raw.get("points")
         points_valid = isinstance(points, list)
         by_model = {}
@@ -292,49 +308,60 @@ def prepare_batches(payload):
                 points_valid = False
                 continue
             effort = point.get("effort")
-            if not isinstance(effort, str) or not effort or "score" not in point:
+            if not isinstance(effort, str) or not effort or "score150" not in point:
                 points_valid = False
             by_model.setdefault(model, []).append(point)
         batches.append(TrendBatch(raw, parse_ts(raw.get("completed_at")), by_model,
-                                  points_valid, score_max_ok(raw.get("score_max"))))
+                                  points_valid,
+                                  raw.get("protocol") == FIVE_TASK_PROTOCOL))
     earliest = datetime.min.replace(tzinfo=timezone.utc)
     return sorted(batches, key=lambda batch: batch.completed or earliest, reverse=True)
 
 
 def latest_batch(model, batches):
-    """Pick the newest measurement, blocking a model on ambiguous timestamps."""
-    claimed = [batch for batch in batches if batch.claims_model(model)]
-    if any(batch.completed is None for batch in claimed):
-        raise TunerError("model %s: 包含该模型的批次存在无法解析的 completed_at"
-                         % model)
-    for batch in claimed:
+    """Pick a model's newest measurement, failing closed on unreadable rounds.
+
+    Rounds are newest first. A round whose completed_at cannot be parsed
+    cannot be ordered: if it mentions the model, or is broken outright, it
+    blocks the model rather than letting selection fall back to an older
+    round. The five-task data declares no per-model effort list, so a round
+    with broken points could have measured anything: met before the model's
+    newest readable round — that is, newer than it — it blocks the model too,
+    while a clearly older broken round does not veto. A readable round that
+    merely lacks the model is skipped.
+    """
+    for batch in batches:
+        if batch.completed is None and (not batch.points_valid
+                                        or model in batch.points_by_model):
+            raise TunerError("model %s: 包含该模型的批次存在无法解析的 completed_at"
+                             % model)
+    for batch in batches:
         if not batch.points_valid:
-            raise TunerError("model %s: 批次 points 结构损坏" % model)
+            raise TunerError("round %s: points 结构损坏，无法判断是否测过 %s"
+                             % (safe(batch.raw.get("round_id")), model))
         if model not in batch.points_by_model:
             continue
-        if not batch.score_max_valid:
-            raise TunerError("model %s: 最新批次 score_max 不是 %d：%s"
-                             % (model, SCORE_MAX, safe(batch.raw.get("score_max"))))
+        if not batch.protocol_valid:
+            raise TunerError("model %s: 最新批次 protocol 不是 %s：%s"
+                             % (model, FIVE_TASK_PROTOCOL, safe(batch.raw.get("protocol"))))
         return batch
     return None
 
 
-def common_efforts_for(model, batch):
-    """Efforts present in both the script table and the batch's model_efforts.
+def common_efforts_for(model, points):
+    """Efforts present in both the script table and the website's points.
 
     Returns (common, note) — common is cheapest-first; note is a disagreement
-    message (spec OL-1463 §3) or None. Single source of truth for "both sides
-    have it": used for ranking and for the 7-day peak. IGNORED_EFFORTS are
-    dropped from the website's list first, so listing one is no disagreement.
-    An omp group is then compared within OMP_EFFORTS: rungs omp cannot take
-    are no disagreement either.
+    message (spec OL-1463 §3) or None. The website's list for a model is the
+    efforts of its points in the round: the five-task data declares no
+    separate list. Single source of truth for "both sides have it": used for
+    ranking and for the 7-day peak. IGNORED_EFFORTS are dropped from the
+    website's list first, so a `persistent` point is no disagreement. An omp
+    group is then compared within OMP_EFFORTS: rungs omp cannot take are no
+    disagreement either.
     """
     base, table = scope(model)
-    model_efforts = batch.get("model_efforts")
-    raw = model_efforts.get(base) if isinstance(model_efforts, dict) else None
-    site = []
-    if isinstance(raw, list):
-        site = [e for e in raw if isinstance(e, str) and e not in IGNORED_EFFORTS]
+    site = [p["effort"] for p in points if p["effort"] not in IGNORED_EFFORTS]
     if base != model:
         site = [e for e in site if e in OMP_EFFORTS]
     common = [e for e in table if e in site]
@@ -363,7 +390,7 @@ def model_scores(model, points):
             continue
         if effort in scores:
             raise TunerError("duplicate point for %s/%s" % (model, safe(effort)))
-        score = point["score"]
+        score = point["score150"]
         if score is None:
             scores[effort] = None
             continue
@@ -378,19 +405,21 @@ def model_scores(model, points):
     return scores
 
 
-def pick_efforts(model, batch, scores):
-    """Selection rule (spec OL-1463 §3). Returns (target, S, common, notes).
+def pick_efforts(model, points, scores):
+    """Selection rule: strictly the highest score (OL-2015, no tie band).
 
-    target is None when no effort qualifies (model untouched this round).
-    Raises TunerError when a candidate score is malformed.
+    Returns (target, S, common, notes). Only levels scoring exactly S are
+    candidates, and the cheapest of those wins, so a level that merely comes
+    close never does. target is None when no effort qualifies (model untouched
+    this round). Raises TunerError when a candidate score is malformed.
     """
-    common, note = common_efforts_for(model, batch)
+    common, note = common_efforts_for(model, points)
     notes = [note] if note else []
     candidates = [e for e in common if scores.get(e) is not None]
     if not candidates:
         return None, None, common, notes
     s_max = max(scores[e] for e in candidates)
-    target = min((e for e in candidates if scores[e] >= s_max - TIE_RANGE),
+    target = min((e for e in candidates if scores[e] == s_max),
                  key=EFFORT_ORDER.index)
     return target, s_max, common, notes
 
@@ -398,39 +427,39 @@ def pick_efforts(model, batch, scores):
 def batch_best(model, batch):
     """Best usable score for `model` in one batch, or None (advisory path)."""
     base, _ = scope(model)
-    common, _ = common_efforts_for(model, batch.raw)
+    common, _ = common_efforts_for(model, batch.points_by_model.get(base, ()))
     best = None
     for point in batch.points_by_model.get(base, ()):
         if point.get("effort") not in common:
             continue
-        score = point.get("score")
+        score = point.get("score150")
         if finite_number(score) and 0 <= score <= SCORE_MAX and (best is None or score > best):
             best = score
     return best
 
 
-def degrade_peak(model, batches, compatibility_key, now):
+def degrade_peak(model, batches, parent_key, now):
     """Peak score over the last HISTORY_WINDOW_DAYS UTC days ending at now.
 
-    Only batches with the same non-empty compatibility_key count: a judge or
-    rubric change makes older scores incomparable. Historical batches whose
-    score_max is not 150 (bool included) or whose key is not a non-empty string
-    are skipped. Per UTC day, the max across that day's batches; the window is
+    Only rounds with the same non-empty parent_key count: a judge or rubric
+    change makes older scores incomparable. Historical rounds whose protocol
+    is not FIVE_TASK_PROTOCOL or whose key is not a non-empty string are
+    skipped. Per UTC day, the max across that day's rounds; the window is
     [today-6, today] regardless of staleness. Returns (peak, day) or
     (None, None).
     """
-    if not isinstance(compatibility_key, str) or not compatibility_key:
+    if not isinstance(parent_key, str) or not parent_key:
         return None, None
     today = now.astimezone(timezone.utc).date()
     cutoff = today - timedelta(days=HISTORY_WINDOW_DAYS - 1)
     days = {}
     for batch in batches:
         completed = batch.completed
-        if completed is None or not batch.score_max_valid:
+        if completed is None or not batch.protocol_valid:
             continue
-        batch_key = batch.raw.get("compatibility_key")
+        batch_key = batch.raw.get("parent_key")
         if not isinstance(batch_key, str) or not batch_key \
-                or batch_key != compatibility_key:
+                or batch_key != parent_key:
             continue
         if completed > now + timedelta(hours=FUTURE_TOLERANCE_HOURS):
             continue  # a future completion cannot be a real past measurement
@@ -590,8 +619,8 @@ def render_status(now, applied, issues, model_lines, managed):
         lines += ["**在管智能体当前档位**", *("- " + line for line in levels), ""]
     if issues:
         lines += ["**异常**", *("- " + code(msg) for msg in issues), ""]
-    lines.append("params: `tie_range=%d freshness=%dh future=%dh window=%dd`"
-                 % (TIE_RANGE, FRESHNESS_HOURS, FUTURE_TOLERANCE_HOURS,
+    lines.append("params: `freshness=%dh future=%dh window=%dd`"
+                 % (FRESHNESS_HOURS, FUTURE_TOLERANCE_HOURS,
                     HISTORY_WINDOW_DAYS))
     return lines
 
@@ -708,8 +737,9 @@ def run_round(tracking_issue, dry_run=False, multica=None, http_get=None, now=No
                 issues.append("%s；本轮未改该模型的 agent：%s" % (exc, model_agents))
                 continue
             if batch is None:
-                issues.append("model %s: intelligence-trends 中没有包含该模型的有效批次；"
-                              "本轮未改该模型的 agent：%s" % (model, model_agents))
+                issues.append("model %s: %s 中没有包含该模型的有效批次；"
+                              "本轮未改该模型的 agent：%s"
+                              % (model, TREND_BLOCK_ID, model_agents))
                 continue
             completed = batch.completed
             if completed > now + timedelta(hours=FUTURE_TOLERANCE_HOURS):
@@ -728,14 +758,15 @@ def run_round(tracking_issue, dry_run=False, multica=None, http_get=None, now=No
                 continue
             try:
                 model_points = model_scores(model, batch.points_by_model[base])
-                target, _, common, notes = pick_efforts(model, batch.raw, model_points)
+                target, _, common, notes = pick_efforts(
+                    model, batch.points_by_model[base], model_points)
             except TunerError as exc:
                 issues.append("%s；本轮未改该模型的 agent：%s" % (exc, model_agents))
                 continue
             issues.extend(notes)
             scores[model] = model_points
             targets[model] = target
-            peak = ((degrade_peak(model, batches, batch.raw.get("compatibility_key"), now))
+            peak = ((degrade_peak(model, batches, batch.raw.get("parent_key"), now))
                     if target is not None else (None, None))
             model_lines[model] = model_line(model, target, model_points, common,
                                             completed.date().isoformat(), peak)
