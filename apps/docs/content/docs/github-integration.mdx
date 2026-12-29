@@ -136,6 +136,17 @@ The architecture check on the issue and `multica issue boundary-check get <issue
 
 The traceability matrix and release check show the sources for each PR. A general reference supplies context. An approved review or QA verdict can confirm a result with `--test-passed-ref`. To satisfy the test requirement through CI alone, each required `metadata.test` entry must match one successful GitHub App check by its full name on the current commit. A green PR alone is insufficient. Use `multica issue release-check <issue-id> --history` to see the evidence recorded for earlier decisions.
 
+New QA verdicts keep the signing authority recorded at the time. Changing the assignee only changes who can sign next. Older records without that information still use the current workflow.
+
+The designated QA reviewer or a project decision-maker can request another check for specific files. Use the request ID from `multica issue verdict list <issue-id>`. An independent QA approval must reference that request and cover every requested path. Repeat `--reviewed-path` for multiple files. Each request is tracked separately from the general QA verdict.
+
+```sh
+multica issue verdict record <issue-id> --stage qa --verdict blocked --request-recheck --reviewed-path render.go --summary-file reason.txt
+multica issue verdict record <issue-id> --stage qa --verdict approved --recheck-of <request-id> --reviewed-path render.go
+```
+
+In project chat, a project decision-maker can say "Please recheck `render.go` in the checkout PR after the masking change." A Wiki Agent with permission to decide can request the check. It uses `--decision-input` to cite the member’s instruction or `--decision-reason` to explain a decision it made under delegation. An independent QA reviewer signs the result.
+
 Boundary checks skip standard libraries and ordinary third-party packages. Imports of internal code, resources and explicitly mapped packages follow the Wiki model’s directed relationships. `boundary_uncertain` means evidence is missing. The agent can run `multica issue boundary-check get <issue-id> --pr <number>`, investigate ownership and manifests at that commit, then rerun with `--changed-files`. Supply `"imports": []` only when analysis confirms there are no imports. Remaining gaps follow the project’s release policy.
 
 ## Multiple workspaces

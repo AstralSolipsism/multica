@@ -136,6 +136,17 @@ A tarefa e `multica issue boundary-check get <issue-id>` mostram as comparaçõe
 
 A matriz de rastreabilidade e a verificação de liberação mostram as fontes por PR. Uma referência geral fornece contexto. Quem revisa ou faz QA pode confirmar o resultado com `--test-passed-ref` ao aprovar. Para atender ao requisito só com CI, cada entrada obrigatória de `metadata.test` deve corresponder pelo nome completo a uma única verificação bem-sucedida do GitHub App no commit atual. O status verde da PR por si só é insuficiente. Use `multica issue release-check <issue-id> --history` para consultar as evidências registradas em decisões anteriores.
 
+Os novos pareceres de QA registram a autorização no momento da assinatura. A troca de responsável afeta apenas as próximas assinaturas. Os registros antigos sem essa informação ainda seguem o fluxo atual.
+
+A pessoa designada para QA ou quem tem poder de decisão no projeto pode solicitar nova verificação de arquivos específicos. Consulte o ID da solicitação com `multica issue verdict list <issue-id>`. A aprovação independente de QA deve citar a solicitação e cobrir todos os caminhos indicados. Repita `--reviewed-path` para cada arquivo. Cada solicitação é acompanhada separadamente do parecer geral de QA.
+
+```sh
+multica issue verdict record <issue-id> --stage qa --verdict blocked --request-recheck --reviewed-path render.go --summary-file reason.txt
+multica issue verdict record <issue-id> --stage qa --verdict approved --recheck-of <request-id> --reviewed-path render.go
+```
+
+Na conversa do projeto, quem tem poder de decisão pode pedir "Verifique novamente o arquivo `render.go` na PR de pagamento após a mudança da máscara". O agente da Wiki com permissão para decidir usa `--decision-input` para indicar a instrução original ou `--decision-reason` para justificar uma decisão tomada por delegação. Na conversa, o agente só pode solicitar a verificação. Uma pessoa independente de QA assina o resultado.
+
 A verificação ignora bibliotecas padrão e pacotes comuns de terceiros. As importações de código interno, de recursos e de pacotes mapeados explicitamente seguem a direção das relações do modelo da Wiki. `boundary_uncertain` indica falta de evidências. O agente pode executar `multica issue boundary-check get <issue-id> --pr <number>`, investigar os componentes e os manifestos do commit e repetir a verificação com `--changed-files`. Use `"imports": []` apenas se a análise confirmar que não há importações. A política de liberação do projeto se aplica às lacunas restantes.
 
 ## Múltiplos espaços de trabalho

@@ -1545,6 +1545,7 @@ type IssueReviewVerdict struct {
 	ActorID                pgtype.UUID        `json:"actor_id"`
 	TaskID                 pgtype.UUID        `json:"task_id"`
 	CreatedAt              pgtype.Timestamptz `json:"created_at"`
+	QaRecord               []byte             `json:"qa_record"`
 }
 
 type IssueSourceContext struct {

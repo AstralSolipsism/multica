@@ -29,6 +29,10 @@ func newIssueVerdictCmd() *cobra.Command {
 			f.String("pr", "", "Linked PR number or UUID (defaults to the only linked PR)")
 			f.StringArray("reviewed-path", nil, "Repository-relative file reviewed (repeatable)")
 			f.String("patch-file", "", "Read the reviewed paths from a unified diff")
+			f.Bool("request-recheck", false, "Require a scoped QA recheck (qa blocked with a summary or evidence)")
+			f.String("recheck-of", "", "Request verdict UUID covered by this QA approval")
+			c.MarkFlagsMutuallyExclusive("request-recheck", "recheck-of")
+			addWikiDecisionFlags(c)
 			f.String("summary-file", "", "UTF-8 review summary")
 			f.StringArray("evidence-ref", nil, "General issue comment or attachment UUID (repeatable)")
 			f.StringArray("test-passed-ref", nil, "Attest passing tests for this patch and contract using an issue comment or attachment UUID (repeatable)")
@@ -121,6 +125,15 @@ func runIssueVerdict(cmd *cobra.Command, args []string) error {
 			"pull_request_id": pr["pull_request_id"], "head_sha": pr["head_sha"], "base_sha": pr["base_sha"], "contract_snapshot_sha256": current.Digest,
 			"stage_kind": mustString(cmd, "stage"), "verdict": mustString(cmd, "verdict"), "reviewed_paths": paths, "evidence_refs": refs,
 		}
+		if request, _ := cmd.Flags().GetBool("request-recheck"); request {
+			body["request_recheck"] = true
+			setWikiDecisionSource(cmd, body)
+		} else if cmd.Flags().Changed("decision-input") || cmd.Flags().Changed("decision-reason") {
+			return fmt.Errorf("--decision-input and --decision-reason require --request-recheck")
+		}
+		if id := mustString(cmd, "recheck-of"); id != "" {
+			body["recheck_of"] = id
+		}
 		if passed, _ := cmd.Flags().GetStringArray("test-passed-ref"); len(passed) > 0 {
 			body["test_passed_refs"] = passed
 		}
@@ -158,11 +171,22 @@ type reviewVerdict struct {
 func printIssueVerdicts(cmd *cobra.Command, raw json.RawMessage) error {
 	type item struct {
 		reviewVerdict
-		Base                    string `json:"base_sha"`
-		Head                    string `json:"head_sha"`
-		Summary                 string
-		Latest                  bool
-		Historical              bool
+		Base          string `json:"base_sha"`
+		Head          string `json:"head_sha"`
+		Summary       string
+		Latest        bool
+		Historical    bool
+		ActorType     string   `json:"actor_type"`
+		ActorID       string   `json:"actor_id"`
+		CreatedAt     string   `json:"created_at"`
+		ReviewedPaths []string `json:"reviewed_paths"`
+		QA            *struct {
+			RequestRecheck bool   `json:"request_recheck"`
+			RecheckOf      string `json:"recheck_of"`
+			DecisionMember string `json:"decision_member_id"`
+			DecisionInput  string `json:"decision_input_id"`
+			DecisionReason string `json:"decision_reason"`
+		} `json:"qa_record"`
 		ScopeIncomplete         bool             `json:"scope_incomplete"`
 		IncrementalRecheckPaths []string         `json:"incremental_recheck_paths"`
 		AffectedClauses         []contractClause `json:"affected_clauses"`
@@ -197,6 +221,19 @@ func printIssueVerdicts(cmd *cobra.Command, raw json.RawMessage) error {
 			fmt.Fprint(out, "  historical")
 		}
 		fmt.Fprintln(out)
+		if v.QA != nil {
+			fmt.Fprintf(out, "  %s %s at %s\n", v.ActorType, v.ActorID, v.CreatedAt)
+			if v.QA.RequestRecheck {
+				fmt.Fprintln(out, "  requested QA recheck for", strings.Join(v.ReviewedPaths, ", "))
+				if v.QA.DecisionInput != "" {
+					fmt.Fprintf(out, "  member input %s by %s\n", v.QA.DecisionInput, v.QA.DecisionMember)
+				} else if v.QA.DecisionReason != "" {
+					fmt.Fprintln(out, "  agent decision ·", v.QA.DecisionReason)
+				}
+			} else if v.QA.RecheckOf != "" {
+				fmt.Fprintf(out, "  recheck of %s for %s\n", v.QA.RecheckOf, strings.Join(v.ReviewedPaths, ", "))
+			}
+		}
 		if v.Summary != "" {
 			fmt.Fprintln(out, v.Summary)
 		}

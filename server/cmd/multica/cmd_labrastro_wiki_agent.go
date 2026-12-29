@@ -12,6 +12,21 @@ import (
 
 func init() { projectCmd.AddCommand(newWikiAgentCmd()) }
 
+func addWikiDecisionFlags(cmd *cobra.Command) {
+	cmd.Flags().String("decision-input", "", "Original member instruction UUID for the Wiki Agent")
+	cmd.Flags().String("decision-reason", "", "Shareable facts and rationale for an autonomous Wiki Agent decision")
+	cmd.MarkFlagsMutuallyExclusive("decision-input", "decision-reason")
+}
+
+func setWikiDecisionSource(cmd *cobra.Command, body map[string]any) {
+	if cmd.Flags().Changed("decision-input") {
+		body["decision_input_id"] = mustString(cmd, "decision-input")
+	}
+	if cmd.Flags().Changed("decision-reason") {
+		body["decision_reason"] = mustString(cmd, "decision-reason")
+	}
+}
+
 func newWikiAgentCmd() *cobra.Command {
 	root := &cobra.Command{Use: "wiki-agent", Short: "Consult a project's Wiki Agent and review proposed changes"}
 	root.PersistentFlags().String("output", "json", "Output format (json)")

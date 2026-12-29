@@ -11,13 +11,53 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const canAnswerQARecheck = `-- name: CanAnswerQARecheck :one
+SELECT EXISTS (
+    SELECT 1 FROM issue_review_verdict
+    WHERE workspace_id = $1 AND project_id = $2 AND issue_id = $3
+      AND pull_request_kind = $4 AND pull_request_id = $5 AND id = $6
+      AND stage_kind = 'qa' AND verdict = 'blocked' AND qa_record->>'request_recheck' = 'true'
+      AND reviewed_paths <@ $7::jsonb
+      AND NOT (target_project_ids && $8::uuid[])
+)
+`
+
+type CanAnswerQARecheckParams struct {
+	WorkspaceID     pgtype.UUID   `json:"workspace_id"`
+	ProjectID       pgtype.UUID   `json:"project_id"`
+	IssueID         pgtype.UUID   `json:"issue_id"`
+	PullRequestKind string        `json:"pull_request_kind"`
+	PullRequestID   pgtype.UUID   `json:"pull_request_id"`
+	ID              pgtype.UUID   `json:"id"`
+	Paths           []byte        `json:"paths"`
+	HiddenIds       []pgtype.UUID `json:"hidden_ids"`
+}
+
+// The caller already holds the issue lock. Only an explicit response to
+// this request may discharge it, even when two requests cover the same file.
+func (q *Queries) CanAnswerQARecheck(ctx context.Context, arg CanAnswerQARecheckParams) (bool, error) {
+	row := q.db.QueryRow(ctx, canAnswerQARecheck,
+		arg.WorkspaceID,
+		arg.ProjectID,
+		arg.IssueID,
+		arg.PullRequestKind,
+		arg.PullRequestID,
+		arg.ID,
+		arg.Paths,
+		arg.HiddenIds,
+	)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const createReviewVerdict = `-- name: CreateReviewVerdict :one
 INSERT INTO issue_review_verdict (
     workspace_id, project_id, issue_id, pull_request_kind, pull_request_id, head_sha, base_sha,
     stage_kind, verdict, reviewed_paths, contract_snapshot_sha256, target_project_ids,
-    clause_versions, summary, evidence_refs, actor_type, actor_id, task_id
-) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)
-RETURNING id, workspace_id, project_id, issue_id, pull_request_kind, pull_request_id, head_sha, base_sha, stage_kind, verdict, reviewed_paths, contract_snapshot_sha256, target_project_ids, clause_versions, summary, evidence_refs, actor_type, actor_id, task_id, created_at
+    clause_versions, summary, evidence_refs, actor_type, actor_id, task_id, qa_record
+) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)
+RETURNING id, workspace_id, project_id, issue_id, pull_request_kind, pull_request_id, head_sha, base_sha, stage_kind, verdict, reviewed_paths, contract_snapshot_sha256, target_project_ids, clause_versions, summary, evidence_refs, actor_type, actor_id, task_id, created_at, qa_record
 `
 
 type CreateReviewVerdictParams struct {
@@ -39,6 +79,7 @@ type CreateReviewVerdictParams struct {
 	ActorType              string        `json:"actor_type"`
 	ActorID                pgtype.UUID   `json:"actor_id"`
 	TaskID                 pgtype.UUID   `json:"task_id"`
+	QaRecord               []byte        `json:"qa_record"`
 }
 
 func (q *Queries) CreateReviewVerdict(ctx context.Context, arg CreateReviewVerdictParams) (IssueReviewVerdict, error) {
@@ -61,6 +102,7 @@ func (q *Queries) CreateReviewVerdict(ctx context.Context, arg CreateReviewVerdi
 		arg.ActorType,
 		arg.ActorID,
 		arg.TaskID,
+		arg.QaRecord,
 	)
 	var i IssueReviewVerdict
 	err := row.Scan(
@@ -84,6 +126,7 @@ func (q *Queries) CreateReviewVerdict(ctx context.Context, arg CreateReviewVerdi
 		&i.ActorID,
 		&i.TaskID,
 		&i.CreatedAt,
+		&i.QaRecord,
 	)
 	return i, err
 }
@@ -323,7 +366,7 @@ func (q *Queries) ListReviewSquadMembers(ctx context.Context, arg ListReviewSqua
 }
 
 const listReviewVerdicts = `-- name: ListReviewVerdicts :many
-SELECT v.id, v.workspace_id, v.project_id, v.issue_id, v.pull_request_kind, v.pull_request_id, v.head_sha, v.base_sha, v.stage_kind, v.verdict, v.reviewed_paths, v.contract_snapshot_sha256, v.target_project_ids, v.clause_versions, v.summary, v.evidence_refs, v.actor_type, v.actor_id, v.task_id, v.created_at, i.creator_type, i.creator_id,
+SELECT v.id, v.workspace_id, v.project_id, v.issue_id, v.pull_request_kind, v.pull_request_id, v.head_sha, v.base_sha, v.stage_kind, v.verdict, v.reviewed_paths, v.contract_snapshot_sha256, v.target_project_ids, v.clause_versions, v.summary, v.evidence_refs, v.actor_type, v.actor_id, v.task_id, v.created_at, v.qa_record, i.creator_type, i.creator_id,
        COALESCE(r.workflow_step, t.issue_snapshot->>'workflow_step', '')::text AS claimed_step
 FROM issue_review_verdict v
 JOIN issue i ON i.workspace_id = v.workspace_id AND i.id = v.issue_id
@@ -382,6 +425,7 @@ func (q *Queries) ListReviewVerdicts(ctx context.Context, arg ListReviewVerdicts
 			&i.IssueReviewVerdict.ActorID,
 			&i.IssueReviewVerdict.TaskID,
 			&i.IssueReviewVerdict.CreatedAt,
+			&i.IssueReviewVerdict.QaRecord,
 			&i.CreatorType,
 			&i.CreatorID,
 			&i.ClaimedStep,

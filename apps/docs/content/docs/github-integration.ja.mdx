@@ -134,6 +134,17 @@ PR の紐づけ方は結果に影響しません。タイトル、ブランチ�
 
 トレーサビリティマトリクスとリリース条件の確認画面には、PR ごとにテストの根拠が表示されます。一般の参照は参考資料です。レビュー担当者または QA は承認時に `--test-passed-ref` でテストの合格を明示できます。CI だけで要件を満たすには、必須の各 `metadata.test` の完全な名前が、現在のコミットで成功した GitHub App のチェックと一対一で一致する必要があります。PR 全体の成功だけでは不十分です。`multica issue release-check <issue-id> --history` で過去の判定時に記録された根拠を確認できます。
 
+新しい QA 判定には署名時の権限の根拠が記録されます。担当者の変更は今後の署名にのみ影響します。根拠がない過去の判定は現在のワークフローで確認します。
+
+指定された QA 担当者またはプロジェクトの決定権者は特定のファイルの再確認を依頼できます。`multica issue verdict list <issue-id>` で依頼 ID を取得します。別の QA 担当者が承認する際は、その依頼を参照し、指定された全パスを含めます。複数のファイルには `--reviewed-path` を繰り返します。各依頼は QA 全体の判定とは別に記録されます。
+
+```sh
+multica issue verdict record <issue-id> --stage qa --verdict blocked --request-recheck --reviewed-path render.go --summary-file reason.txt
+multica issue verdict record <issue-id> --stage qa --verdict approved --recheck-of <request-id> --reviewed-path render.go
+```
+
+プロジェクトの決定権者は、プロジェクトチャットで「決済画面のマスクが変わったので、この PR の `render.go` を再確認してください」と依頼できます。決定権を持つ Wiki エージェントは、本人の指示を `--decision-input` で参照し、委任を受けて自ら判断した場合は `--decision-reason` で理由を記録します。チャットからできるのは依頼までで、結果には独立した QA 担当者が署名します。
+
 境界チェックでは標準ライブラリと通常のサードパーティパッケージを除外します。内部コード、リソース、明示的に対応付けたパッケージのインポートは Wiki モデルの依存方向に従って検査します。`boundary_uncertain` は判断材料の不足を示します。エージェントは `multica issue boundary-check get <issue-id> --pr <number>` で不足項目を確認し、対象コミットのファイルの所属とマニフェストを調べ、`--changed-files` で再検査できます。解析でインポートがないと確認できた場合のみ `"imports": []` を指定します。未確認の項目にはプロジェクトのリリースポリシーが適用されます。
 
 ## 複数のワークスペース

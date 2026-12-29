@@ -425,15 +425,24 @@ func (s *engineeringState) loadTraceEvidence(ctx context.Context, hidden project
 		}
 		t.restricted = list.Restricted
 		refs.collect(list.Items)
+		// Rechecks follow the PR across binding changes. Keep their original
+		// clause history separate from the current decision for each request.
+		var rechecks []clauses.Verdict
 		for _, v := range list.Items {
+			decision := v.decision()
+			if v.Latest && decision.IsRecheck() {
+				rechecks = append(rechecks, decision)
+			}
 			for _, c := range v.ClauseVersions {
 				if c.TargetProjectID != s.project.ID.String() {
 					continue
 				}
-				decision := v.decision()
 				decision.Clause = c
 				t.verdicts = append(t.verdicts, decision)
 			}
+		}
+		for i, patch := range t.patches {
+			t.patches[i].Rechecks = clauses.LatestReviews(patch.ID, rechecks).Rechecks
 		}
 	}
 	receipts, err := s.q.ListTraceabilityReceipts(ctx, db.ListTraceabilityReceiptsParams{WorkspaceID: ws, IssueIds: ids, HiddenProjectIds: hidden.IDs()})

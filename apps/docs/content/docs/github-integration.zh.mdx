@@ -136,6 +136,17 @@ PR 是怎么关联上的，不影响结果：标题、分支名和正文里的 `
 
 追溯矩阵和放行核验按 PR 列出测试依据。一般引用只提供材料。审阅人或 QA 可在通过结论中用 `--test-passed-ref` 明确确认测试结果。仅靠 CI 满足测试要求时，每个必需的 `metadata.test` 入口都要按完整名称唯一匹配当前提交上成功的 GitHub App 检查。PR 整体为绿不足以证明测试通过。用 `multica issue release-check <issue-id> --history` 可回查历次核验记录的依据。
 
+新 QA 结论会记录签署时的资格依据。换人只影响今后谁能签署。缺少这项依据的旧记录仍按当前工作流核验。
+
+指定的 QA 或项目拍板人可以对特定文件提出重验。用 `multica issue verdict list <issue-id>` 查询请求 ID。独立 QA 通过时须引用该请求并覆盖全部指定路径。多个文件可重复使用 `--reviewed-path`。每次重验和整体验收分别记录。
+
+```sh
+multica issue verdict record <issue-id> --stage qa --verdict blocked --request-recheck --reviewed-path render.go --summary-file reason.txt
+multica issue verdict record <issue-id> --stage qa --verdict approved --recheck-of <request-id> --reviewed-path render.go
+```
+
+项目拍板人可以在项目对话里说"结算页面改了遮罩，请重验这个 PR 的 `render.go`"。有裁决权的 Wiki 智能体用 `--decision-input` 引用拍板人的原话，受托自主决定时用 `--decision-reason` 说明理由。智能体在对话中只能发起重验，结果由独立 QA 签署。
+
 边界检查跳过标准库和普通第三方包。内部代码、资源和显式映射包的导入按 Wiki 模型的有向关系核验。`boundary_uncertain` 表示依据不足。智能体可运行 `multica issue boundary-check get <issue-id> --pr <number>` 查看缺项，调查对应提交的文件归属和模块清单，用 `--changed-files` 补证重跑。仅在解析确认没有导入时提供 `"imports": []`。仍未覆盖的部分沿用项目放行策略。
 
 ## 多个工作区

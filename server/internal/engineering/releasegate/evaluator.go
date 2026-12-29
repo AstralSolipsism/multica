@@ -2,6 +2,7 @@ package releasegate
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/multica-ai/multica/server/internal/engineering/boundaries"
@@ -49,6 +50,7 @@ type Input struct {
 	Expected           Patch
 	Patches            []clauses.Patch
 	BoundaryGaps       map[string]boundaries.Finding
+	RestrictedRechecks map[string]bool
 	Verdicts           []clauses.Verdict
 	IncompleteContract bool
 	OpenQuestion       bool
@@ -57,6 +59,20 @@ type Input struct {
 func (r *Result) miss(code, detail, recovery string) {
 	r.Missing = append(r.Missing, MissingItem{code, detail, recovery})
 	r.Allowed = r.Mode != "enforce"
+}
+
+const recheckRecovery = "Check the verdict list for the requested paths and ask an authorized QA reviewer to verify them independently."
+
+// The audit outlives the caller's access to the request. Keep the PR and
+// the reason, but only give the caller a direct link in the live response.
+func (r Result) AuditMissing() []MissingItem {
+	items := slices.Clone(r.Missing)
+	for i, item := range items {
+		if item.Code == "qa_recheck_required" {
+			items[i].Recovery = recheckRecovery
+		}
+	}
+	return items
 }
 
 func exempt(v *clauses.Verdict) bool {
@@ -127,6 +143,18 @@ func (p Policy) Evaluate(in Input) Result {
 		reviews := clauses.LatestReviews(patch.ID, in.Verdicts)
 		if a := reviews.Admission; a != nil && (a.Outcome == "blocked" || a.Outcome == "changes_requested") && p.RequireReview {
 			r.checkVerdict(prefix, "admission", a)
+		}
+		if in.Target != "qa" {
+			if in.RestrictedRechecks[patch.ID] {
+				r.miss("contract_unavailable", prefix+"The QA recheck covers a restricted contract.", "Ask an authorized QA reviewer to verify the requested scope.")
+			}
+			for _, id := range reviews.PendingRechecks() {
+				recovery := recheckRecovery
+				if id != "" {
+					recovery = "Verify the requested paths independently and record QA approval with --recheck-of " + id + "."
+				}
+				r.miss("qa_recheck_required", prefix+"A QA recheck is pending.", recovery)
+			}
 		}
 		if exempt(reviews.Admission) {
 			continue

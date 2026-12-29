@@ -35,5 +35,6 @@ func wikiRequestAllowed(r *http.Request, project string) bool {
 		return err == nil
 	}
 	return resource(base+"/wiki-agent/proposals/", "/decide") ||
-		resource(base+"/baseline/clauses/", "/activate") || resource("/api/issues/", "/baseline-bindings")
+		resource(base+"/baseline/clauses/", "/activate") ||
+		resource("/api/issues/", "/baseline-bindings") || resource("/api/issues/", "/verdicts")
 }
