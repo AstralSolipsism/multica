@@ -10,7 +10,7 @@
  */
 import { useMemo, useState } from "react";
 import { useIssueOpeningStore } from "@multica/core/issues/stores/issue-opening-store";
-import { IssuePeekActionsContext } from "../shared/surface/peek-context";
+import { IssuePeekActionsContext } from "../surface/peek-context";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   act,
@@ -38,7 +38,7 @@ import { renderWithI18n } from "../../test/i18n";
 import { ScrollRestorationProvider } from "../../platform";
 import { IssueSurfaceSelectionProvider } from "../surface/selection-context";
 import type { IssueSurfaceSelection } from "../surface/selection-context";
-import type { IssueCreateDefaults } from "../shared/surface/types";
+import type { IssueCreateDefaults } from "../surface/types";
 import type { ChildProgress } from "./list-row";
 import { TableView, useReleaseEditingCellOnUnmount } from "./table-view";
 

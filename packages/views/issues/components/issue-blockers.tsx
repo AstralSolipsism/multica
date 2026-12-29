@@ -25,12 +25,12 @@ import { agentListOptions, squadListOptions } from "@multica/core/workspace/quer
 import type { Issue, IssueBlocker, UpdateIssueRequest } from "@multica/core/types";
 import { AppLink } from "../../navigation";
 import { useT } from "../../i18n";
-import { IssueSidebarCollapsible, IssueSidebarSectionHeader } from "../shared/components/issue-sidebar-section";
+import { IssueSidebarCollapsible, IssueSidebarSectionHeader } from "./issue-sidebar-section";
 import { isIssueWaiting } from "../utils/waiting";
 import { issueRelations } from "../utils/relations";
-import { useStatusLabel } from "../shared/utils/status-label";
-import { useIssueStatusOptions } from "../shared/utils/status-options";
-import { StatusIcon } from "../shared/components/status-icon";
+import { useStatusLabel } from "../utils/status-label";
+import { useIssueStatusOptions } from "../utils/status-options";
+import { StatusIcon } from "./status-icon";
 import { StagePicker, maxSiblingStage } from "./pickers/stage-picker";
 
 const MARKER_MAX_ROWS = 8;

@@ -8,7 +8,7 @@ import { useIssueStatuses } from "@multica/core/issue-statuses/hooks";
 import { useActorName } from "@multica/core/workspace/hooks";
 import { ActorAvatar } from "../../common/actor-avatar";
 import { useT } from "../../i18n";
-import { useStatusLabel } from "../shared/utils/status-label";
+import { useStatusLabel } from "../utils/status-label";
 import { useIssueTriggerPreview } from "../hooks/use-issue-trigger-preview";
 
 /**

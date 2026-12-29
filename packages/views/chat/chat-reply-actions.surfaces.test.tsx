@@ -200,7 +200,7 @@ vi.mock("@multica/core/workspace/queries", () => ({
 vi.mock("@multica/core/projects/queries", () => ({
   projectListOptions: () => ({ queryKey: ["projects"] }),
 }));
-vi.mock("../issues/shared/components/pickers/assignee-picker", () => ({
+vi.mock("../issues/components/pickers/assignee-picker", () => ({
   canAssignAgent: () => true,
 }));
 vi.mock("@multica/core/api", () => ({
@@ -351,7 +351,7 @@ vi.mock("../common/row-actions-menu", () => ({
   RowActionsMenu: () => null,
   handleRowActivationKey: () => undefined,
 }));
-vi.mock("../issues/shared/components/pickers/property-picker", () => ({
+vi.mock("../issues/components/pickers/property-picker", () => ({
   PickerEmpty: () => null,
   PickerItem: () => null,
   PickerSection: () => null,

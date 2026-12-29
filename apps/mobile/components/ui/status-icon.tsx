@@ -1,7 +1,7 @@
 /**
  * Mobile StatusIcon — react-native-svg implementation.
  *
- * Geometry mirrors packages/views/issues/shared/components/status-icon.tsx (14×14
+ * Geometry mirrors packages/views/issues/components/status-icon.tsx (14×14
  * viewBox, center 7,7) so the visual identity of each issue status is
  * recognizable across web/desktop and mobile. This is a behavioral parity
  * concern: users should not get a different mental

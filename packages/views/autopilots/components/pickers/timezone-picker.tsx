@@ -6,7 +6,7 @@ import { cn } from "@multica/ui/lib/utils";
 import {
   PropertyPicker,
   PickerEmpty,
-} from "../../../issues/shared/components/pickers/property-picker";
+} from "../../../issues/components/pickers/property-picker";
 import { useT } from "../../../i18n";
 
 export interface TimezonePickerProps {

@@ -70,8 +70,8 @@ import { Toggle } from "@multica/ui/components/ui/toggle";
 import {
   PRIORITY_DISPLAY_ORDER,
 } from "@multica/core/issues/config";
-import { StatusIcon } from "../shared/components/status-icon";
-import { PriorityIcon } from "../shared/components/priority-icon";
+import { StatusIcon } from "./status-icon";
+import { PriorityIcon } from "./priority-icon";
 import {
   DATE_PRESET_LABEL_KEY,
   ChipSpan,
@@ -95,8 +95,8 @@ import type {
   ProjectStatus,
 } from "@multica/core/types";
 import { isFilterablePropertyType, propertyFilterValueKey, type PropertyFilterValue } from "@multica/core/types";
-import { ProjectIcon } from "../../projects/shared/project-icon";
-import { useProjectStatusLabels } from "../../projects/shared/labels";
+import { ProjectIcon } from "../../projects/components/project-icon";
+import { useProjectStatusLabels } from "../../projects/components/labels";
 import { ActorAvatar } from "../../common/actor-avatar";
 import { PropertyIcon } from "../../common/property-icon";
 import { sortDirectionLabelKey } from "../utils/sort-direction";
@@ -136,7 +136,7 @@ import type { WorkspaceIssueActorKind } from "@multica/core/issues/surface/scope
 import { dateOnlyToLocalDate, formatDateOnly, toDateOnly } from "@multica/core/issues/date";
 import { Tooltip, TooltipTrigger, TooltipContent } from "@multica/ui/components/ui/tooltip";
 import { useT } from "../../i18n";
-import { useStatusOptions } from "../shared/utils/status-options";
+import { useStatusOptions } from "../utils/status-options";
 import { useColumnStatuses } from "../surface/column-statuses-context";
 import { matchesPinyin } from "../../editor/extensions/pinyin-match";
 import { FILTER_ITEM_CLASS, HoverCheck } from "../../common/hover-check";

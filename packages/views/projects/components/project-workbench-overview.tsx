@@ -31,14 +31,14 @@ import type {
 } from "@multica/core/types";
 import { ActorAvatar } from "../../common/actor-avatar";
 import { ContentEditor, type ContentEditorRef } from "../../editor";
-import { PriorityIcon } from "../../issues/shared/components/priority-icon";
+import { PriorityIcon } from "../../issues/components/priority-icon";
 import { ProjectWorkflowControl } from "../../workflows/project-workflow-row";
 import { useT } from "../../i18n";
 import {
   useFormatRelativeDate,
   useProjectPriorityLabels,
   useProjectStatusLabels,
-} from "../shared/labels";
+} from "./labels";
 import { ProjectAccessControl } from "./project-access";
 import { ProjectDueDatePicker } from "./project-due-date-picker";
 import { ProjectLeadPicker } from "./project-lead-picker";

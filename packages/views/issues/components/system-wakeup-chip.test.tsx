@@ -30,7 +30,7 @@ vi.mock("@tanstack/react-query", () => ({
 vi.mock("../../common/use-viewing-timezone", () => ({
   useViewingTimezone: () => "UTC",
 }));
-vi.mock("../shared/utils/status-label", () => ({
+vi.mock("../utils/status-label", () => ({
   useStatusLabel: () => (status: string) =>
     status === "icebox" ? "Icebox" : status === "backlog" ? "Backlog" : status,
 }));

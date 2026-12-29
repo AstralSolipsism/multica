@@ -39,7 +39,7 @@ import { quickActionListOptions } from "@multica/core/quick-actions";
 import { useShortcut } from "@multica/core/shortcuts";
 import type { AgentTask, Issue } from "@multica/core/types";
 import { copyText } from "@multica/ui/lib/clipboard";
-import { useIssueActions } from "../../issues/shared/actions/use-issue-actions";
+import { useIssueActions } from "../../issues/actions/use-issue-actions";
 import { resolvedThreadRootIds, rootCommentIds } from "../../issues/components/thread-utils";
 import { canRetryRun } from "../../issues/components/retry-run-button";
 import { findSnoozedInboxIssue, snoozedInboxOptions } from "@multica/core/inbox/queries";

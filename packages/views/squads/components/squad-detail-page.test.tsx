@@ -64,10 +64,10 @@ vi.mock("@multica/core/modals", () => ({
 vi.mock("@multica/core/issue-statuses/hooks", () => ({
   useIssueStatuses: () => ({ categoryOf: () => "started", colorOf: () => undefined, iconOf: () => undefined }),
 }));
-vi.mock("../../issues/shared/utils/status-label", () => ({
+vi.mock("../../issues/utils/status-label", () => ({
   useStatusLabel: () => (status: string) => (status === "in_progress" ? "In Progress" : status),
 }));
-vi.mock("../../issues/shared/components/status-icon", () => ({ StatusIcon: () => null }));
+vi.mock("../../issues/components/status-icon", () => ({ StatusIcon: () => null }));
 vi.mock("../../common/actor-avatar", () => ({ ActorAvatar: () => null }));
 vi.mock("../../common/avatar-upload-control", () => ({
   AvatarUploadControl: () => <span data-testid="avatar-upload" />,

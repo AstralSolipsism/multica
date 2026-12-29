@@ -2,7 +2,7 @@
 
 import { subIssueCreateDefaults } from "@multica/core/issues";
 import { Checkbox } from "@multica/ui/components/ui/checkbox";
-import { useStatusLabel } from "../shared/utils/status-label";
+import { useStatusLabel } from "../utils/status-label";
 import {
   useCallback,
   useEffect,
@@ -125,16 +125,16 @@ import {
   useQueryClient,
   type UseQueryResult,
 } from "@tanstack/react-query";
-import { runConfirmIntent } from "../shared/actions/run-confirm-gate";
+import { runConfirmIntent } from "../actions/run-confirm-gate";
 import { ActorAvatar } from "../../common/actor-avatar";
 import { DeferredTooltip } from "../../common/deferred-tooltip";
 import { RelativeTime } from "../../common/relative-time";
 import { LabelChip } from "../../labels/label-chip";
 import { resolveClickIntent, useIntentNavigate } from "../../navigation";
 import { useRestoredScrollOffset, useRestoredScrollRef } from "../../platform";
-import { ProjectPicker } from "../../projects/shared/project-picker";
+import { ProjectPicker } from "../../projects/components/project-picker";
 import { useT } from "../../i18n";
-import { useIssueSurfaceActionsOptional } from "../shared/surface/actions-context";
+import { useIssueSurfaceActionsOptional } from "../surface/actions-context";
 import { useIssueSurfaceSelection } from "../surface/selection-context";
 import { CURSOR_ROW_CLASS, useIssueCursorId } from "../surface/issue-cursor";
 import {
@@ -142,14 +142,14 @@ import {
   useIssuePeekClick,
   useIssuePeekActions,
   useIssuePeekId,
-} from "../shared/surface/peek-context";
+} from "../surface/peek-context";
 
 // A peeked table row: the same opaque brand tint as a peeked list row, on the
 // cells, because pinned cells paint an opaque background over the row.
 const PEEKED_TABLE_ROW_CLASS =
   "[&>td]:bg-[color-mix(in_oklab,var(--brand)_8%,var(--background))] hover:[&>td]:bg-[color-mix(in_oklab,var(--brand)_11%,var(--background))]";
-import type { IssueCreateDefaults } from "../shared/surface/types";
-import { ProgressRing } from "../shared/components/progress-ring";
+import type { IssueCreateDefaults } from "../surface/types";
+import { ProgressRing } from "./progress-ring";
 import {
   AssigneePicker,
   DueDatePicker,
@@ -171,7 +171,7 @@ import { ListLoadMoreFooter } from "./list-load-more-footer";
 import { IssueAgentActivityIndicator } from "./issue-agent-activity-indicator";
 import { IssueBlockedMarker } from "./issue-blockers";
 import { IssueDuplicateOfMarker } from "./issue-duplicates";
-import { IssuePullRequestChips, useIssuePullRequestSummaries } from "../shared/components/pull-request-chips";
+import { IssuePullRequestChips, useIssuePullRequestSummaries } from "./pull-request-chips";
 import { issuePullRequestSummariesOptions } from "@multica/core/github";
 
 // Enough placeholder rows to cover a typical viewport; the virtualizer only

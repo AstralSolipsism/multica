@@ -21,13 +21,13 @@ import { useActorName } from "@multica/core/workspace/hooks";
 import type { Issue, IssueUnread, IssueWaitingSummaryRow, IssueWakeupSummaryRow } from "@multica/core/types";
 import { AppLink, useWarmRoute } from "../../navigation";
 import { AgentAvatarStack } from "../../agents/components/agent-avatar-stack";
-import { StatusIcon } from "../../issues/shared/components/status-icon";
+import { StatusIcon } from "../../issues/components/status-icon";
 import { StatusPicker } from "../../issues/components/pickers/status-picker";
 import { IssueActionsContextMenu } from "../../issues/actions";
-import { useIssueActions } from "../../issues/shared/actions/use-issue-actions";
+import { useIssueActions } from "../../issues/actions/use-issue-actions";
 import { type IssueAgentState, useIssueAgentState, useIssueWaitingWakeup } from "../../issues/surface/use-issue-agent-state";
 import { useWakeupText } from "../../issues/components/wakeup-presentation";
-import { useStatusLabel } from "../../issues/shared/utils/status-label";
+import { useStatusLabel } from "../../issues/utils/status-label";
 import { DeferredPopup } from "../../common/deferred-popup";
 import { useT, useTimeAgo } from "../../i18n";
 import {

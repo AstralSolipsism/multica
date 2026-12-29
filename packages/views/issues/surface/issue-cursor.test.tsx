@@ -19,7 +19,7 @@ import {
   IssuePeekIdContext,
   type IssuePeekActions,
   type IssuePeekColumns,
-} from "../shared/surface/peek-context";
+} from "./peek-context";
 import {
   IssueSurfaceSelectionProvider,
   useCreateIssueSurfaceSelection,

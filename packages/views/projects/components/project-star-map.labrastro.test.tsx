@@ -41,7 +41,7 @@ vi.mock("../../issues/dag/dag-view", async (importOriginal) => {
   };
 });
 vi.mock("../../issues/components/issue-peek", () => ({ IssuePeekHost: ({ children }: { children: React.ReactNode }) => <>{children}</> }));
-vi.mock("../../issues/shared/surface/peek-context", () => ({ useIssuePeekActions: () => ({ open: vi.fn() }) }));
+vi.mock("../../issues/surface/peek-context", () => ({ useIssuePeekActions: () => ({ open: vi.fn() }) }));
 
 function renderStarMap(search: string) {
   const push = vi.fn();

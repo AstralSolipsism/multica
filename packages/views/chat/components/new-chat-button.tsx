@@ -11,7 +11,7 @@ import {
   PickerItem,
   PickerSection,
   PropertyPicker,
-} from "../../issues/shared/components/pickers/property-picker";
+} from "../../issues/components/pickers/property-picker";
 import { matchesPinyin } from "../../editor/extensions/pinyin-match";
 import type { Agent } from "@multica/core/types";
 import { isAgentRuntimeBound } from "@multica/core/agents";

@@ -81,7 +81,7 @@ import {
 } from "../../inbox/components/use-leave-inbox-row";
 import { useKeptInboxRowText } from "../../inbox/components/inbox-kept-actions";
 import { StatusIcon } from "../../issues/components";
-import { useStatusLabel } from "../../issues/shared/utils/status-label";
+import { useStatusLabel } from "../../issues/utils/status-label";
 import {
   PANEL_ROW_CLASS,
   PanelLink,

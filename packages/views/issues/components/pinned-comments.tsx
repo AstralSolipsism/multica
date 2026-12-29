@@ -5,7 +5,7 @@ import { useActorName } from "@multica/core/workspace/hooks";
 import type { TimelineEntry } from "@multica/core/types";
 import { ActorAvatar } from "../../common/actor-avatar";
 import { useT, useTimeAgo } from "../../i18n";
-import { descriptionPreview } from "../shared/components/description-preview";
+import { descriptionPreview } from "./description-preview";
 
 /**
  * The issue's pinned comments, one row each, above the timeline. A row jumps

@@ -15,7 +15,7 @@ import { useWorkspaceId } from "@multica/core/hooks";
 import { ActorAvatar } from "../../../common/actor-avatar";
 import { useT } from "../../../i18n";
 import { matchesPinyin } from "../../../editor/extensions/pinyin-match";
-import { PropertyPicker, PickerItem, PickerSection, PickerEmpty } from "../../shared/components/pickers/property-picker";
+import { PropertyPicker, PickerItem, PickerSection, PickerEmpty } from "./property-picker";
 
 /**
  * Toggles one reference inside a `multi_actor` value and returns the next

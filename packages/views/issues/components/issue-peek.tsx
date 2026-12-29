@@ -68,7 +68,7 @@ import {
   type IssuePeekOrigin,
   type IssuePeekPosition,
   type IssuePeekState,
-} from "../shared/surface/peek-context";
+} from "../surface/peek-context";
 
 const NEXT_KEY = createShortcutChord("J");
 const PREV_KEY = createShortcutChord("K");

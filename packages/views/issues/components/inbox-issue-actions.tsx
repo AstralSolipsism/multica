@@ -11,11 +11,11 @@ import type { Issue, QuickAction, UpdateIssueRequest } from "@multica/core/types
 import { ActorAvatar } from "../../common/actor-avatar";
 import { ActionShortcutKeycaps } from "../../common/shortcut-keycaps";
 import { useT } from "../../i18n";
-import { useStatusLabel } from "../shared/utils/status-label";
-import { AssigneePicker } from "../shared/components/pickers/assignee-picker";
+import { useStatusLabel } from "../utils/status-label";
+import { AssigneePicker } from "./pickers/assignee-picker";
 import { StatusPicker } from "./pickers/status-picker";
-import { QuickActionsMenu } from "../shared/components/quick-actions-section";
-import { StatusIcon } from "../shared/components/status-icon";
+import { QuickActionsMenu } from "./quick-actions-section";
+import { StatusIcon } from "./status-icon";
 import { ISSUE_BAR_HIDE_LABEL, type IssueBarContainer } from "./issue-bar-container";
 
 type IssueBarActionsProps = {

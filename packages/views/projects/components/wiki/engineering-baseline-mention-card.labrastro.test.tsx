@@ -9,7 +9,7 @@ import { renderWithI18n } from "../../../test/i18n";
 import { RichContent } from "../../../rich-content/rich-content";
 import { MentionSchema } from "../../../editor/schema/mention";
 import { parseWorkspaceEntityLink } from "../../../editor/utils/link-handler";
-import { stripMentionMarkdown } from "../../../issues/shared/utils/strip-mention-markdown";
+import { stripMentionMarkdown } from "../../../issues/utils/strip-mention-markdown";
 import { plainWikiExcerpt } from "./engineering-baseline-excerpt";
 import { parseWikiMentionHref } from "./labrastro-wiki-link";
 

@@ -29,7 +29,7 @@ vi.mock("@multica/core/modals", () => {
   const state = { open: relationMocks.openModal };
   return { useModalStore: Object.assign((selector: (s: typeof state) => unknown) => selector(state), { getState: () => state }) };
 });
-vi.mock("../shared/utils/status-options", () => ({ useIssueStatusOptions: () => ({ options: [], workflow: null }) }));
+vi.mock("../utils/status-options", () => ({ useIssueStatusOptions: () => ({ options: [], workflow: null }) }));
 vi.mock("../../navigation", () => ({
   AppLink: ({ children, href, className }: { children: React.ReactNode; href: string; className?: string }) => <a href={href} className={className}>{children}</a>,
 }));

@@ -8,7 +8,7 @@ import { locateComment, splitCommentSections } from "@multica/core/projects/quer
 import fixtures from "../../../../../server/internal/engineering/testdata/anchors.json";
 import { WikiMarkdown } from "./engineering-baseline-markdown";
 import { indexWikiCommentText, wikiSelectionAnchor } from "./engineering-baseline-comment-text";
-import { IssueChip } from "../../../issues/shared/components/issue-chip";
+import { IssueChip } from "../../../issues/components/issue-chip";
 import { renderWithI18n } from "../../../test/i18n";
 
 const WS = "11111111-1111-4111-8111-111111111111";
@@ -35,7 +35,7 @@ vi.mock("../../../issues/hooks", () => ({
 }));
 // The card shell (AppLink + hover/menu) needs router contexts the anchor
 // harness does not provide; the chip itself is the text-index surface.
-vi.mock("../../../issues/shared/components/issue-mention-card", () => ({
+vi.mock("../../../issues/components/issue-mention-card", () => ({
   IssueMentionCard: ({ issueId, fallbackLabel }: { issueId: string; fallbackLabel?: string }) => (
     <IssueChip issueId={issueId} fallbackLabel={fallbackLabel} />
   ),

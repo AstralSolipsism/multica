@@ -12,12 +12,12 @@ import { ArrowLeft, Check, LoaderCircle } from "@multica/ui/icons";
 import { ContentEditor, type ContentEditorRef } from "../../../editor";
 import { RichContent } from "../../../rich-content";
 import { useT } from "../../../i18n";
-import { blockedShortReasonLabel } from "../../../issues/shared/blocked-trigger-copy";
+import { blockedShortReasonLabel } from "../../../issues/blocked-trigger-copy";
 import { ActorAvatar } from "../../../common/actor-avatar";
 import { plainWikiExcerpt } from "./engineering-baseline-excerpt";
 import { WikiIssueButtons, WikiThreadIssue, type OpenWikiIssue } from "./engineering-baseline-issue-actions";
-import { IssueMentionCard } from "../../../issues/shared/components/issue-mention-card";
-import { useFormatRelativeDate } from "../../shared/labels";
+import { IssueMentionCard } from "../../../issues/components/issue-mention-card";
+import { useFormatRelativeDate } from "../labels";
 
 export type WikiDiscussion = { mode: "outline" } | { mode: "list" } | { mode: "thread"; id: string; siblings?: string[] } | { mode: "compose"; anchor: WikiCommentAnchor };
 

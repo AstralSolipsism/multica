@@ -18,7 +18,7 @@ import { PageHeader } from "../../layout/page-header";
 import { OBJECT_PAGE_BODY, ObjectSection } from "../../layout/object-page";
 import { TitleEditor, ContentEditor, ReadonlyContent } from "../../editor";
 import { useT } from "../../i18n";
-import { ProjectIcon } from "../shared/project-icon";
+import { ProjectIcon } from "./project-icon";
 import { ProjectResourcesSection } from "./project-resources-section";
 
 const TAB_TRIGGER_CLASS = "h-full rounded-none px-2.5";

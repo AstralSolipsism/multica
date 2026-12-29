@@ -36,10 +36,10 @@ import { useT } from "../i18n";
 import {
   AssigneePicker,
   useRecordAssigneePick,
-} from "../issues/shared/components/pickers/assignee-picker";
+} from "../issues/components/pickers/assignee-picker";
 import { StatusPicker } from "../issues/components/pickers/status-picker";
-import { StatusIcon } from "../issues/shared/components/status-icon";
-import { useStatusLabel } from "../issues/shared/utils/status-label";
+import { StatusIcon } from "../issues/components/status-icon";
+import { useStatusLabel } from "../issues/utils/status-label";
 import { CreateRunHint } from "../issues/components/create-run-hint";
 import { useOptionalNavigation } from "../navigation";
 import {

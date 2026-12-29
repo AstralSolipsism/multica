@@ -29,8 +29,8 @@ import { useWorkspacePaths, issueRouteRef } from "@multica/core/paths";
 import type { Issue, PinnedItem } from "@multica/core/types";
 import { AppLink } from "../../navigation";
 import { IssueActionsContextMenu } from "../../issues/actions";
-import { useStatusLabel } from "../../issues/shared/utils/status-label";
-import { ProjectIcon } from "../../projects/shared/project-icon";
+import { useStatusLabel } from "../../issues/utils/status-label";
+import { ProjectIcon } from "../../projects/components/project-icon";
 import { useT } from "../../i18n";
 import {
   PANEL_ROW_CLASS,

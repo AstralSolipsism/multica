@@ -23,7 +23,7 @@ import {
   useIssuePeekId,
   type IssuePeekColumns,
   type IssuePeekPosition,
-} from "../shared/surface/peek-context";
+} from "./peek-context";
 import { useIssueSurfaceSelection, type IssueSurfaceSelection } from "./selection-context";
 
 /**

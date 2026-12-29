@@ -10,7 +10,7 @@ import { cn } from "@multica/ui/lib/utils";
 import { DragStrip } from "@multica/views/platform";
 import { STATUS_CONFIG } from "@multica/core/issues/config";
 import type { BuiltInIssueStatus } from "@multica/core/types";
-import { StatusIcon } from "../../issues/shared/components/status-icon";
+import { StatusIcon } from "../../issues/components/status-icon";
 import { ProviderLogo } from "../../runtimes/components/provider-logo";
 import { useT } from "../../i18n";
 

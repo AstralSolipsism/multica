@@ -11,7 +11,7 @@ import type { NavigationAdapter } from "../navigation/types";
 import {
   CurrentIssueRenderContextProvider,
   type CurrentIssueRenderContextValue,
-} from "../issues/shared/current-issue-render-context";
+} from "../issues/current-issue-render-context";
 
 const resolvedIssues = vi.hoisted(() => ({
   current: null as Issue | null,
@@ -26,7 +26,7 @@ vi.mock("../issues/hooks", () => ({
   },
 }));
 
-vi.mock("../issues/shared/components/issue-chip", () => ({
+vi.mock("../issues/components/issue-chip", () => ({
   useChipIssue: () => undefined,
   IssueChip: ({
     issueId,
@@ -45,7 +45,7 @@ vi.mock("../issues/shared/components/issue-chip", () => ({
   ),
 }));
 
-vi.mock("../issues/shared/components/issue-hover-card", () => ({
+vi.mock("../issues/components/issue-hover-card", () => ({
   IssueHoverCard: ({ children }: { children: React.ReactNode }) => <>{children}</>,
 }));
 

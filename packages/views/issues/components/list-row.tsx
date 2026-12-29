@@ -34,21 +34,21 @@ import {
   StartDatePicker,
   DueDatePicker,
 } from "./pickers";
-import { IssueProjectPicker } from "../../projects/shared/issue-project-picker";
-import { ProjectIcon } from "../../projects/shared/project-icon";
-import { PriorityIcon } from "../shared/components/priority-icon";
-import { StatusIcon } from "../shared/components/status-icon";
-import { ProgressRing } from "../shared/components/progress-ring";
+import { IssueProjectPicker } from "../../projects/components/issue-project-picker";
+import { ProjectIcon } from "../../projects/components/project-icon";
+import { PriorityIcon } from "./priority-icon";
+import { StatusIcon } from "./status-icon";
+import { ProgressRing } from "./progress-ring";
 import { IssueActionsContextMenu } from "../actions";
-import { runConfirmIntent } from "../shared/actions/run-confirm-gate";
+import { runConfirmIntent } from "../actions/run-confirm-gate";
 import { LabelChip } from "../../labels/label-chip";
 import { CustomStatusChip } from "./custom-status-chip";
 import { IssueBlockedMarker } from "./issue-blockers";
 import { IssueDuplicateOfMarker } from "./issue-duplicates";
 import { IssueParkedMarker } from "./issue-standby-banner";
 import { IssueAgentActivityIndicator } from "./issue-agent-activity-indicator";
-import { IssuePullRequestChips, useIssuePullRequestSummaries } from "../shared/components/pull-request-chips";
-import { useIssueSurfaceActionsOptional } from "../shared/surface/actions-context";
+import { IssuePullRequestChips, useIssuePullRequestSummaries } from "./pull-request-chips";
+import { useIssueSurfaceActionsOptional } from "../surface/actions-context";
 import { useIssueSurfaceSelection } from "../surface/selection-context";
 import { CURSOR_ROW_CLASS, useIsIssueCursor } from "../surface/issue-cursor";
 import {
@@ -56,8 +56,8 @@ import {
   PEEK_TARGET_ATTR,
   useIsIssuePeeked,
   useIssuePeekLinkProps,
-} from "../shared/surface/peek-context";
-import { useStatusLabel } from "../shared/utils/status-label";
+} from "../surface/peek-context";
+import { useStatusLabel } from "../utils/status-label";
 import { Checkbox } from "@multica/ui/components/ui/checkbox";
 import { useLocale, useT } from "../../i18n";
 import {

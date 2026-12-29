@@ -60,7 +60,7 @@ vi.mock("@multica/core/paths", async (importOriginal) => ({
   useWorkspaceSlug: () => "acme",
 }));
 
-vi.mock("../issues/shared/components/issue-mention-card", () => ({
+vi.mock("../issues/components/issue-mention-card", () => ({
   IssueMentionCard: ({ issueId }: { issueId: string }) => (
     <span data-testid="issue-chip">{issueId}</span>
   ),

@@ -11,7 +11,7 @@ import { DAG_OVERVIEW_SIZE } from "./dag-constants";
 import type { DagOverviewFlowNode } from "./dag-scene-flow";
 import type { IssueStatusCategory } from "@multica/core/types";
 import { IssueCostBadge } from "../components/issue-cost-badge";
-import { StatusIcon } from "../shared/components/status-icon";
+import { StatusIcon } from "../components/status-icon";
 import { DagRunBadge } from "./dag-task-card";
 
 /**

@@ -3,9 +3,9 @@
 import { useState } from "react";
 import type { IssuePriority, UpdateIssueRequest } from "@multica/core/types";
 import { PRIORITY_DISPLAY_ORDER, PRIORITY_CONFIG } from "@multica/core/issues/config";
-import { PriorityIcon } from "../../shared/components/priority-icon";
+import { PriorityIcon } from "../priority-icon";
 import { DeferredPopup } from "../../../common/deferred-popup";
-import { PropertyPicker, PickerItem, PICKER_TRIGGER_CLASS } from "../../shared/components/pickers/property-picker";
+import { PropertyPicker, PickerItem, PICKER_TRIGGER_CLASS } from "./property-picker";
 import { useT } from "../../../i18n";
 
 interface PriorityPickerProps {

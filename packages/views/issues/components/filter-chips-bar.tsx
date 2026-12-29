@@ -4,7 +4,7 @@ import { useEngineeringChip } from "./engineering-milestone-filter";
 import { AnimatePresence, motion, useIsPresent } from "motion/react";
 import { useReducedMotion } from "@multica/core/appearance";
 import { useIssueStatuses } from "@multica/core/issue-statuses/hooks";
-import { useStatusLabel } from "../shared/utils/status-label";
+import { useStatusLabel } from "../utils/status-label";
 import { useMemo, type ReactNode, type Ref } from "react";
 import {
   UI_EASE_IN,
@@ -59,10 +59,10 @@ import {
 } from "@multica/core/issues/stores/filter-tree";
 import { DATE_PRESET_LABEL_KEY, DUE_DATE_LABEL_KEY, RELATION_LABEL_KEY } from "./filter-field-options";
 import { usePropertyValueName } from "./property-filter-options";
-import { StatusIcon } from "../shared/components/status-icon";
-import { PriorityIcon } from "../shared/components/priority-icon";
+import { StatusIcon } from "./status-icon";
+import { PriorityIcon } from "./priority-icon";
 import { ActorAvatar } from "../../common/actor-avatar";
-import { useProjectStatusLabels } from "../../projects/shared/labels";
+import { useProjectStatusLabels } from "../../projects/components/labels";
 import { useT } from "../../i18n";
 import { paletteColor } from "@multica/core/appearance";
 

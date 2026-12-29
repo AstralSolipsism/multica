@@ -58,7 +58,7 @@ import {
   useAppOrigin,
   useOptionalNavigation,
 } from "../navigation";
-import { IssueMentionCard } from "../issues/shared/components/issue-mention-card";
+import { IssueMentionCard } from "../issues/components/issue-mention-card";
 import { useResolveIssueIdentifier } from "../issues/hooks";
 import { ProjectMentionCard } from "../projects/components/project-mention-card";
 import { DocMentionCard } from "../docs/components/doc-mention-card";

@@ -6,7 +6,7 @@ import { ArrowRight } from "@multica/ui/icons";
 import { cn } from "@multica/ui/lib/utils";
 import type { IssueStatusCategory } from "@multica/core/types";
 import { useViewStoreApi } from "@multica/core/issues/stores/view-store-context";
-import { StatusIcon } from "../shared/components/status-icon";
+import { StatusIcon } from "../components/status-icon";
 import { useT } from "../../i18n";
 import { DAG_GROUP_HEADER_HEIGHT, DAG_STAGE_HEADER_HEIGHT } from "./dag-constants";
 import type { DagFrameFlowNode } from "./dag-scene-flow";

@@ -91,13 +91,13 @@ import { runDeliveryBadgesOptions } from "@multica/core/message-delivery/queries
 import { RunDeliveryBadges, type RunBadges } from "../../message-delivery/components/run-delivery-badges";
 import { useRunHistoryDeliveryHost } from "./run-history-delivery-host";
 import { AgentPicker } from "./pickers/agent-picker";
-import { ProjectPicker } from "../../projects/shared/project-picker";
-import { ProjectIcon } from "../../projects/shared/project-icon";
+import { ProjectPicker } from "../../projects/components/project-picker";
+import { ProjectIcon } from "../../projects/components/project-icon";
 import {
   PickerEmpty,
   PickerItem,
   PropertyPicker,
-} from "../../issues/shared/components/pickers/property-picker";
+} from "../../issues/components/pickers/property-picker";
 import { matchesPinyin } from "../../editor/extensions/pinyin-match";
 import {
   OBJECT_PAGE_BODY,

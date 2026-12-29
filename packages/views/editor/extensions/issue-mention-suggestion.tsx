@@ -32,7 +32,7 @@ import type {
   SearchIssueResult,
 } from "@multica/core/types";
 import { cn } from "@multica/ui/lib/utils";
-import { StatusIcon } from "../../issues/shared/components/status-icon";
+import { StatusIcon } from "../../issues/components/status-icon";
 import {
   isPickerAcceptKey,
   pickerNavigationDirection,

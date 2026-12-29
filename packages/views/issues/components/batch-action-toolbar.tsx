@@ -44,18 +44,18 @@ import { CustomPropertyValueInput } from "./pickers/custom-property-picker";
 import { BatchMenuItems, sharedPropertyValue, useCopyIssueLinks, type BatchEditor } from "./batch-menu-items";
 import { useBatchResultToast } from "./batch-result-toast";
 import { contextPrimitives, dropdownPrimitives } from "../../common/menu-primitives";
-import { useRegisterIssueBatchMenu } from "../shared/actions/issue-actions-context-menu";
-import { resolveStatusCategory, runConfirmIntent } from "../shared/actions/run-confirm-gate";
+import { useRegisterIssueBatchMenu } from "../actions/issue-actions-context-menu";
+import { resolveStatusCategory, runConfirmIntent } from "../actions/run-confirm-gate";
 import {
   captureBatchIssueUndoSnapshot,
   pushBatchIssueUndo,
   useOptionalQueryClient,
-} from "../shared/actions/issue-undo";
+} from "../actions/issue-undo";
 import { IssuePickerModal } from "../../modals/issue-picker-modal";
-import { ProjectPicker } from "../../projects/shared/project-picker";
+import { ProjectPicker } from "../../projects/components/project-picker";
 import { useT } from "../../i18n";
 import { CollectionBatchBar } from "../../layout/collection-list";
-import { useIssueSurfaceActionsOptional } from "../shared/surface/actions-context";
+import { useIssueSurfaceActionsOptional } from "../surface/actions-context";
 import { useIssueSurfaceSelection } from "../surface/selection-context";
 import { useRegisterCommandBarContext } from "../../search/register-context";
 

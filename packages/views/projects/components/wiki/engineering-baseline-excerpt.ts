@@ -1,4 +1,4 @@
-import { stripMentionMarkdown } from "../../../issues/shared/utils/strip-mention-markdown";
+import { stripMentionMarkdown } from "../../../issues/utils/strip-mention-markdown";
 import { parseWikiMarkdown } from "@multica/core/projects/wiki-markdown";
 import { parseWikiLinkRaw } from "@multica/core/projects/wikilink-resolution";
 import type { Nodes } from "mdast";

@@ -53,7 +53,7 @@ vi.mock("../common/actor-avatar", () => ({
   ActorAvatar: () => null,
 }));
 
-vi.mock("../issues/shared/components/pickers/assignee-picker", () => ({
+vi.mock("../issues/components/pickers/assignee-picker", () => ({
   canAssignAgent: () => true,
   AssigneePicker: ({
     onUpdate,

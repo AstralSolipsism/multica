@@ -36,7 +36,7 @@ vi.mock("@multica/core/paths", () => ({
   useWorkspaceSlug: () => "acme",
 }));
 
-vi.mock("../../issues/shared/components/issue-mention-card", () => ({
+vi.mock("../../issues/components/issue-mention-card", () => ({
   IssueMentionCard: ({ issueId, fallbackLabel }: { issueId: string; fallbackLabel?: string }) => (
     <span>{fallbackLabel ?? issueId}</span>
   ),

@@ -1,6 +1,6 @@
 import type { IssueStatus } from "@multica/core/types";
 import { CirclePause } from "@multica/ui/icons";
-import { StatusIcon } from "../shared/components/status-icon";
+import { StatusIcon } from "./status-icon";
 import { useWorkspaceId } from "@multica/core/hooks";
 import { useIssueStatuses } from "@multica/core/issue-statuses/hooks";
 import { NumberFlow } from "@multica/ui/components/ui/number-flow";
@@ -10,7 +10,7 @@ import {
   TooltipTrigger,
 } from "@multica/ui/components/ui/tooltip";
 import { useT } from "../../i18n";
-import { useStatusLabel } from "../shared/utils/status-label";
+import { useStatusLabel } from "../utils/status-label";
 
 export function StatusHeading({
   status,

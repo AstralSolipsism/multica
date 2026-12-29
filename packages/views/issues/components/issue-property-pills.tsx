@@ -2,7 +2,7 @@
 
 import type { Issue, UpdateIssueRequest } from "@multica/core/types";
 import { PillButton } from "../../common/pill-button";
-import { ProjectPicker } from "../../projects/shared/project-picker";
+import { ProjectPicker } from "../../projects/components/project-picker";
 import {
   AssigneePicker,
   DueDatePicker,

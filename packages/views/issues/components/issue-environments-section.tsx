@@ -81,7 +81,7 @@ import {
   runOrdinals,
 } from "./environment-model";
 import { EnvironmentStartMenu, type DeclaredState } from "./environment-start-menu";
-import { IssueSidebarCollapsible, IssueSidebarSectionHeader } from "../shared/components/issue-sidebar-section";
+import { IssueSidebarCollapsible, IssueSidebarSectionHeader } from "./issue-sidebar-section";
 import { useSidebarRevealMotion } from "./use-sidebar-reveal-motion";
 
 type IssuesT = ReturnType<typeof useT<"issues">>["t"];

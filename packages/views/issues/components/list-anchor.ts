@@ -1,5 +1,5 @@
 import { createContext, useLayoutEffect, useRef } from "react";
-import { PEEK_TARGET_ATTR } from "../shared/surface/peek-context";
+import { PEEK_TARGET_ATTR } from "../surface/peek-context";
 
 export type ListAnchor = { id: string; offset: number };
 export const ListAnchorContext = createContext<ListAnchor | null>(null);

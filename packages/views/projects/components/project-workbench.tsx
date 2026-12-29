@@ -69,11 +69,11 @@ import {
   nextTogglePeekState,
   type IssuePeekActions,
   type IssuePeekState,
-} from "../../issues/shared/surface/peek-context";
+} from "../../issues/surface/peek-context";
 import { IssueViewHeader } from "../../issue-views/view-header";
 import { PAGE_GUTTER } from "../../layout/page-header";
 import { useT } from "../../i18n";
-import { ArchivedProjectNotice, ArchivedProjectTag } from "../shared/project-archive";
+import { ArchivedProjectNotice, ArchivedProjectTag } from "./project-archive";
 import { ProjectWorkbenchChat } from "./project-workbench-chat";
 import { createOverviewDraft } from "@multica/core/projects";
 import { ProjectWorkbenchOverview } from "./project-workbench-overview";

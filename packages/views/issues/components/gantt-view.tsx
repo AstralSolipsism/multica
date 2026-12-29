@@ -24,11 +24,11 @@ import {
   useIsIssuePeeked,
   useIssuePeekActions,
   useIssuePeekLinkProps,
-} from "../shared/surface/peek-context";
+} from "../surface/peek-context";
 import { ActorAvatar } from "../../common/actor-avatar";
-import { ProjectIcon } from "../../projects/shared/project-icon";
-import { StatusIcon } from "../shared/components/status-icon";
-import { PriorityIcon } from "../shared/components/priority-icon";
+import { ProjectIcon } from "../../projects/components/project-icon";
+import { StatusIcon } from "./status-icon";
+import { PriorityIcon } from "./priority-icon";
 import { IssueActionsContextMenu } from "../actions";
 import { sortIssues } from "../utils/sort";
 import { useLocale, useT } from "../../i18n";

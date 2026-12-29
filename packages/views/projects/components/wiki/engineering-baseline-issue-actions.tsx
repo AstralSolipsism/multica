@@ -14,7 +14,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from "@multica/ui/components/ui/input";
 import { Compass, Link2, Unlink } from "@multica/ui/icons";
 import { useT } from "../../../i18n";
-import { IssueMentionCard } from "../../../issues/shared/components/issue-mention-card";
+import { IssueMentionCard } from "../../../issues/components/issue-mention-card";
 import { IssuePickerModal } from "../../../modals/issue-picker-modal";
 import { AppLink } from "../../../navigation";
 import { wikiStarMapHref } from "./engineering-baseline-issue-links";

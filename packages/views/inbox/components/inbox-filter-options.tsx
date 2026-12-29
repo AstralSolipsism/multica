@@ -43,7 +43,7 @@ import { projectListOptions } from "@multica/core/projects/queries";
 import { labelListOptions } from "@multica/core/labels/queries";
 import { ChipSpan, summarize, type FilterChip } from "../../issues/components/filter-chips-bar";
 import { DUE_DATE_LABEL_KEY } from "../../issues/components/filter-field-options";
-import { useStatusOptions } from "../../issues/shared/utils/status-options";
+import { useStatusOptions } from "../../issues/utils/status-options";
 import { useT } from "../../i18n";
 
 export const INBOX_FILTER_ICONS: Record<InboxFilterKey, IconComponent> = {

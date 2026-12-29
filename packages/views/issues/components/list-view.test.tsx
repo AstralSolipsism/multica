@@ -10,7 +10,7 @@ import { ListView } from "./list-view";
 import { IssueContextMenuProvider } from "../actions";
 import { ScrollRestorationProvider, type ScrollRestorationAdapter } from "../../platform";
 import type { IssueStatusPagination } from "../surface/use-issue-status-branches";
-import type { IssueCreateDefaults } from "../shared/surface/types";
+import type { IssueCreateDefaults } from "../surface/types";
 import enCommon from "../../locales/en/common.json";
 import enIssues from "../../locales/en/issues.json";
 
@@ -112,7 +112,7 @@ vi.mock("@multica/core/modals", () => ({
   ),
 }));
 
-vi.mock("../shared/components/priority-icon", () => ({
+vi.mock("./priority-icon", () => ({
   PriorityIcon: () => <span data-testid="priority-icon" />,
 }));
 

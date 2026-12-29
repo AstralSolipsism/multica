@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
 import type { AgentTask, InboxItem } from "@multica/core/types";
-import type { IssueActivityState } from "../../issues/shared/surface/activity";
+import type { IssueActivityState } from "../../issues/surface/activity";
 import {
   buildV1WorkingEntries,
   countV1InboxWorking,

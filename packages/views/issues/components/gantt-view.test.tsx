@@ -19,7 +19,7 @@ import {
   type ScrollRestorationAdapter,
 } from "../../platform";
 import { IssueContextMenuProvider } from "../actions";
-import { IssuePeekIdContext } from "../shared/surface/peek-context";
+import { IssuePeekIdContext } from "../surface/peek-context";
 
 vi.mock("@tanstack/react-query", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@tanstack/react-query")>()),

@@ -89,7 +89,7 @@ import {
   useArchiveProjects,
   useOfferArchiveOnComplete,
   useRestoreProjects,
-} from "../shared/project-archive";
+} from "./project-archive";
 import { PageHeader, PAGE_GUTTER } from "../../layout/page-header";
 import { OBJECT_PAGE_BODY } from "../../layout/object-page";
 import { cleanProjectTabParams, useProjectEngineeringShell } from "./project-engineering-entry";

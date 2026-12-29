@@ -13,9 +13,9 @@ import { cn } from "@multica/ui/lib/utils";
 import { useWorkspacePaths, issueRouteRef } from "@multica/core/paths";
 import { AppLink, useNavigation } from "../../navigation";
 import { useLocale, useT } from "../../i18n";
-import { ProgressRing } from "../shared/components/progress-ring";
+import { ProgressRing } from "./progress-ring";
 import { SourceContextContent } from "./source-context-content";
-import { StatusIcon } from "../shared/components/status-icon";
+import { StatusIcon } from "./status-icon";
 
 function authorLabel(
   context: IssueSourceContext,

@@ -16,14 +16,14 @@ import { IssueContextMenuProvider } from "../../issues/actions";
 import { PanelBody } from "../panel-nav";
 import { SidebarIssueList, TreeRow } from "./sidebar-tree";
 
-vi.mock("../../issues/shared/actions/issue-actions-menu-items", () => ({
+vi.mock("../../issues/actions/issue-actions-menu-items", () => ({
   contextPrimitives: {},
   IssueActionsMenuItems: ({ issue, variant }: { issue: Issue; variant?: string }) => (
     <div>{`${variant} menu: ${issue.title}`}</div>
   ),
 }));
 const updateField = vi.hoisted(() => vi.fn());
-vi.mock("../../issues/shared/actions/use-issue-actions", () => ({ useIssueActions: () => ({ updateField }) }));
+vi.mock("../../issues/actions/use-issue-actions", () => ({ useIssueActions: () => ({ updateField }) }));
 vi.mock("../../issues/components/pickers/status-picker", () => ({
   StatusPicker: ({
     open,
@@ -63,7 +63,7 @@ vi.mock("../../navigation", () => ({
     </a>
   ),
 }));
-vi.mock("../../issues/shared/components/status-icon", () => ({ StatusIcon: () => <span /> }));
+vi.mock("../../issues/components/status-icon", () => ({ StatusIcon: () => <span /> }));
 vi.mock("../../common/use-viewing-timezone", () => ({
   useViewingTimezone: () => "UTC",
 }));

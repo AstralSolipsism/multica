@@ -52,9 +52,9 @@ import type {
 } from "@multica/core/types";
 import { FileText, ListTodo, Users } from "@multica/ui/icons";
 import { ActorAvatar } from "../../common/actor-avatar";
-import { StatusIcon } from "../../issues/shared/components/status-icon";
-import { ProjectIcon } from "../../projects/shared/project-icon";
-import { ArchivedProjectTag } from "../../projects/shared/project-archive";
+import { StatusIcon } from "../../issues/components/status-icon";
+import { ProjectIcon } from "../../projects/components/project-icon";
+import { ArchivedProjectTag } from "../../projects/components/project-archive";
 import { useT } from "../../i18n";
 import {
   Tooltip,
@@ -89,7 +89,7 @@ import {
   pickerNavigationDirection,
 } from "../../common/picker-keys";
 import { isTriggerArmedAt } from "./suggestion-trigger-arming";
-import { blockedReasonLabel } from "../../issues/shared/blocked-trigger-copy";
+import { blockedReasonLabel } from "../../issues/blocked-trigger-copy";
 import { scoreText } from "../../search/matching";
 import {
   boostRecentlyVisitedIssues,

@@ -15,7 +15,7 @@ import { getIssueSurfaceViewStore } from "@multica/core/issues/stores/surface-vi
 import type { SortField } from "@multica/core/issues/stores/view-store";
 import type { Issue, Project } from "@multica/core/types";
 import { renderWithI18n } from "../../test/i18n";
-import { IssueContextMenuProvider } from "../shared/actions/issue-actions-context-menu";
+import { IssueContextMenuProvider } from "../actions/issue-actions-context-menu";
 import type { IssueGroupBranches } from "../surface/use-issue-group-branches";
 import { BoardView } from "./board-view";
 import {

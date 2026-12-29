@@ -14,7 +14,7 @@ import {
   DropdownMenuSubTrigger,
 } from "@multica/ui/components/ui/dropdown-menu";
 import type { Project } from "@multica/core/types";
-import { ProjectIcon } from "../../projects/shared/project-icon";
+import { ProjectIcon } from "../../projects/components/project-icon";
 import { useT } from "../../i18n";
 
 interface ChatAddMenuProps {

@@ -33,8 +33,8 @@ import { cn } from "@multica/ui/lib/utils";
 import { AppLink } from "../../navigation";
 import { DeferredTooltip } from "../../common/deferred-tooltip";
 import { useT } from "../../i18n";
-import { useStatusLabel } from "../shared/utils/status-label";
-import { StatusIcon } from "../shared/components/status-icon";
+import { useStatusLabel } from "../utils/status-label";
+import { StatusIcon } from "./status-icon";
 import {
   buildIssueTreeModel,
   clampTreeZoom,

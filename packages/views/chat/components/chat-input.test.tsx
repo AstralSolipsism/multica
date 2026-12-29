@@ -212,7 +212,7 @@ vi.mock("../../editor", async () => ({
   }),
 }));
 
-vi.mock("../../projects/shared/project-picker", () => ({
+vi.mock("../../projects/components/project-picker", () => ({
   ProjectPicker: ({
     projectId,
     onUpdate,

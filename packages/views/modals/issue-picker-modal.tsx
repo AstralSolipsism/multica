@@ -26,7 +26,7 @@ import {
 } from "@multica/ui/components/ui/command";
 import { Spinner } from "@multica/ui/components/ui/spinner";
 import { cn } from "@multica/ui/lib/utils";
-import { StatusIcon } from "../issues/shared/components/status-icon";
+import { StatusIcon } from "../issues/components/status-icon";
 import { useT } from "../i18n";
 
 /** Minimal issue fields available on both RAM search candidates and full suggestions. */

@@ -61,7 +61,7 @@ import { issueHighlightMementoKey } from "../../issues/comment-deep-link";
 import { ActionShortcutKeycaps } from "../../common/shortcut-keycaps";
 import { useRegisterCommandBarContext } from "../../search/register-context";
 import { IssuePeekHost } from "../../issues/components/issue-peek";
-import { useIssueSurfaceActivity } from "../../issues/shared/surface/activity";
+import { useIssueSurfaceActivity } from "../../issues/surface/activity";
 import { useViewStateWriter } from "../../platform";
 import { ErrorBoundary } from "@multica/ui/components/common/error-boundary";
 import { AppLink, useNavigation, useReportNavigating } from "../../navigation";

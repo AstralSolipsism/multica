@@ -24,7 +24,7 @@ import {
   PropertyPicker,
   PickerItem,
   PickerEmpty,
-} from "../../shared/components/pickers/property-picker";
+} from "./property-picker";
 import { useT } from "../../../i18n";
 import { paletteColor } from "@multica/core/appearance";
 

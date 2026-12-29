@@ -21,8 +21,8 @@ import { Spinner } from "@multica/ui/components/ui/spinner";
 import { useWorkspaceId } from "@multica/core/hooks";
 import { useIssueStatuses } from "@multica/core/issue-statuses/hooks";
 import type { IssueWorkflowMappingPlan } from "@multica/core/types";
-import { StatusIcon } from "../issues/shared/components/status-icon";
-import { useStatusLabel } from "../issues/shared/utils/status-label";
+import { StatusIcon } from "../issues/components/status-icon";
+import { useStatusLabel } from "../issues/utils/status-label";
 import { useT } from "../i18n";
 
 export type WorkflowMappingVariant =

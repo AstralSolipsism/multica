@@ -19,7 +19,7 @@ vi.mock("@multica/core/issue-statuses/hooks", () => ({
   useIssueStatuses: () => buildIssueStatusCatalog(catalogEntries),
 }));
 
-vi.mock("../../issues/shared/components/status-icon", () => ({
+vi.mock("../../issues/components/status-icon", () => ({
   StatusIcon: ({
     status,
     category,

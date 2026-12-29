@@ -72,7 +72,7 @@ vi.mock("../navigation", () => ({
   ),
 }));
 
-vi.mock("../issues/shared/components/issue-mention-card", () => ({
+vi.mock("../issues/components/issue-mention-card", () => ({
   IssueMentionCard: ({ issueId, fallbackLabel }: { issueId: string; fallbackLabel?: string }) => (
     <span data-testid="issue-mention">{fallbackLabel ?? issueId}</span>
   ),

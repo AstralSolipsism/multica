@@ -7,7 +7,7 @@ import { useAuthStore } from "@multica/core/auth";
 import { getCurrentWsId } from "@multica/core/platform";
 import { agentListOptions, memberListOptions } from "@multica/core/workspace/queries";
 import { projectListOptions } from "@multica/core/projects/queries";
-import { canAssignAgent } from "../../issues/shared/components/pickers/assignee-picker";
+import { canAssignAgent } from "../../issues/components/pickers/assignee-picker";
 import { useWorkspaceAgentAvailability } from "@multica/core/agents";
 import {
   chatSessionsOptions,

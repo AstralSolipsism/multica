@@ -21,8 +21,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@multica/ui/components/ui/select";
-import { StatusIcon } from "../../issues/shared/components/status-icon";
-import { useStatusLabel } from "../../issues/shared/utils/status-label";
+import { StatusIcon } from "../../issues/components/status-icon";
+import { useStatusLabel } from "../../issues/utils/status-label";
 import { useT } from "../../i18n";
 import { SettingsRow } from "./settings-layout";
 
