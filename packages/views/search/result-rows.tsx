@@ -19,13 +19,13 @@ import type {
 import { cn } from "@multica/ui/lib/utils";
 import { ActorAvatar } from "../common/actor-avatar";
 import { availabilityConfig } from "../agents/presence";
-import { StatusIcon } from "../issues/components/status-icon";
-import { ProjectIcon } from "../projects/components/project-icon";
-import { ArchivedProjectTag } from "../projects/components/project-archive";
-import { useProjectStatusLabels } from "../projects/components/labels";
+import { StatusIcon } from "../issues/shared/components/status-icon";
+import { ProjectIcon } from "../projects/shared/project-icon";
+import { ArchivedProjectTag } from "../projects/shared/project-archive";
+import { useProjectStatusLabels } from "../projects/shared/labels";
 import { useT } from "../i18n";
 import { HighlightText } from "./highlight-text";
-import { stripMentionMarkdown } from "../issues/utils/strip-mention-markdown";
+import { stripMentionMarkdown } from "../issues/shared/utils/strip-mention-markdown";
 import { ROW_CLASS, RowHint } from "./rows";
 
 function IssueAssigneeAvatar({

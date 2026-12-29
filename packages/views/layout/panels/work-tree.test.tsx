@@ -85,7 +85,7 @@ vi.mock("../../navigation", () => ({
     </a>
   ),
 }));
-vi.mock("../../issues/components/status-icon", () => ({ StatusIcon: () => <span /> }));
+vi.mock("../../issues/shared/components/status-icon", () => ({ StatusIcon: () => <span /> }));
 vi.mock("@multica/ui/components/common/tooltip-hint", () => ({
   TooltipHint: ({ children }: { children: ReactNode }) => <>{children}</>,
 }));

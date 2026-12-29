@@ -28,7 +28,7 @@ import { PAGE_GUTTER } from "../../layout/page-header";
 import { useT } from "../../i18n";
 import { useRestoredScrollRef } from "../../platform/scroll-restoration";
 import { ProjectStatusBadge, ProjectPriorityBadge } from "./project-badge";
-import { ProjectIcon } from "./project-icon";
+import { ProjectIcon } from "../shared/project-icon";
 import { ProjectLeadPicker } from "./project-lead-picker";
 import { ProjectRowActions } from "./project-row-actions";
 import { ProjectDate, projectDueState } from "./project-date";

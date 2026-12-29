@@ -48,7 +48,7 @@ vi.mock("@multica/core/issue-statuses/hooks", () => ({
       })),
     ),
 }));
-vi.mock("../../issues/components/status-icon", () => ({ StatusIcon: () => <span /> }));
+vi.mock("../../issues/shared/components/status-icon", () => ({ StatusIcon: () => <span /> }));
 
 const saved = (prefs: Record<string, unknown>): IssueViewPreference => ({
   scope_type: "sidebar_projects",

@@ -63,7 +63,7 @@ vi.mock("../navigation", () => ({
   useOptionalNavigation: () => ({ push: vi.fn() }),
 }));
 
-vi.mock("../issues/utils/status-label", () => ({
+vi.mock("../issues/shared/utils/status-label", () => ({
   useStatusLabel: () => (s: string) => (s === "backlog" ? "Backlog" : "Todo"),
 }));
 
@@ -84,7 +84,7 @@ vi.mock("../issues/components/pickers/status-picker", () => ({
   ),
 }));
 
-vi.mock("../issues/components/pickers/assignee-picker", () => ({
+vi.mock("../issues/shared/components/pickers/assignee-picker", () => ({
   AssigneePicker: ({
     triggerRender,
     onUpdate,

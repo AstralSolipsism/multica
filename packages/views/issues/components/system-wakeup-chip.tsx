@@ -24,7 +24,7 @@ import { cn } from "@multica/ui/lib/utils";
 import { useT } from "../../i18n";
 import { AppLink } from "../../navigation";
 import { wakeupsHref } from "../../autopilots/components/wakeups-tab";
-import { useStatusLabel } from "../utils/status-label";
+import { useStatusLabel } from "../shared/utils/status-label";
 import { useWakeupText } from "./wakeup-presentation";
 
 const MAX_INSTRUCTION_BYTES = 4000;

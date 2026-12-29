@@ -10,7 +10,7 @@ import {
   IssuePeekActionsContext,
   IssuePeekIdContext,
   type IssuePeekActions,
-} from "../surface/peek-context";
+} from "../shared/surface/peek-context";
 import { BoardCardContent, DraggableBoardCard } from "./board-card";
 
 const linked = vi.hoisted(() => ({ show: false, press: vi.fn(), menu: vi.fn(), standalone: vi.fn() }));

@@ -22,7 +22,7 @@ import { privateProjectOverviewOptions } from "@multica/core/projects/queries";
 import { useJoinPrivateProject } from "@multica/core/projects/mutations";
 import type { PrivateProjectOverview } from "@multica/core/types";
 import { AppLink } from "../../navigation";
-import { ProjectIcon } from "../../projects/components/project-icon";
+import { ProjectIcon } from "../../projects/shared/project-icon";
 import { useT } from "../../i18n";
 import { SettingsCard, SettingsRow, SettingsSection } from "./settings-layout";
 

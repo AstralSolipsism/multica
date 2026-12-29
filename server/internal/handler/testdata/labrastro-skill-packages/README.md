@@ -14,7 +14,7 @@ Sources:
 - <https://github.com/mattpocock/skills/tree/d81f3a183412e71a5b1e84ca21bc1a35eea03a60>
 - <https://github.com/addyosmani/agent-skills/tree/9d0c60d406b454a78ccc0a175b19932047aa4dac>
 
-`mattpocock.LICENSE` and `addyosmani.LICENSE` reproduce the source notices;
+`mattpocock.LICENSE.txt` and `addyosmani.LICENSE.txt` reproduce the source notices;
 the original `LICENSE` body is also present in each fixture's file map.
 
 To reproduce a snapshot, fetch `repos/<owner>/<repo>/git/trees/<commit>?recursive=1`

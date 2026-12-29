@@ -192,7 +192,7 @@ vi.mock("./project-wakeup-control", () => ({
 vi.mock("./project-workbench-lead-picker", () => ({
   ProjectWorkbenchLeadPicker: () => null,
 }));
-vi.mock("./project-icon", () => ({
+vi.mock("../shared/project-icon", () => ({
   ProjectIcon: () => null,
 }));
 vi.mock("../../editor", () => {

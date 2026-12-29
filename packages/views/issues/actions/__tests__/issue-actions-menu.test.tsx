@@ -177,7 +177,7 @@ import { IssueActionsDropdown, useIssuePageMenu } from "../issue-actions-dropdow
 import {
   IssueActionsContextMenu,
   IssueContextMenuProvider,
-} from "../issue-actions-context-menu";
+} from "../../shared/actions/issue-actions-context-menu";
 
 const listTasksByIssueMock = apiMocks.listTasksByIssue;
 

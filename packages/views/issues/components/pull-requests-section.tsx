@@ -1,6 +1,6 @@
 "use client";
 
-import { IssueSidebarCollapsible, IssueSidebarSectionHeader } from "./issue-sidebar-section";
+import { IssueSidebarCollapsible, IssueSidebarSectionHeader } from "../shared/components/issue-sidebar-section";
 
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -27,7 +27,7 @@ import { Input } from "@multica/ui/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@multica/ui/components/ui/popover";
 import { useNavigation } from "../../navigation";
 import { useT } from "../../i18n";
-import { PullRequestList } from "./pull-request-list";
+import { PullRequestList } from "../shared/components/pull-request-list";
 import { useReopenOnReveal, useSidebarRevealMotion } from "./use-sidebar-reveal-motion";
 
 /**

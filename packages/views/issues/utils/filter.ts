@@ -19,7 +19,7 @@ import {
 } from "@multica/core/issues/stores/filter-tree";
 import { PROPERTY_FILTER_NONE_VALUE } from "@multica/core/issues/stores/filter-operators";
 import { todayDateOnly } from "@multica/core/issues/date";
-import type { IssueActivityState } from "../surface/activity";
+import type { IssueActivityState } from "../shared/surface/activity";
 import { isIssueWaiting } from "./waiting";
 
 export interface IssueFilters {

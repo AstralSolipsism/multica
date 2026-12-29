@@ -38,7 +38,7 @@ import { groupExecutionTasksByActor, type GroupedExecutionActor } from "../surfa
 import { compareActiveIssueTasks } from "./active-task-order";
 import { SwitchQueuedAgentPicker } from "./switch-queued-agent-picker";
 import { useStatusLabel } from "./task-run-labels";
-import { TerminateTaskConfirmDialog } from "./terminate-task-confirm-dialog";
+import { TerminateTaskConfirmDialog } from "../shared/components/terminate-task-confirm-dialog";
 
 // Per-issue live agent status pill in the issue detail header.
 //

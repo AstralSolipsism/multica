@@ -16,7 +16,7 @@ import {
   workspaceKeys,
 } from "@multica/core/workspace/queries";
 import { useNavigation } from "../../navigation";
-import { recordRecentLeadAgentId } from "../../projects/components/lead-agent-selector-list";
+import { recordRecentLeadAgentId } from "../../projects/components/wiki/lead-agent-selector-list";
 import {
   CREATE_PROJECT_RETURN_ORIGIN,
   sanitizeReturnPath,

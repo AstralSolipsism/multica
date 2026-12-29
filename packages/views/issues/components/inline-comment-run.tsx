@@ -36,7 +36,7 @@ import { ReadonlyContent } from "../../editor";
 import { useLocale, useT, useTimeAgo } from "../../i18n";
 import { formatDuration } from "../../agents/components/agent-activity-hover-content";
 import { failureNeedsAction, isCancelledOutcome, runOutcomeLabel } from "../../agents/components/tabs/task-failure";
-import { TerminateTaskConfirmDialog } from "./terminate-task-confirm-dialog";
+import { TerminateTaskConfirmDialog } from "../shared/components/terminate-task-confirm-dialog";
 import { SwitchQueuedAgentPicker } from "./switch-queued-agent-picker";
 import { countActiveRuntimeTasks, deriveQueuedWaitKind } from "./queued-agent-switch";
 import { TaskStatusIcon } from "./task-status-icon";

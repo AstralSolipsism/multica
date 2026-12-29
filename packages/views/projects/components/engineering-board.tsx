@@ -21,11 +21,11 @@ import { issueRouteRef, paths } from "@multica/core/paths";
 import { useActorName } from "@multica/core/workspace/hooks";
 import { ActorAvatar } from "../../common/actor-avatar";
 import { useT } from "../../i18n";
-import { EngineeringIssueStatus } from "./engineering-issue-status";
+import { EngineeringIssueStatus } from "./wiki/engineering-issue-status";
 import { AppLink, useNavigation } from "../../navigation";
 import { EngineeringDecisions } from "./engineering-decisions";
-import { engineeringTaskGroup, isClosedEngineeringNode, type EngineeringRoadmap } from "./engineering-utils";
-import { useFormatRelativeDate } from "./labels";
+import { engineeringTaskGroup, isClosedEngineeringNode, type EngineeringRoadmap } from "./wiki/engineering-utils";
+import { useFormatRelativeDate } from "../shared/labels";
 
 function EngineeringTaskRow({ node, workspaceSlug, workspaceId }: {
   node: IssueGraphNode;

@@ -405,7 +405,7 @@ vi.mock("../../common/actor-avatar", () => ({
   ),
 }));
 
-vi.mock("../../projects/components/project-picker", () => ({
+vi.mock("../../projects/shared/project-picker", () => ({
   ProjectPicker: () => <span data-testid="project-picker">Project</span>,
 }));
 

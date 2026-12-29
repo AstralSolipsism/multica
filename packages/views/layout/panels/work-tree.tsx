@@ -66,7 +66,7 @@ import {
   panelRowStateClass,
 } from "../panel-nav";
 import { useSpacePanelOpen } from "../space-panel-open-context";
-import { ProjectIcon } from "../../projects/components/project-icon";
+import { ProjectIcon } from "../../projects/shared/project-icon";
 import { ProjectMenu } from "../../projects/components/project-row-actions";
 import { getProjectFoldersExtension, useProjectFolders, type ProjectFolders } from "../../extensions";
 import { shouldOpenRowMenu, useRowMenu } from "../../common/point-menu";

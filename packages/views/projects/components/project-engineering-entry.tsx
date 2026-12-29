@@ -42,12 +42,12 @@ import {
   engineeringPermissions,
   resolveEngineeringIssueMilestones,
   strixnovaSkillBindings,
-} from "./engineering-utils";
+} from "./wiki/engineering-utils";
 
-const WikiAgentPanel = lazy(async () => ({ default: (await import("./engineering-wiki-agent-panel")).WikiAgentPanel }));
+const WikiAgentPanel = lazy(async () => ({ default: (await import("./wiki/engineering-wiki-agent-panel")).WikiAgentPanel }));
 
 let issuePeekHostPromise: Promise<{ default: typeof import("../../issues/components/issue-peek").IssuePeekHost }> | null = null;
-let engineeringBaselineWikiPromise: Promise<{ default: typeof import("./engineering-baseline").EngineeringBaselineWiki }> | null = null;
+let engineeringBaselineWikiPromise: Promise<{ default: typeof import("./wiki/engineering-baseline").EngineeringBaselineWiki }> | null = null;
 
 function loadIssuePeekHost() {
   return (issuePeekHostPromise ??= import("../../issues/components/issue-peek")
@@ -59,7 +59,7 @@ function loadIssuePeekHost() {
 }
 
 function loadEngineeringBaselineWiki() {
-  return (engineeringBaselineWikiPromise ??= import("./engineering-baseline")
+  return (engineeringBaselineWikiPromise ??= import("./wiki/engineering-baseline")
     .then((module) => ({ default: module.EngineeringBaselineWiki }))
     .catch((error) => {
       engineeringBaselineWikiPromise = null;

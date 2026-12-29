@@ -3,7 +3,7 @@
  * members + agents + squads, plus an "Unassigned" option. See
  * status-picker-body.tsx for the split rationale.
  *
- * Mirrors web `packages/views/issues/components/pickers/assignee-picker.tsx`
+ * Mirrors web `packages/views/issues/shared/components/pickers/assignee-picker.tsx`
  * (mobile skips frequency-sort; alphabetical instead).
  *
  * Header + search bar are owned by the iOS native nav header registered in

@@ -6,7 +6,7 @@ import {
 } from "@multica/core/issues";
 import { memo, useState, useCallback, useMemo, useEffect, useRef } from "react";
 import { cn } from "@multica/ui/lib/utils";
-import { useIssuePeekActions } from "../surface/peek-context";
+import { useIssuePeekActions } from "../shared/surface/peek-context";
 import {
   DndContext,
   DragOverlay,
@@ -56,14 +56,14 @@ import { sortIssues } from "../utils/sort";
 import { BUILT_IN_STATUS_ORDER, STATUS_CONFIG } from "@multica/core/issues/config";
 import { DraggableBoardCard, BoardCardContent } from "./board-card";
 import { createIssueDropAnimation, ISSUE_DRAG_OVERLAY_CLASS } from "./drag-drop-animation";
-import { StatusIcon } from "./status-icon";
+import { StatusIcon } from "../shared/components/status-icon";
 import { Button } from "@multica/ui/components/ui/button";
 import { StatusHeading } from "./status-heading";
 import { InfiniteScrollSentinel } from "./infinite-scroll-sentinel";
 import { ListLoadMoreFooter } from "./list-load-more-footer";
 import { AppLink } from "../../navigation";
 import { PanelDisclosure } from "../../layout/panel-nav";
-import { ProjectIcon } from "../../projects/components/project-icon";
+import { ProjectIcon } from "../../projects/shared/project-icon";
 import { ActorAvatar } from "../../common/actor-avatar";
 import { VirtuosoSeed } from "../../common/virtuoso-seed";
 
@@ -72,7 +72,7 @@ import { useRestoredScrollOffset, useRestoredScrollRef } from "../../platform";
 import { DeferredTooltip } from "../../common/deferred-tooltip";
 import type { ChildProgress } from "./list-row";
 import { useT } from "../../i18n";
-import type { IssueCreateDefaults } from "../surface/types";
+import type { IssueCreateDefaults } from "../shared/surface/types";
 import type {
   IssueGroupBranches,
   IssueGroupPageState,

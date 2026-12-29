@@ -9,11 +9,11 @@ import {
 } from "@multica/ui/components/ui/dropdown-menu";
 import { shouldOpenRowMenu, useRowMenu } from "../../common/point-menu";
 import { isDesktopShell } from "../../platform/local-directory";
-import { useIssueActions } from "./use-issue-actions";
+import { useIssueActions } from "../shared/actions/use-issue-actions";
 import {
   IssueActionsMenuItems,
   dropdownPrimitives,
-} from "./issue-actions-menu-items";
+} from "../shared/actions/issue-actions-menu-items";
 
 interface IssueActionsDropdownProps {
   issue: Issue;

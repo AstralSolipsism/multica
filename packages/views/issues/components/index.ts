@@ -1,6 +1,6 @@
-export { StatusIcon } from "./status-icon";
+export { StatusIcon } from "../shared/components/status-icon";
 export { StatusHeading } from "./status-heading";
-export { PriorityIcon } from "./priority-icon";
+export { PriorityIcon } from "../shared/components/priority-icon";
 export { StatusPicker, PriorityPicker, StagePicker, AssigneePicker, canAssignAgent, StartDatePicker, DueDatePicker, LabelPicker } from "./pickers";
 export { IssueDetail, IssueDetailSkeleton } from "./issue-detail";
 export { issueHighlightMementoKey, ISSUE_HIGHLIGHT_MEMENTO_PREFIX } from "../comment-deep-link";
@@ -9,5 +9,5 @@ export { IssuesPage } from "./issues-page";
 export { CommentCard } from "./comment-card";
 export { CommentInput } from "./comment-input";
 export { ReplyInput } from "./reply-input";
-export { IssueMentionCard } from "./issue-mention-card";
-export { IssueChip } from "./issue-chip";
+export { IssueMentionCard } from "../shared/components/issue-mention-card";
+export { IssueChip } from "../shared/components/issue-chip";

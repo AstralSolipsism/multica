@@ -97,13 +97,13 @@ import {
   type CollectionGroup,
   type CollectionSort,
 } from "../../layout/collection-list";
-import { ProjectIcon } from "./project-icon";
+import { ProjectIcon } from "../shared/project-icon";
 import { ProjectsIntro } from "./projects-intro";
 import { useT } from "../../i18n";
 import { DeleteProjectsDialog, ProjectRowActions } from "./project-row-actions";
-import { useArchiveProjects, useRestoreProjects } from "./project-archive";
+import { useArchiveProjects, useRestoreProjects } from "../shared/project-archive";
 import { getProjectFoldersExtension, useProjectFolders } from "../../extensions";
-import { useFormatRelativeDate } from "./labels";
+import { useFormatRelativeDate } from "../shared/labels";
 import { ProjectStatusBadge, ProjectPriorityBadge } from "./project-badge";
 import { ProjectLeadPicker } from "./project-lead-picker";
 import { ProjectBoard, ProjectBoardLoading, type ProjectBoardColumn } from "./project-board";
@@ -115,7 +115,7 @@ import {
   projectGroupUpdate,
   type ProjectGroupField,
 } from "./project-groups";
-import { PriorityIcon } from "../../issues/components/priority-icon";
+import { PriorityIcon } from "../../issues/shared/components/priority-icon";
 import { getProjectProgress } from "./project-issue-metrics";
 import { cn } from "@multica/ui/lib/utils";
 

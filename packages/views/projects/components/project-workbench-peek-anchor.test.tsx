@@ -9,12 +9,12 @@ import common from "../../locales/en/common.json";
 import issues from "../../locales/en/issues.json";
 import projects from "../../locales/en/projects.json";
 import { NavigationProvider, type NavigationAdapter } from "../../navigation";
-import { CurrentIssueRenderContextProvider } from "../../issues/current-issue-render-context";
-import { IssueMentionCard } from "../../issues/components/issue-mention-card";
+import { CurrentIssueRenderContextProvider } from "../../issues/shared/current-issue-render-context";
+import { IssueMentionCard } from "../../issues/shared/components/issue-mention-card";
 import {
   IssuePeekAnchorScope,
   useIssuePeekActions,
-} from "../../issues/surface/peek-context";
+} from "../../issues/shared/surface/peek-context";
 import { ProjectWorkbench } from "./project-workbench";
 
 const workbenchWidthState = vi.hoisted(() => ({ narrow: false }));
@@ -62,7 +62,7 @@ vi.mock("@multica/core/issue-statuses/hooks", () => ({
 vi.mock("@multica/core/projects", () => ({
   createOverviewDraft: () => ({}),
 }));
-vi.mock("../../issues/components/issue-chip", () => ({
+vi.mock("../../issues/shared/components/issue-chip", () => ({
   useChipIssue: () => undefined,
   IssueChip: ({
     fallbackLabel,

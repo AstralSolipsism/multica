@@ -53,7 +53,7 @@ import {
 import { toast } from "sonner";
 import { useT } from "../../i18n";
 import { commentWriteErrorMessage } from "../comment-write-error";
-import { blockedShortReasonLabel } from "../blocked-trigger-copy";
+import { blockedShortReasonLabel } from "../shared/blocked-trigger-copy";
 import { composerFocusFor, replyComposerFocusFor } from "../components/composer-focus";
 
 type TLCache = TimelineEntry[];

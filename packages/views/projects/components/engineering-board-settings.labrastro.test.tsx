@@ -9,7 +9,7 @@ import { renderWithI18n } from "../../test/i18n";
 import { NavigationProvider, type NavigationAdapter } from "../../navigation";
 import { EngineeringBoard } from "./engineering-board";
 import { EngineeringSettings } from "./engineering-settings";
-import { buildEngineeringRoadmap, resolveEngineeringIssueMilestones } from "./engineering-utils";
+import { buildEngineeringRoadmap, resolveEngineeringIssueMilestones } from "./wiki/engineering-utils";
 
 vi.mock("@multica/core/hooks", () => ({ useWorkspaceId: () => "ws-1" }));
 vi.mock("@multica/core/workspace/hooks", () => ({

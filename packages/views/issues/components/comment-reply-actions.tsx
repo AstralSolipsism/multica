@@ -26,10 +26,10 @@ import type {
 } from "@multica/core/types";
 import { ActorAvatar } from "../../common/actor-avatar";
 import { useT } from "../../i18n";
-import { useStatusLabel } from "../utils/status-label";
-import { useIssueStatusOptions } from "../utils/status-options";
-import { StatusIcon } from "./status-icon";
-import { PriorityIcon } from "./priority-icon";
+import { useStatusLabel } from "../shared/utils/status-label";
+import { useIssueStatusOptions } from "../shared/utils/status-options";
+import { StatusIcon } from "../shared/components/status-icon";
+import { PriorityIcon } from "../shared/components/priority-icon";
 
 export interface CommentReplyActionsProps {
   issueId: string;

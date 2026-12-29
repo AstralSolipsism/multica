@@ -12,7 +12,7 @@ import {
 } from "@multica/core/paths";
 import { isIssueIdentifier } from "@multica/ui/markdown/issue-identifiers";
 import type { LinkClickIntent } from "../../navigation/click-intent";
-import { parseWikiProjectQuery, type WikiMentionRef } from "../../projects/components/labrastro-wiki-link";
+import { parseWikiProjectQuery, type WikiMentionRef } from "../../projects/components/wiki/labrastro-wiki-link";
 
 /**
  * Top-level workspace-scoped routes. Used to detect "/{route}/..." paths that

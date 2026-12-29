@@ -1,8 +1,8 @@
-export { PropertyPicker, PickerItem, PickerSection, PickerEmpty } from "./property-picker";
+export { PropertyPicker, PickerItem, PickerSection, PickerEmpty } from "../../shared/components/pickers/property-picker";
 export { StatusPicker } from "./status-picker";
 export { PriorityPicker } from "./priority-picker";
 export { StagePicker } from "./stage-picker";
-export { AssigneePicker, AssigneePickerPanel, canAssignAgent } from "./assignee-picker";
+export { AssigneePicker, AssigneePickerPanel, canAssignAgent } from "../../shared/components/pickers/assignee-picker";
 export { StartDatePicker } from "./start-date-picker";
 export { DueDatePicker } from "./due-date-picker";
 export { LabelPicker } from "./label-picker";

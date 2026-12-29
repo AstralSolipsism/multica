@@ -40,10 +40,10 @@ import {
 } from "@multica/ui/components/ui/popover";
 import { ActorAvatar } from "../common/actor-avatar";
 import { matchesPinyin } from "../editor/extensions/pinyin-match";
-import { StatusIcon } from "../issues/components/status-icon";
-import { useStatusLabel } from "../issues/utils/status-label";
+import { StatusIcon } from "../issues/shared/components/status-icon";
+import { useStatusLabel } from "../issues/shared/utils/status-label";
 import { AppLink, useNavigation } from "../navigation";
-import { ProjectIcon } from "../projects/components/project-icon";
+import { ProjectIcon } from "../projects/shared/project-icon";
 import { IssueStatusesTab } from "../settings/components/issue-statuses-tab";
 import { SettingsTab } from "../settings/components/settings-layout";
 import { useT } from "../i18n";

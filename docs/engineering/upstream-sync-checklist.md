@@ -372,7 +372,7 @@ and the hosts carry only the anchors the ledger names. In particular:
   dependency `micromark-util-types`); `packages/views/package.json` carries the
   ten Quartz graph dependency entries. Check their lockfile resolutions
   directly, then run `pnpm check:deps-catalog` and
-  `pnpm --filter @multica/views exec vitest run projects/components/engineering-baseline-graph.test.ts`.
+  `pnpm --filter @multica/views exec vitest run projects/components/wiki/engineering-baseline-graph.test.ts`.
 
 Key-generation guard: `engineeringProjectKeys.wikiRoot` keeps wiki reads under
 `project-engineering/{wsId}/{projectId}/wiki`, outside the `projects/{wsId}`

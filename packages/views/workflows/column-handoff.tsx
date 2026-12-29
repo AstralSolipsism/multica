@@ -9,7 +9,7 @@ import { useActorName } from "@multica/core/workspace/hooks";
 import type { IssueWorkflow, Project } from "@multica/core/types";
 import { Popover, PopoverContent, PopoverTrigger } from "@multica/ui/components/ui/popover";
 import { ActorAvatar } from "../common/actor-avatar";
-import { useStatusLabel } from "../issues/utils/status-label";
+import { useStatusLabel } from "../issues/shared/utils/status-label";
 import { useT } from "../i18n";
 import { useWorkflowSharing, WorkflowHandoffForm } from "./handoff-form";
 import { useWorkflowPermissions } from "./permissions";

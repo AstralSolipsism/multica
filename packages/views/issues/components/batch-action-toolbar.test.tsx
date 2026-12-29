@@ -3,7 +3,7 @@ import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import type { Issue, IssueProperty, UpdateIssueRequest } from "@multica/core/types";
 import { renderWithI18n } from "../../test/i18n";
 import { BatchActionToolbar } from "./batch-action-toolbar";
-import { IssueActionsContextMenu, IssueContextMenuProvider } from "../actions/issue-actions-context-menu";
+import { IssueActionsContextMenu, IssueContextMenuProvider } from "../shared/actions/issue-actions-context-menu";
 
 const selection = vi.hoisted(() => ({
   selectedIds: new Set<string>(),
@@ -100,8 +100,8 @@ vi.mock("../../navigation", () => ({
 }));
 vi.mock("../../search/register-context", () => ({ useRegisterCommandBarContext: () => {} }));
 vi.mock("sonner", () => ({ toast }));
-vi.mock("../utils/status-options", () => ({ useIssueStatusOptions: () => ({ options: [] }) }));
-vi.mock("../actions/use-issue-actions", () => ({
+vi.mock("../shared/utils/status-options", () => ({ useIssueStatusOptions: () => ({ options: [] }) }));
+vi.mock("../shared/actions/use-issue-actions", () => ({
   useIssueActions: () => {
     throw new Error("the single-issue menu must not open for a selected row");
   },
@@ -182,7 +182,7 @@ vi.mock("./pickers/batch-label-picker", () => ({
   ),
   BatchLabelPanel: () => null,
 }));
-vi.mock("../../projects/components/project-picker", () => ({
+vi.mock("../../projects/shared/project-picker", () => ({
   ProjectPicker: ({ projectId }: { projectId: string | null | undefined }) => (
     <div
       data-testid="project-picker"

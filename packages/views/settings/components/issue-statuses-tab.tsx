@@ -107,8 +107,8 @@ import {
   TooltipTrigger,
 } from "@multica/ui/components/ui/tooltip";
 import { ColorPicker, COLOR_PICKER_PRESETS } from "../../common/color-picker";
-import { StatusIcon } from "../../issues/components/status-icon";
-import { useStatusLabel } from "../../issues/utils/status-label";
+import { StatusIcon } from "../../issues/shared/components/status-icon";
+import { useStatusLabel } from "../../issues/shared/utils/status-label";
 import { useT } from "../../i18n";
 import { AppLink, useNavigation } from "../../navigation";
 import {

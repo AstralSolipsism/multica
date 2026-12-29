@@ -6,7 +6,7 @@ import { AppLink, NavigationProvider, type NavigationAdapter } from "../../navig
 import {
   IssueSurfaceActionsProvider,
   type IssueSurfaceActions,
-} from "../surface/actions-context";
+} from "../shared/surface/actions-context";
 import { BoardCardContent } from "./board-card";
 
 const queryData = vi.hoisted(() => new Map<string, unknown[]>());

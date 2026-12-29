@@ -13,11 +13,11 @@ import type { Project, ProjectPriority, ProjectStatus, UpdateProjectRequest } fr
 import { PROJECT_PRIORITY_ORDER, PROJECT_STATUS_CONFIG, PROJECT_STATUS_ORDER } from "@multica/core/projects/config";
 import { useActorName } from "@multica/core/workspace/hooks";
 import { ActorAvatar } from "../../common/actor-avatar";
-import { PriorityIcon } from "../../issues/components/priority-icon";
+import { PriorityIcon } from "../../issues/shared/components/priority-icon";
 import { ProjectWorkflowControl } from "../../workflows/project-workflow-row";
 import { ObjectPanelSection, ObjectProperty } from "../../layout/object-page";
 import { useT } from "../../i18n";
-import { useFormatRelativeDate, useProjectPriorityLabels, useProjectStatusLabels } from "./labels";
+import { useFormatRelativeDate, useProjectPriorityLabels, useProjectStatusLabels } from "../shared/labels";
 import { ProjectAccessControl } from "./project-access";
 import { ProjectDueDatePicker } from "./project-due-date-picker";
 import { ProjectLeadPicker } from "./project-lead-picker";

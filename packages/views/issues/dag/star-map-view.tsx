@@ -30,8 +30,8 @@ import {
   useViewStoreApi,
 } from "@multica/core/issues/stores/view-store-context";
 import { useT } from "../../i18n";
-import { useIssuePeekActions, useIssuePeekOpen } from "../surface/peek-context";
-import { useStatusLabel } from "../utils/status-label";
+import { useIssuePeekActions, useIssuePeekOpen } from "../shared/surface/peek-context";
+import { useStatusLabel } from "../shared/utils/status-label";
 import { DagQueryStateBoundary } from "./dag-query-state-boundary";
 import DagSceneCanvas from "./dag-scene-canvas";
 import type { DagSceneCanvasApi, DagSceneCanvasProps, DagLocateRequest } from "./dag-scene-canvas";

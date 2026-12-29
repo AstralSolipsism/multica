@@ -39,7 +39,7 @@ vi.mock("@multica/core/issue-statuses/hooks", () => ({
     iconOf: () => undefined,
   }),
 }));
-vi.mock("../utils/status-label", () => ({
+vi.mock("../shared/utils/status-label", () => ({
   useStatusLabel: () => (k: string) => {
     const map: Record<string, string> = {
       done: "Done",
@@ -50,7 +50,7 @@ vi.mock("../utils/status-label", () => ({
     return map[k] ?? k;
   },
 }));
-vi.mock("../utils/status-options", () => ({
+vi.mock("../shared/utils/status-options", () => ({
   useIssueStatusOptions: () => workflowOptionsMock,
 }));
 vi.mock("@multica/core/workspace/hooks", () => ({

@@ -153,7 +153,7 @@ vi.mock("../editor", () => {
     }) => <input placeholder={placeholder} onChange={(e) => onChange?.(e.target.value)} />,
   };
 });
-vi.mock("../issues/components/priority-icon", () => ({ PriorityIcon: () => <span /> }));
+vi.mock("../issues/shared/components/priority-icon", () => ({ PriorityIcon: () => <span /> }));
 vi.mock("../common/actor-avatar", () => ({ ActorAvatar: () => <span /> }));
 vi.mock("../projects/components/project-start-date-picker", () => ({
   ProjectStartDatePicker: () => <button type="button">Start date</button>,

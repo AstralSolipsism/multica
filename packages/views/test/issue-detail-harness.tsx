@@ -19,7 +19,7 @@ export const TEST_RESOURCES = { en: { agents: enAgents, common: enCommon, inbox:
 
 const mockViewport = vi.hoisted(() => ({ isMobile: false }));
 const mockLocalDirectoryHint: Mock = vi.hoisted(() => vi.fn());
-vi.mock("../projects/components/local-directory-hint", () => ({
+vi.mock("../projects/shared/local-directory-hint", () => ({
   LocalDirectoryHint: (props: unknown) => {
     mockLocalDirectoryHint(props);
     return null;
@@ -322,7 +322,7 @@ vi.mock("../common/actor-avatar", () => ({
   ),
 }));
 
-vi.mock("../projects/components/project-picker", () => ({
+vi.mock("../projects/shared/project-picker", () => ({
   ProjectPicker: () => <span data-testid="project-picker">Project</span>,
 }));
 

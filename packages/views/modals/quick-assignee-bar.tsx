@@ -32,7 +32,7 @@ import { isImeComposing } from "@multica/core/utils";
 import { ActorAvatar } from "../common/actor-avatar";
 import { ShortcutKeycaps } from "../common/shortcut-keycaps";
 import { TooltipHint } from "@multica/ui/components/common/tooltip-hint";
-import { AssigneePicker, canAssignAgent } from "../issues/components/pickers/assignee-picker";
+import { AssigneePicker, canAssignAgent } from "../issues/shared/components/pickers/assignee-picker";
 import { useT } from "../i18n";
 
 type ActorChoice = {

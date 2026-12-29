@@ -4,7 +4,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { useReducedMotion } from "@multica/core/appearance";
 import { useIssueStatuses } from "@multica/core/issue-statuses/hooks";
 import { UI_EASE_OUT } from "@multica/ui/lib/motion";
-import { StatusIcon } from "../../issues/components/status-icon";
+import { StatusIcon } from "../../issues/shared/components/status-icon";
 import {
   IssueAgentActivityIndicator,
 } from "../../issues/components/issue-agent-activity-indicator";
@@ -20,7 +20,7 @@ import {
   isQuotaNotice,
 } from "./inbox-display";
 import { useInboxContextMenu } from "./inbox-context-menu";
-import { useStatusLabel } from "../../issues/utils/status-label";
+import { useStatusLabel } from "../../issues/shared/utils/status-label";
 import { InboxRowMenu } from "./inbox-row-menu";
 import { handleRowActivationKey } from "../../common/row-actions-menu";
 import { useT } from "../../i18n";

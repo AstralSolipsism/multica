@@ -25,7 +25,7 @@ import {
   IssueSidebarCollapsible,
   IssueSidebarPropertyGrid,
   IssueSidebarSectionHeader,
-} from "./issue-sidebar-section";
+} from "../shared/components/issue-sidebar-section";
 import { ProjectMilestonePicker } from "./engineering-milestone-picker";
 import { clauseVersions, IssueReviewVerdicts } from "./issue-review-verdicts";
 import { IssueBoundaryCheckCard } from "./issue-boundary-check-card";

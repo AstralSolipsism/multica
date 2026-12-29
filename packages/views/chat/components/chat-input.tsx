@@ -46,7 +46,7 @@ import { escapeMarkdownLabel } from "../../editor/utils/escape-markdown-label";
 import type { AgentSkillSummary, Attachment, ChatSendOptions, Project } from "@multica/core/types";
 import { useChatSendAttempt } from "./labrastro-chat-send-attempt";
 import { fillChatReplyDraft } from "./labrastro-chat-reply-draft";
-import { ProjectPicker } from "../../projects/components/project-picker";
+import { ProjectPicker } from "../../projects/shared/project-picker";
 import { ClearablePillButton } from "../../common/pill-button";
 import { StorageLimitNotice } from "../../billing/storage-limit-notice";
 import { useT } from "../../i18n";

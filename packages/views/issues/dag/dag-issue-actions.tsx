@@ -6,8 +6,8 @@ import { useWorkspaceId } from "@multica/core/hooks";
 import { issueDetailOptions } from "@multica/core/issues/queries";
 import { Button } from "@multica/ui/components/ui/button";
 import { useT } from "../../i18n";
-import { useIssueActions } from "../actions/use-issue-actions";
-import { AssigneePicker } from "../components/pickers/assignee-picker";
+import { useIssueActions } from "../shared/actions/use-issue-actions";
+import { AssigneePicker } from "../shared/components/pickers/assignee-picker";
 
 /** One selected issue subscribes to detail/actions; graph nodes stay compact.
  *  A null id (the independent group has no backing issue) stays unsubscribed. */

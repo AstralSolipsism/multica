@@ -45,7 +45,7 @@ import { BoardCardContent } from "./board-card";
 import { InfiniteScrollSentinel } from "./infinite-scroll-sentinel";
 import { ListLoadMoreFooter } from "./list-load-more-footer";
 import type { ChildProgress } from "./list-row";
-import type { IssueCreateDefaults } from "../surface/types";
+import type { IssueCreateDefaults } from "../shared/surface/types";
 import type {
   IssueStatusPageState,
   IssueStatusPagination,
@@ -57,7 +57,7 @@ import type {
 import { SORT_LABEL_KEY } from "../utils/sort-label";
 import { useDragSettle } from "./use-drag-settle";
 import { createIssueDropAnimation, ISSUE_DRAG_OVERLAY_CLASS } from "./drag-drop-animation";
-import { useIssuePeekActions } from "../surface/peek-context";
+import { useIssuePeekActions } from "../shared/surface/peek-context";
 import { useBoardDragPan } from "./use-board-drag-pan";
 import { useRestoredScrollRef } from "../../platform";
 import { useT } from "../../i18n";
@@ -77,7 +77,7 @@ import {
   projectGroupId,
   IssueCardPointerSensor,
 } from "../utils/drag-utils";
-import { useStatusLabel } from "../utils/status-label";
+import { useStatusLabel } from "../shared/utils/status-label";
 
 function isStatusGroup(
   group: BoardColumnGroup,

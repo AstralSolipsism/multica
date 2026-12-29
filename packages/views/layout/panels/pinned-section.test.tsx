@@ -9,13 +9,13 @@ import { renderWithI18n } from "../../test/i18n";
 import { IssueContextMenuProvider } from "../../issues/actions";
 import { PinnedSection, usePanelPins } from "./pinned-section";
 
-vi.mock("../../issues/actions/issue-actions-menu-items", () => ({
+vi.mock("../../issues/shared/actions/issue-actions-menu-items", () => ({
   contextPrimitives: {},
   IssueActionsMenuItems: ({ issue, variant }: { issue: { title: string }; variant?: string }) => (
     <div>{`${variant} menu: ${issue.title}`}</div>
   ),
 }));
-vi.mock("../../issues/actions/use-issue-actions", () => ({ useIssueActions: () => ({}) }));
+vi.mock("../../issues/shared/actions/use-issue-actions", () => ({ useIssueActions: () => ({}) }));
 
 const state = vi.hoisted(() => ({
   pins: [] as PinnedItem[],
@@ -33,7 +33,7 @@ vi.mock("../../navigation", () => ({
     </a>
   ),
 }));
-vi.mock("../../issues/components/status-icon", () => ({ StatusIcon: () => <span /> }));
+vi.mock("../../issues/shared/components/status-icon", () => ({ StatusIcon: () => <span /> }));
 vi.mock("@multica/ui/components/common/tooltip-hint", () => ({
   TooltipHint: ({ children }: { children: ReactNode }) => <>{children}</>,
 }));

@@ -15,7 +15,7 @@ vi.mock("@multica/core/platform", () => ({
   getCurrentWsId: () => "ws-1",
 }));
 
-vi.mock("../../issues/components/issue-mention-card", () => ({
+vi.mock("../../issues/shared/components/issue-mention-card", () => ({
   IssueMentionCard: ({ issueId }: { issueId: string }) => <span>{issueId}</span>,
 }));
 

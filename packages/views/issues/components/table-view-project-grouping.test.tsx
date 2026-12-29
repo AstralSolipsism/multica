@@ -21,7 +21,7 @@ import type {
 import { renderWithI18n } from "../../test/i18n";
 import { IssueSurfaceSelectionProvider } from "../surface/selection-context";
 import type { IssueSurfaceSelection } from "../surface/selection-context";
-import { IssuePeekIdContext } from "../surface/peek-context";
+import { IssuePeekIdContext } from "../shared/surface/peek-context";
 import { TableView } from "./table-view";
 
 vi.mock("@multica/core/hooks", () => ({ useWorkspaceId: () => "ws-1" }));

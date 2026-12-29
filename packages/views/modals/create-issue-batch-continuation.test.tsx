@@ -310,7 +310,7 @@ vi.mock("./quick-assignee-bar", () => ({
   ),
 }));
 
-vi.mock("../projects/components/project-picker", () => ({
+vi.mock("../projects/shared/project-picker", () => ({
   ProjectPicker: () => <div data-testid="project-picker" />,
 }));
 

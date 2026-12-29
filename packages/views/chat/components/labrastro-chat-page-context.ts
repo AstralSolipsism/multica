@@ -5,7 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { docTreeOptions } from "@multica/core/docs";
 import { projectWikiTreeOptions } from "@multica/core/projects/queries";
 import type { MentionItem } from "../../editor/extensions/mention-suggestion";
-import { formatWikiMentionId } from "../../projects/components/labrastro-wiki-link";
+import { formatWikiMentionId } from "../../projects/components/wiki/labrastro-wiki-link";
 
 export type LabrastroExtraContextRoute =
   | { type: "wiki"; id: string; pageSlug?: string }

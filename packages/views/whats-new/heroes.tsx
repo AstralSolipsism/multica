@@ -50,7 +50,7 @@ import { ShortcutKeycaps } from "../common/shortcut-keycaps";
 import { useLocale, useT } from "../i18n";
 import { formatSnoozeTime } from "../inbox/components/inbox-snooze-time";
 import { useSnoozeChoices } from "../inbox/components/use-snooze-choices";
-import { StatusIcon } from "../issues/components/status-icon";
+import { StatusIcon } from "../issues/shared/components/status-icon";
 
 /**
  * Hero art for the What's new deck: a small mock of the feature built from

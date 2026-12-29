@@ -22,7 +22,7 @@ import type { MemberWithUser } from "@multica/core/types";
 import { useT } from "../../i18n";
 import { EngineeringReleasePolicy } from "./engineering-release-policy";
 import { EngineeringSkills } from "./engineering-skills";
-import type { EngineeringRoadmap, StrixnovaSkillBinding } from "./engineering-utils";
+import type { EngineeringRoadmap, StrixnovaSkillBinding } from "./wiki/engineering-utils";
 
 interface EngineeringSettingsProps {
   config: EngineeringConfig;

@@ -4,7 +4,7 @@ import { cleanup, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { renderWithI18n } from "../../../test/i18n";
 import { PillButton } from "../../../common/pill-button";
-import { AssigneePicker } from "./assignee-picker";
+import { AssigneePicker } from "../../shared/components/pickers/assignee-picker";
 import { PriorityPicker } from "./priority-picker";
 
 vi.mock("@tanstack/react-query", async (importOriginal) => ({

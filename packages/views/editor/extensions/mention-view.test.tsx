@@ -30,7 +30,7 @@ vi.mock("@multica/core/paths", () => ({
   }),
 }));
 
-vi.mock("../../issues/components/issue-chip", () => ({
+vi.mock("../../issues/shared/components/issue-chip", () => ({
   useChipIssue: () => undefined,
   IssueChip: ({ fallbackLabel }: { fallbackLabel?: string }) => (
     <span data-testid="issue-chip">{fallbackLabel}</span>

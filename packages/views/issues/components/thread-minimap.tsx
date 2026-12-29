@@ -13,7 +13,7 @@ import { TooltipHint } from "@multica/ui/components/common/tooltip-hint";
 import { Popover, PopoverContent, PopoverTrigger } from "@multica/ui/components/ui/popover";
 import { resolvePublicFileUrl } from "@multica/core/workspace/avatar-url";
 import { useT, useTimeAgo } from "../../i18n";
-import { ProgressRing } from "./progress-ring";
+import { ProgressRing } from "../shared/components/progress-ring";
 
 // ThreadMinimap — quick-jump rail with a complete issue outline.
 // The outline opens with the issue itself (title + description) and, when the

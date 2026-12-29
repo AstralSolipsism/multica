@@ -146,7 +146,7 @@ vi.mock("../../layout/app-shell-context", () => ({
   useAppShell: () => ({ v1Enabled: h.v1Enabled }),
 }));
 
-vi.mock("../../issues/components/pickers/assignee-picker", () => ({
+vi.mock("../../issues/shared/components/pickers/assignee-picker", () => ({
   canAssignAgent: () => ({ allowed: true }),
 }));
 

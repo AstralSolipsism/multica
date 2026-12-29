@@ -8,9 +8,9 @@ import { ApiError, type ApiClient } from "@multica/core/api/client";
 import type { Issue, UpdateIssueRequest } from "@multica/core/types";
 import { toast } from "sonner";
 import { getTestResources } from "../../../test/i18n";
-import { useIssueActions } from "../use-issue-actions";
+import { useIssueActions } from "../../shared/actions/use-issue-actions";
 import { useIssueSurfaceActions } from "../../surface/use-issue-surface-actions";
-import type { IssueSurfaceMutationOptions } from "../../surface/actions-context";
+import type { IssueSurfaceMutationOptions } from "../../shared/surface/actions-context";
 
 vi.mock("sonner", () => ({ toast: { error: vi.fn(), success: vi.fn() } }));
 vi.mock("@multica/core/hooks", () => ({ useWorkspaceId: () => "ws" }));

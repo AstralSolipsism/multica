@@ -1,7 +1,7 @@
 /**
  * Mobile PriorityIcon — react-native-svg implementation.
  *
- * Geometry mirrors packages/views/issues/components/priority-icon.tsx
+ * Geometry mirrors packages/views/issues/shared/components/priority-icon.tsx
  * (16×16 viewBox, 4 ascending bars, "none" rendered as a center dash). Bar
  * counts mirror packages/core/issues/config/priority.ts PRIORITY_CONFIG.bars
  * — Behavioral parity rule: same priority → same number of filled bars
