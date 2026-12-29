@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Offline unit tests for effort_tuner (OL-1463). No network.
+"""Offline unit tests for effort_tuner (OL-1463 / OL-2015). No network.
 
 Run: python3 test_effort_tuner.py  (also works under pytest)
 """
@@ -36,13 +36,28 @@ ID3 = "33333333-3333-3333-3333-333333333333"
 ID4 = "44444444-4444-4444-4444-444444444444"
 
 
-def load(name="intelligence-trends.json"):
+def load(name="codex-five-task-trend.json"):
     with open(FIXTURES / name, encoding="utf-8") as fh:
         return json.load(fh)
 
 
+def rounds(block):
+    """A trend block's rounds: its own (the site's newest), then `previous`."""
+    return [block, *block["previous"]]
+
+
+def trend_block(*rounds):
+    """A block whose own round is the last one given, like the site's."""
+    return {**rounds[-1], "previous": list(rounds[:-1])}
+
+
+def page(block):
+    """The homepage as FakeHTTP serves it: the block in its <script> element."""
+    return et.TREND_OPEN_TAG + json.dumps(block) + et.TREND_CLOSE_TAG
+
+
 def fixture_batch(batch_id):
-    return next(b for b in load()["batches"] if b["id"] == batch_id)
+    return next(r for r in rounds(load()) if r["round_id"] == batch_id)
 
 
 def latest_batch(model, payload):
@@ -51,31 +66,32 @@ def latest_batch(model, payload):
 
 
 def model_scores(model, raw):
-    batch, = et.prepare_batches({"batches": [raw]})
+    batch, = et.prepare_batches(trend_block(raw))
     return et.model_scores(model, batch.points_by_model[model])
 
 
-def degrade_peak(model, payload, compatibility_key, now):
-    return et.degrade_peak(model, et.prepare_batches(payload), compatibility_key, now)
+def pick(model, raw, scores):
+    """pick_efforts over a raw round's points for the model's site model."""
+    base = et.scope(model)[0]
+    return et.pick_efforts(model, [p for p in raw["points"] if p["model"] == base], scores)
+
+
+def degrade_peak(model, payload, parent_key, now):
+    return et.degrade_peak(model, et.prepare_batches(payload), parent_key, now)
 
 
 def point(model, effort, score):
-    return {"model": model, "effort": effort, "score": score}
+    return {"model": model, "effort": effort, "score150": score}
 
 
-def make_batch(points, completed="2026-11-18T00:00:00+00:00", compat="k",
-               efforts=None, score_max=150):
-    b = {"id": "b", "score_max": score_max, "compatibility_key": compat,
-         "completed_at": completed, "points": points}
-    if efforts is not None:
-        b["model_efforts"] = efforts
-    return b
+def make_batch(points, completed="2026-11-18T00:00:00+00:00", compat="k"):
+    return {"round_id": "r", "protocol": et.FIVE_TASK_PROTOCOL, "parent_key": compat,
+            "completed_at": completed, "points": points}
 
 
 def with_points(model, scores, compat="k", completed="2026-11-18T00:00:00+00:00"):
     return make_batch([point(model, e, s) for e, s in scores.items()],
-                      completed=completed, compat=compat,
-                      efforts={model: list(scores)})
+                      completed=completed, compat=compat)
 
 
 def agent(id_hex, model, thinking_level="", name="A", runtime="rt-codex"):
@@ -289,7 +305,7 @@ class BatchSelectionTests(unittest.TestCase):
     def test_latest_batch_for_astra_skips_newest_batch_without_model(self):
         # the 2026-11-19 round measured only 6.1/6.2 models; astra keeps 11-17
         batch, completed = latest_batch("gpt-6-astra", load())
-        self.assertEqual(batch["id"], "fixture-20261117-astra")
+        self.assertEqual(batch["round_id"], "fixture-20261117-astra")
         self.assertEqual(completed, et.parse_ts("2026-11-17T22:21:37.351972+00:00"))
 
     def test_utc_order_beats_raw_string_order(self):
@@ -298,17 +314,17 @@ class BatchSelectionTests(unittest.TestCase):
         early = fixture_batch("fixture-20261118-early-shanghai")
         self.assertGreater(early["completed_at"], "2026-11-17T22:21:37.351972+00:00")
         batch, _ = latest_batch("gpt-6-astra", load())
-        self.assertNotEqual(batch["id"], "fixture-20261118-early-shanghai")
+        self.assertNotEqual(batch["round_id"], "fixture-20261118-early-shanghai")
 
     def test_latest_batch_for_622_models_is_newest(self):
         for model in ("gpt-6.2-sol", "gpt-6.2-astra"):
             batch, _ = latest_batch(model, load())
-            self.assertEqual(batch["id"], "fixture-20261118-sol62")
+            self.assertEqual(batch["round_id"], "fixture-20261118-sol62")
 
     def test_bad_completed_at_blocks_the_model(self):
         payload = load()
-        batch = next(b for b in payload["batches"]
-                     if b["id"] == "fixture-20261117-astra")
+        batch = next(r for r in rounds(payload)
+                     if r["round_id"] == "fixture-20261117-astra")
         batch["completed_at"] = "soon"
         with self.assertRaises(et.TunerError) as ctx:
             latest_batch("gpt-6-astra", payload)
@@ -316,37 +332,38 @@ class BatchSelectionTests(unittest.TestCase):
 
     def test_bad_completed_at_for_another_model_does_not_block(self):
         payload = load()
-        batch = next(b for b in payload["batches"]
-                     if b["id"] == "fixture-20261118-sol62")
+        batch = next(r for r in rounds(payload)
+                     if r["round_id"] == "fixture-20261118-sol62")
         batch["completed_at"] = "soon"   # only 6.2 models live in this batch
         resolved, _ = latest_batch("gpt-6-astra", payload)
-        self.assertEqual(resolved["id"], "fixture-20261117-astra")
+        self.assertEqual(resolved["round_id"], "fixture-20261117-astra")
 
-    def test_latest_batch_bad_score_max_blocks_instead_of_falling_back(self):
+    def test_latest_batch_other_protocol_blocks_instead_of_falling_back(self):
         # the older 20261118-early-shanghai batch still has astra points, but a
         # corrupt newest batch must block the model rather than silently using it
         payload = load()
-        batch = next(b for b in payload["batches"]
-                     if b["id"] == "fixture-20261117-astra")
-        batch["score_max"] = 100
+        batch = next(r for r in rounds(payload)
+                     if r["round_id"] == "fixture-20261117-astra")
+        batch["protocol"] = "codex-four-weighted-150-v2"
         with self.assertRaises(et.TunerError) as ctx:
             latest_batch("gpt-6-astra", payload)
-        self.assertIn("score_max", str(ctx.exception))
+        self.assertIn("protocol", str(ctx.exception))
 
-    def test_latest_batch_bool_score_max_blocks(self):
+    def test_latest_batch_missing_protocol_blocks(self):
         payload = load()
-        batch = next(b for b in payload["batches"]
-                     if b["id"] == "fixture-20261117-astra")
-        batch["score_max"] = True
+        batch = next(r for r in rounds(payload)
+                     if r["round_id"] == "fixture-20261117-astra")
+        del batch["protocol"]
         with self.assertRaises(et.TunerError):
             latest_batch("gpt-6-astra", payload)
 
     def test_corrupt_points_in_latest_batch_blocks_instead_of_falling_back(self):
-        # model_efforts still lists astra: a null points list must block the
-        # model, not look like "this batch never tested it" and reuse 11-17
+        # no per-model declaration exists: a null points list newer than the
+        # model's readable round must block it, not look like "this round never
+        # tested it" and reuse 11-17
         payload = load()
-        batch = next(b for b in payload["batches"]
-                     if b["id"] == "fixture-20261117-astra")
+        batch = next(r for r in rounds(payload)
+                     if r["round_id"] == "fixture-20261117-astra")
         batch["points"] = None
         with self.assertRaises(et.TunerError) as ctx:
             latest_batch("gpt-6-astra", payload)
@@ -355,8 +372,8 @@ class BatchSelectionTests(unittest.TestCase):
     def test_points_with_bad_elements_block_instead_of_falling_back(self):
         for bad_points in ([None], [{}]):
             payload = load()
-            batch = next(b for b in payload["batches"]
-                         if b["id"] == "fixture-20261117-astra")
+            batch = next(r for r in rounds(payload)
+                         if r["round_id"] == "fixture-20261117-astra")
             batch["points"] = bad_points
             with self.assertRaises(et.TunerError) as ctx:
                 latest_batch("gpt-6-astra", payload)
@@ -366,22 +383,24 @@ class BatchSelectionTests(unittest.TestCase):
         # newest-first walk: a clearly older corrupt batch must not block the
         # usable newer batch that actually measured the model
         payload = load()
-        old = next(b for b in payload["batches"]
-                   if b["id"] == "fixture-20261118-early-shanghai")
+        old = next(r for r in rounds(payload)
+                   if r["round_id"] == "fixture-20261118-early-shanghai")
         old["completed_at"] = "2025-11-17T17:00:00+00:00"
         old["points"] = None
         batch, _ = latest_batch("gpt-6-astra", payload)
-        self.assertEqual(batch["id"], "fixture-20261117-astra")
+        self.assertEqual(batch["round_id"], "fixture-20261117-astra")
 
     def test_no_batch_contains_model(self):
-        payload = {"batches": [fixture_batch("fixture-20261118-sol62")]}
+        payload = trend_block(fixture_batch("fixture-20261118-sol62"))
         self.assertEqual(latest_batch("gpt-6-astra", payload), (None, None))
 
-    def test_model_only_in_model_efforts_is_not_a_batch(self):
-        # a listed model with no measured point must not become "latest"
-        b = make_batch([], efforts={"gpt-6-astra": list(ASTRA_ORDER)})
-        self.assertEqual(latest_batch("gpt-6-astra", {"batches": [b]}),
-                         (None, None))
+    def test_unreadable_round_without_the_model_does_not_block(self):
+        # a round whose date cannot be read but whose points are readable and
+        # lack the model is not its measurement: the newest round with it wins
+        payload = load()
+        payload["previous"][2]["completed_at"] = "soon"   # sol62: no gpt-6-astra
+        batch, _ = latest_batch("gpt-6-astra", payload)
+        self.assertEqual(batch["round_id"], "fixture-20261117-astra")
 
 
 class SelectionTests(unittest.TestCase):
@@ -390,7 +409,7 @@ class SelectionTests(unittest.TestCase):
         self.astra_scores = model_scores("gpt-6-astra", self.astra_batch)
 
     def test_astra_picks_xhigh(self):
-        target, s_max, common, notes = et.pick_efforts(
+        target, s_max, common, notes = pick(
             "gpt-6-astra", self.astra_batch, self.astra_scores)
         self.assertEqual(target, "xhigh")
         self.assertAlmostEqual(s_max, 130.72500000000002)
@@ -399,14 +418,14 @@ class SelectionTests(unittest.TestCase):
 
     def test_tie_range_10_picks_high(self):
         with patch.object(et, "TIE_RANGE", 10):
-            target, _, _, _ = et.pick_efforts(
+            target, _, _, _ = pick(
                 "gpt-6-astra", self.astra_batch, self.astra_scores)
         self.assertEqual(target, "high")
 
     def test_622_models_pick_max(self):
         batch = fixture_batch("fixture-20261118-sol62")
         for model in ("gpt-6.2-sol", "gpt-6.2-astra"):
-            target, _, common, _ = et.pick_efforts(
+            target, _, common, _ = pick(
                 model, batch, model_scores(model, batch))
             # sol: xhigh 148.9 within 5 of max 149.8 and cheaper -> xhigh
             expected = "xhigh" if model == "gpt-6.2-sol" else "max"
@@ -416,12 +435,12 @@ class SelectionTests(unittest.TestCase):
     def test_missing_effort_off_table_still_selects(self):
         scores = dict(self.astra_scores)
         scores["xhigh"] = None  # xhigh has no score; agent is not on xhigh
-        target, _, common, _ = et.pick_efforts("gpt-6-astra", self.astra_batch, scores)
+        target, _, common, _ = pick("gpt-6-astra", self.astra_batch, scores)
         self.assertEqual(target, "max")
         self.assertEqual(common, ASTRA_ORDER)
 
     def test_null_scores_are_not_candidates(self):
-        target, s_max, _, _ = et.pick_efforts(
+        target, s_max, _, _ = pick(
             "gpt-6-astra", self.astra_batch,
             {e: None for e in ASTRA_ORDER})
         self.assertIsNone(target)
@@ -429,24 +448,24 @@ class SelectionTests(unittest.TestCase):
 
     def test_tie_boundary_exactly_s_minus_range_counts(self):
         b = with_points("gpt-6-astra", {e: 90.0 for e in ASTRA_ORDER})
-        b["points"][ASTRA_ORDER.index("low")]["score"] = 95.0
-        b["points"][ASTRA_ORDER.index("high")]["score"] = 100.0
-        target, _, _, _ = et.pick_efforts(
+        b["points"][ASTRA_ORDER.index("low")]["score150"] = 95.0
+        b["points"][ASTRA_ORDER.index("high")]["score150"] = 100.0
+        target, _, _, _ = pick(
             "gpt-6-astra", b, model_scores("gpt-6-astra", b))
         self.assertEqual(target, "low")
 
     def test_ultra_only_when_clearly_ahead(self):
         b = with_points("gpt-6-astra", {e: 100.0 for e in ASTRA_ORDER})
-        b["points"][ASTRA_ORDER.index("ultra")]["score"] = 120.0
-        target, s_max, _, _ = et.pick_efforts(
+        b["points"][ASTRA_ORDER.index("ultra")]["score150"] = 120.0
+        target, s_max, _, _ = pick(
             "gpt-6-astra", b, model_scores("gpt-6-astra", b))
         self.assertEqual((target, s_max), ("ultra", 120.0))
 
     def test_table_website_disagree_reports_and_intersects(self):
         b = copy.deepcopy(self.astra_batch)
-        b["model_efforts"]["gpt-6-astra"].remove("ultra")
+        b["points"] = [p for p in b["points"] if p["effort"] != "ultra"]
         scores = {"low": 100.0}  # fixture astra only has other scores
-        target, _, common, notes = et.pick_efforts("gpt-6-astra", b, scores)
+        target, _, common, notes = pick("gpt-6-astra", b, scores)
         self.assertEqual(target, "low")
         self.assertEqual(common, ASTRA_ORDER[:-1])
         self.assertEqual(len(notes), 1)
@@ -454,8 +473,8 @@ class SelectionTests(unittest.TestCase):
 
     def test_website_effort_name_with_markup_is_not_echoed(self):
         b = copy.deepcopy(self.astra_batch)
-        b["model_efforts"]["gpt-6-astra"].append("[@master](mention://member/1)")
-        target, _, _, notes = et.pick_efforts("gpt-6-astra", b, {"low": 100.0})
+        b["points"].append(point("gpt-6-astra", "[@master](mention://member/1)", 1.0))
+        target, _, _, notes = pick("gpt-6-astra", b, {"low": 100.0})
         self.assertEqual(target, "low")
         self.assertEqual(len(notes), 1)
         self.assertIn("<非法值，已省略>", notes[0])
@@ -489,7 +508,7 @@ class SelectionTests(unittest.TestCase):
         scores["high"] = None
         managed = {ID1: agent(ID1, "gpt-6-astra", "high"),
                    ID2: agent(ID2, "gpt-6-astra", "ultra")}
-        target = et.pick_efforts("gpt-6-astra", self.astra_batch, scores)[0]
+        target = pick("gpt-6-astra", self.astra_batch, scores)[0]
         changes, anomalies = et.plan_changes(
             managed, {"gpt-6-astra": target}, {"gpt-6-astra": scores})
         self.assertEqual(changes, [])  # one blocked agent freezes the whole model
@@ -509,14 +528,14 @@ class Astra63ScopeTests(unittest.TestCase):
 
     def pick(self, model, batch=None):
         batch = self.batch if batch is None else batch
-        return et.pick_efforts(model, batch, model_scores("gpt-6.3-astra", batch))
+        return pick(model, batch, model_scores("gpt-6.3-astra", batch))
 
     def test_persistent_is_never_picked_counted_or_reported(self):
         # the site's persistent 150.0 leads xhigh/ultra 137.4 by 12.6: ignored
         self.assertEqual(self.pick("gpt-6.3-astra")[:3], ("xhigh", 137.4, et.EFFORT_ORDER))
         self.assertEqual(self.pick(OMP_A63)[:3], ("xhigh", 137.4, et.EFFORT_ORDER[:5]))
         self.assertEqual((self.pick("gpt-6.3-astra")[3], self.pick(OMP_A63)[3]), ([], []))
-        key = self.batch["compatibility_key"]
+        key = self.batch["parent_key"]
         for model in ("gpt-6.3-astra", OMP_A63):   # the 7-day peak skips it as well
             self.assertEqual(degrade_peak(model, load(), key, NOW), (137.4, "2026-11-18"))
 
@@ -527,7 +546,7 @@ class Astra63ScopeTests(unittest.TestCase):
 
     def test_omp_rung_missing_on_site_is_still_a_disagreement(self):
         b = copy.deepcopy(self.batch)
-        b["model_efforts"]["gpt-6.3-astra"].remove("max")
+        b["points"] = [p for p in b["points"] if p["effort"] != "max"]
         target, _, common, notes = self.pick(OMP_A63, b)
         self.assertEqual((target, common, len(notes)), ("xhigh", et.EFFORT_ORDER[:4], 1))
         self.assertIn("disagree", notes[0])
@@ -545,15 +564,15 @@ class DuplicatePointTests(unittest.TestCase):
 
 class DegradeTests(unittest.TestCase):
     def batches(self, *items):
-        # payload wrapper: degrade_peak now walks the raw batches list itself
-        return {"batches": [batch for completed, batch in items]}
+        # payload wrapper: degrade_peak walks the prepared rounds itself
+        return trend_block(*[batch for completed, batch in items])
 
     def best_batch(self, scores, completed="2026-11-17T00:00:00Z",
                    compat="k", model="gpt-6-astra"):
         batch = with_points(model, scores, compat=compat, completed=completed)
         return completed, batch
 
-    def test_same_compatibility_key_only(self):
+    def test_same_parent_key_only(self):
         # a high score under another judge/rubric key must not mask degradation
         other = self.best_batch({e: 150.0 for e in ASTRA_ORDER},
                                 compat="other")
@@ -561,7 +580,7 @@ class DegradeTests(unittest.TestCase):
         peak, day = degrade_peak("gpt-6-astra", self.batches(other, same), "k", NOW)
         self.assertEqual((peak, day), (130.0, "2026-11-17"))
 
-    def test_missing_compatibility_key_has_no_peak(self):
+    def test_missing_parent_key_has_no_peak(self):
         same = self.best_batch({e: 130.0 for e in ASTRA_ORDER}, compat="")
         self.assertEqual(degrade_peak("gpt-6-astra", self.batches(same), "", NOW),
                          (None, None))
@@ -585,21 +604,21 @@ class DegradeTests(unittest.TestCase):
                                   self.batches(inside, outside, future), "k", NOW)
         self.assertEqual(peak, 140.0)
 
-    def test_historical_non_150_batch_excluded_from_peak(self):
+    def test_historical_other_protocol_batch_excluded_from_peak(self):
         good = self.best_batch({e: 130.0 for e in ASTRA_ORDER})
         bad = self.best_batch({e: 150.0 for e in ASTRA_ORDER})
-        bad[1]["score_max"] = 100
+        bad[1]["protocol"] = "codex-four-weighted-150-v2"
         peak, _ = degrade_peak("gpt-6-astra", self.batches(good, bad), "k", NOW)
         self.assertEqual(peak, 130.0)
 
-    def test_historical_bool_score_max_batch_excluded_from_peak(self):
+    def test_historical_missing_protocol_batch_excluded_from_peak(self):
         good = self.best_batch({e: 130.0 for e in ASTRA_ORDER})
         bad = self.best_batch({e: 150.0 for e in ASTRA_ORDER})
-        bad[1]["score_max"] = True
+        del bad[1]["protocol"]
         peak, _ = degrade_peak("gpt-6-astra", self.batches(good, bad), "k", NOW)
         self.assertEqual(peak, 130.0)
 
-    def test_compatibility_key_must_be_non_empty_string(self):
+    def test_parent_key_must_be_non_empty_string(self):
         same = self.best_batch({e: 130.0 for e in ASTRA_ORDER})
         for key in (None, 123, ""):
             self.assertEqual(
@@ -609,7 +628,7 @@ class DegradeTests(unittest.TestCase):
     def test_historical_non_string_key_batch_skipped(self):
         usable = self.best_batch({e: 130.0 for e in ASTRA_ORDER})
         tampered = self.best_batch({e: 150.0 for e in ASTRA_ORDER})
-        tampered[1]["compatibility_key"] = 42
+        tampered[1]["parent_key"] = 42
         peak, _ = degrade_peak("gpt-6-astra",
                                   self.batches(usable, tampered), "k", NOW)
         self.assertEqual(peak, 130.0)
@@ -626,17 +645,16 @@ class DegradeTests(unittest.TestCase):
         good = with_points("gpt-6-astra", {"low": 90.0, "ultra": 100.0},
                            completed="2026-11-17T00:00:00Z")
         good["points"] += [
-            {"model": "gpt-6-astra", "effort": "low", "score": "abc"},
-            {"model": "gpt-6-astra", "effort": "medium", "score": True},
-            {"model": "gpt-6-astra", "effort": "high", "score": float("nan")},
+            {"model": "gpt-6-astra", "effort": "low", "score150": "abc"},
+            {"model": "gpt-6-astra", "effort": "medium", "score150": True},
+            {"model": "gpt-6-astra", "effort": "high", "score150": float("nan")},
             "not-a-point"]
         batches = self.batches(("2026-11-17T00:00:00Z", good))
         self.assertEqual(degrade_peak("gpt-6-astra", batches, "k", NOW),
                          (100.0, "2026-11-17"))
 
-    def test_effort_not_common_does_not_count(self):
-        b = with_points("gpt-6-astra", {"ultra": 150.0})
-        b["model_efforts"]["gpt-6-astra"] = ["low"]
+    def test_off_table_effort_does_not_count(self):
+        b = with_points("gpt-6-astra", {"weird": 150.0})
         batches = self.batches(("2026-11-17T00:00:00Z", b))
         self.assertEqual(degrade_peak("gpt-6-astra", batches, "k", NOW),
                          (None, None))
@@ -648,13 +666,13 @@ class FetchTests(unittest.TestCase):
 
         def fake_get(url, timeout=None):
             calls.append((url, timeout))
-            return load()
+            return page(load())
 
         with patch.object(et.time, "monotonic", side_effect=itertools.count()):
-            payload = et.fetch_trends(deadline=1000, http_get=fake_get)
-        self.assertEqual(payload["schema"], et.TRENDS_SCHEMA)
+            block = et.fetch_trends(deadline=1000, http_get=fake_get)
+        self.assertEqual(block["protocol"], et.FIVE_TASK_PROTOCOL)
         self.assertEqual(len(calls), 1)
-        self.assertEqual(calls[0][0], et.TRENDS_URL)
+        self.assertEqual(calls[0][0], et.HOME_URL)
 
     def test_one_retry_after_failure(self):
         calls = []
@@ -663,15 +681,15 @@ class FetchTests(unittest.TestCase):
             calls.append(url)
             if len(calls) == 1:
                 raise OSError("524")
-            return load()
+            return page(load())
 
         with patch.object(et.time, "monotonic", side_effect=itertools.count()):
-            payload = et.fetch_trends(deadline=100, http_get=fake_get)
+            block = et.fetch_trends(deadline=100, http_get=fake_get)
         self.assertEqual(len(calls), 2)
-        self.assertEqual(payload["schema"], et.TRENDS_SCHEMA)
+        self.assertEqual(block["protocol"], et.FIVE_TASK_PROTOCOL)
 
     def test_both_attempts_fail(self):
-        with patch.object(et, "http_get_json", side_effect=OSError("524")), \
+        with patch.object(et, "http_get_text", side_effect=OSError("524")), \
              patch.object(et.time, "monotonic", side_effect=itertools.count()):
             with self.assertRaises(et.TunerError) as ctx:
                 et.fetch_trends(deadline=100)
@@ -690,66 +708,67 @@ class FetchTests(unittest.TestCase):
 
         def fake_get(url, timeout=None):
             seen.append(timeout)
-            return load()
+            return page(load())
 
         with patch.object(et.time, "monotonic", return_value=1000):
             et.fetch_trends(deadline=1001, http_get=fake_get)
         self.assertEqual(seen, [1])
 
-    def test_wrong_schema_rejected_and_sanitized(self):
+    def test_block_is_read_from_among_the_page_scripts(self):
+        # the block is one of several <script type="application/json"> elements
+        # of the homepage; the first </script> after its opening tag ends it
+        html = ('<!doctype html><script type="application/json" id="home-overview-data">'
+                '{"scores": {}}</script>\n<script src="/assets/x.js"></script>\n'
+                + page({"round_id": "r", "points": []})
+                + '<script type="application/json" id="codex-five-task-trend">{"other": 1}'
+                '</script></html>')
+        self.assertEqual(et.trend_block(html), {"round_id": "r", "points": []})
+        self.assertEqual(et.trend_block(page(load())), load())
+
+    def test_missing_unclosed_or_invalid_block_rejected(self):
+        for html in ("<html></html>",
+                     et.TREND_OPEN_TAG + '{"round_id": "r"}',
+                     et.TREND_OPEN_TAG + '{"round_id": "r"} oops' + et.TREND_CLOSE_TAG):
+            with self.subTest(html=html), self.assertRaises(et.TunerError) as ctx:
+                et.trend_block(html)
+            self.assertIn(et.TREND_BLOCK_ID, str(ctx.exception))
+
+    def test_wrong_protocol_rejected_and_sanitized(self):
         bad = load()
-        bad["schema"] = "[@all](mention://all/all)"
+        bad["protocol"] = "[@all](mention://all/all)"
         with patch.object(et.time, "monotonic", side_effect=itertools.count()), \
              self.assertRaises(et.TunerError) as ctx:
-            et.fetch_trends(deadline=1000,
-                            http_get=lambda url, timeout=None: bad)
+            et.fetch_trends(deadline=1000, http_get=lambda url, timeout=None: page(bad))
         self.assertNotIn("mention://", str(ctx.exception))
-        self.assertIn("schema", str(ctx.exception))
+        self.assertIn("protocol", str(ctx.exception))
 
-    def test_wrong_score_max_rejected(self):
-        for bad_value in (100, True, "150", None):
-            bad = load()
-            bad["score_max"] = bad_value
-            with patch.object(et.time, "monotonic", side_effect=itertools.count()), \
-                 self.assertRaises(et.TunerError):
-                et.fetch_trends(deadline=1000,
-                                http_get=lambda url, timeout=None, b=bad: b)
+    def test_points_and_previous_must_be_lists(self):
+        for key in ("points", "previous"):
+            for bad_value in ({}, None, "list"):
+                bad = load()
+                bad[key] = bad_value
+                with patch.object(et.time, "monotonic", side_effect=itertools.count()), \
+                     self.assertRaises(et.TunerError) as ctx:
+                    et.fetch_trends(deadline=1000,
+                                    http_get=lambda url, timeout=None, b=bad: page(b))
+                self.assertIn("%s 不是列表" % key, str(ctx.exception))
 
-    def test_score_max_float_150_accepted(self):
-        payload = load()
-        payload["score_max"] = 150.0
-        with patch.object(et.time, "monotonic", side_effect=itertools.count()):
-            self.assertEqual(
-                et.fetch_trends(deadline=1000,
-                                http_get=lambda url, timeout=None: payload),
-                payload)
-
-    def test_batches_must_be_a_list(self):
-        for bad_batches in ({}, None, "batches"):
-            bad = load()
-            bad["batches"] = bad_batches
-            with patch.object(et.time, "monotonic", side_effect=itertools.count()), \
-                 self.assertRaises(et.TunerError) as ctx:
-                et.fetch_trends(deadline=1000,
-                                http_get=lambda url, timeout=None, b=bad: b)
-            self.assertIn("batches 不是列表", str(ctx.exception))
-
-    def test_batch_elements_must_be_dicts(self):
+    def test_previous_elements_must_be_dicts(self):
         bad = load()
-        bad["batches"].append("not-a-batch")
+        bad["previous"].append("not-a-round")
         with patch.object(et.time, "monotonic", side_effect=itertools.count()), \
              self.assertRaises(et.TunerError) as ctx:
             et.fetch_trends(deadline=1000,
-                            http_get=lambda url, timeout=None, b=bad: b)
+                            http_get=lambda url, timeout=None, b=bad: page(b))
         self.assertIn("非对象元素", str(ctx.exception))
         self.assertIn("str", str(ctx.exception))
 
-    def test_non_dict_payload_types(self):
+    def test_non_dict_block_types(self):
         for bad in ("not-a-dict", []):
             with patch.object(et.time, "monotonic", side_effect=itertools.count()), \
                  self.assertRaises(et.TunerError) as ctx:
                 et.fetch_trends(deadline=1000,
-                                http_get=lambda url, timeout=None, b=bad: b)
+                                http_get=lambda url, timeout=None, b=bad: page(b))
             self.assertIn(type(bad).__name__, str(ctx.exception))
 
 
@@ -929,7 +948,8 @@ class FakeMultica:
 
 
 class FakeHTTP:
-    """Callable fake HTTP: serves the trends payload, optionally failing first."""
+    """Callable fake HTTP: serves a homepage carrying the trend block, optionally
+    failing first. A str payload is served as the page itself."""
 
     def __init__(self, payload=None, failures=0):
         self.payload = load() if payload is None else payload
@@ -940,7 +960,7 @@ class FakeHTTP:
         self.calls.append(url)
         if len(self.calls) <= self.failures:
             raise OSError("524")
-        return self.payload
+        return self.payload if isinstance(self.payload, str) else page(self.payload)
 
 
 class RoundTests(unittest.TestCase):
@@ -998,7 +1018,7 @@ class RoundTests(unittest.TestCase):
         self.assertIn("```effort-tuner-exclude\n%s\n```\n\n## 维护说明\n\n- see README" % ID2, after)
         # the description is the only surface: no comment is ever posted
         self.assertEqual({c[1] for c in m.calls if c[0] == "issue"}, {"get", "edit-description"})
-        self.assertEqual(http.calls, [et.TRENDS_URL])  # one static GET
+        self.assertEqual(http.calls, [et.HOME_URL])  # one GET of the homepage
 
     def test_new_62_agent_is_tuned(self):
         m = FakeMultica([agent(ID1, "gpt-6.2-astra", "low", name="new")])
@@ -1011,10 +1031,10 @@ class RoundTests(unittest.TestCase):
     def test_omp_openai_codex_agent_is_tuned_its_own_way(self):
         # OL-1767: one site model, two scopes; ID2 is excluded via DESC
         def ultra_leads(payload):   # a codex-only rung 7.6 ahead: omp must not take it
-            batch = next(b for b in payload["batches"] if b["id"] == "fixture-20261118-astra63")
+            batch = next(r for r in rounds(payload) if r["round_id"] == "fixture-20261118-astra63")
             for p in batch["points"]:
                 if p["effort"] == "ultra":
-                    p["score"] = 145.0
+                    p["score150"] = 145.0
         m = FakeMultica([agent(ID1, "gpt-6.3-astra", "high", name="codex"),
                          agent(ID2, OMP_A63, "low", runtime="rt-omp", name="excluded"),
                          agent(ID3, OMP_A63, "high", runtime="rt-omp", name="omp"),
@@ -1103,27 +1123,28 @@ class RoundTests(unittest.TestCase):
                       "Error: _bad_ at https://ops.example/x see ´C:\\tmp\\log´`" % (ID1, name), stored)
 
     def test_a_persistent_anomaly_is_written_once(self):
-        # the section follows the text: normal → score_max anomaly → same →
-        # schema anomaly → same. The messages carry underscores and angle
+        # the section follows the text: normal → protocol anomaly → same →
+        # envelope anomaly → same. The messages carry underscores and angle
         # brackets, which inline code keeps as written.
-        def bad_score_max(p):
-            b = next(b for b in p["batches"] if b["id"] == "fixture-20261117-astra")
-            b["score_max"] = 100
+        def bad_protocol(p):
+            b = next(r for r in rounds(p) if r["round_id"] == "fixture-20261117-astra")
+            b["protocol"] = "codex-four-weighted-150-v2"
 
-        def bad_schema(p):
-            p["schema"] = "[@all](mention://all/all)"
+        def bad_envelope(p):
+            p["protocol"] = "[@all](mention://all/all)"
 
         m = FakeMultica([agent(ID1, "gpt-6-astra", "xhigh", name="one")])
         self.run_with_budget(m, FakeHTTP(load()))
         for _ in range(2):
-            self.run_with_budget(m, FakeHTTP(self.astra_payload(bad_score_max)))
+            self.run_with_budget(m, FakeHTTP(self.astra_payload(bad_protocol)))
         self.assertEqual(len(m.edits), 2)       # normal, then the anomaly once
-        self.assertIn("`model gpt-6-astra: 最新批次 score_max 不是 150：100；本轮未改该模型的 agent：",
+        self.assertIn("`model gpt-6-astra: 最新批次 protocol 不是 five-nailong-weighted-150-20261212："
+                      "codex-four-weighted-150-v2；本轮未改该模型的 agent：",
                       m.issue["description"])
         for _ in range(2):
-            self.run_with_budget(m, FakeHTTP(self.astra_payload(bad_schema)))
+            self.run_with_budget(m, FakeHTTP(self.astra_payload(bad_envelope)))
         self.assertEqual(len(m.edits), 3)       # the text changed, then stable again
-        self.assertIn("`intelligence-trends schema 不对：expected <非法值，已省略>, "
+        self.assertIn("`codex-five-task-trend protocol 不对：expected five-nailong-weighted-150-20261212, "
                       "got <非法值，已省略>；本轮未改任何 agent`", m.issue["description"])
 
     def test_fetch_failure_changes_nothing_and_reports(self):
@@ -1172,11 +1193,11 @@ class RoundTests(unittest.TestCase):
         # a real round with a same-key history peak 20 points above the latest
         # batch: the peak shows on the model line for reference, nothing more
         def degraded(p):
-            p["batches"] = [
+            p.update(trend_block(
                 with_points("gpt-6-astra", {e: 140.0 for e in ASTRA_ORDER},
                             completed="2026-11-17T00:00:00Z"),
                 with_points("gpt-6-astra", {e: 120.0 for e in ASTRA_ORDER},
-                            completed="2026-11-18T00:00:00Z")]
+                            completed="2026-11-18T00:00:00Z")))
         m = FakeMultica([agent(ID1, "gpt-6-astra", "low", name="one")])
         code, _, _ = self.run_with_budget(m, FakeHTTP(self.astra_payload(degraded)))
         self.assertEqual(code, 0)
@@ -1199,18 +1220,27 @@ class RoundTests(unittest.TestCase):
         self.assertIn("runtime list failed", m.edits[0][1])
         self.assertIn("本轮未改任何 agent", m.edits[0][1])
 
-    def test_schema_mismatch_changes_nothing_and_reports(self):
-        payload = self.astra_payload(lambda p: p.update({"schema": "v2"}))
+    def test_protocol_mismatch_changes_nothing_and_reports(self):
+        payload = self.astra_payload(lambda p: p.update({"protocol": "v2"}))
         m = FakeMultica([agent(ID1, "gpt-6-astra", "max", name="one")])
         code, _, _ = self.run_with_budget(m, FakeHTTP(payload))
         self.assertEqual(code, 0)
         self.assertFalse(any(c[:2] == ["agent", "update"] for c in m.calls))
-        self.assertIn("schema", m.edits[0][1])
+        self.assertIn("protocol", m.edits[0][1])
+
+    def test_homepage_without_the_block_changes_nothing_and_reports(self):
+        # the site moved or renamed the block: nothing is changed and the
+        # round says why
+        m = FakeMultica([agent(ID1, "gpt-6-astra", "max", name="one")])
+        code, _, _ = self.run_with_budget(m, FakeHTTP("<html>redesigned</html>"))
+        self.assertEqual(code, 0)
+        self.assertFalse(any(c[:2] == ["agent", "update"] for c in m.calls))
+        self.assertIn("首页缺少 codex-five-task-trend 数据块；本轮未改任何 agent", m.edits[0][1])
 
     def test_stale_batch_blocks_model_and_reports(self):
         def stale(p):
-            for b in p["batches"]:
-                b["completed_at"] = "2026-11-01T00:00:00+00:00"
+            for r in rounds(p):
+                r["completed_at"] = "2026-11-01T00:00:00+00:00"
         m = FakeMultica([agent(ID1, "gpt-6-astra", "max", name="one")])
         code, _, _ = self.run_with_budget(m, FakeHTTP(self.astra_payload(stale)))
         self.assertEqual(code, 0)
@@ -1220,10 +1250,10 @@ class RoundTests(unittest.TestCase):
 
     def test_boundary_freshness_72h_still_used(self):
         def boundary(p):
-            p["batches"] = [b for b in p["batches"]
-                            if b["id"] != "fixture-20261118-early-shanghai"]
-            b = next(b for b in p["batches"]
-                     if b["id"] == "fixture-20261117-astra")
+            p["previous"] = [r for r in p["previous"]
+                             if r["round_id"] != "fixture-20261118-early-shanghai"]
+            b = next(r for r in rounds(p)
+                     if r["round_id"] == "fixture-20261117-astra")
             b["completed_at"] = (NOW - datetime.timedelta(hours=72)).isoformat()
         m = FakeMultica([agent(ID1, "gpt-6-astra", "max", name="one")])
         code, _, _ = self.run_with_budget(m, FakeHTTP(self.astra_payload(boundary)))
@@ -1234,11 +1264,11 @@ class RoundTests(unittest.TestCase):
         self.assertNotIn("新鲜度", m.edits[0][1])
 
     def test_table_disagreement_lands_in_status(self):
-        # restored from the OL-259 suite: model_efforts vs table disagreement
+        # restored from the OL-259 suite: website points vs table disagreement
         def drop_ultra(p):
-            b = next(b for b in p["batches"]
-                     if b["id"] == "fixture-20261117-astra")
-            b["model_efforts"]["gpt-6-astra"].remove("ultra")
+            b = next(r for r in rounds(p)
+                     if r["round_id"] == "fixture-20261117-astra")
+            b["points"] = [pt for pt in b["points"] if pt["effort"] != "ultra"]
         m = FakeMultica([agent(ID1, "gpt-6-astra", "max", name="one")])
         code, _, _ = self.run_with_budget(m, FakeHTTP(self.astra_payload(drop_ultra)))
         self.assertEqual(code, 0)
@@ -1259,22 +1289,22 @@ class RoundTests(unittest.TestCase):
         self.assertIn("line 2", status)
         self.assertIn("本轮未改任何 agent", status)
 
-    def test_latest_batch_bad_score_max_blocks_model(self):
+    def test_latest_batch_other_protocol_blocks_model(self):
         def corrupt(p):
-            b = next(b for b in p["batches"]
-                     if b["id"] == "fixture-20261117-astra")
-            b["score_max"] = 100
+            b = next(r for r in rounds(p)
+                     if r["round_id"] == "fixture-20261117-astra")
+            b["protocol"] = "codex-four-weighted-150-v2"
         m = FakeMultica([agent(ID1, "gpt-6-astra", "max", name="one")])
         code, _, _ = self.run_with_budget(m, FakeHTTP(self.astra_payload(corrupt)))
         self.assertEqual(code, 0)
         self.assertFalse(any(c[:2] == ["agent", "update"] for c in m.calls))
-        self.assertIn("score_max", m.edits[0][1])
+        self.assertIn("protocol", m.edits[0][1])
         self.assertIn(ID1, m.edits[0][1])
 
     def test_latest_batch_bad_completed_at_blocks_model(self):
         def corrupt(p):
-            b = next(b for b in p["batches"]
-                     if b["id"] == "fixture-20261117-astra")
+            b = next(r for r in rounds(p)
+                     if r["round_id"] == "fixture-20261117-astra")
             b["completed_at"] = "soon"
         m = FakeMultica([agent(ID1, "gpt-6-astra", "max", name="one")])
         code, _, _ = self.run_with_budget(m, FakeHTTP(self.astra_payload(corrupt)))
@@ -1284,9 +1314,9 @@ class RoundTests(unittest.TestCase):
 
     def test_corrupt_points_in_latest_batch_blocks_model(self):
         def corrupt(p):
-            b = next(b for b in p["batches"]
-                     if b["id"] == "fixture-20261117-astra")
-            b["points"] = None   # model_efforts keeps gpt-6-astra
+            b = next(r for r in rounds(p)
+                     if r["round_id"] == "fixture-20261117-astra")
+            b["points"] = None
         m = FakeMultica([agent(ID1, "gpt-6-astra", "max", name="one")])
         code, _, _ = self.run_with_budget(m, FakeHTTP(self.astra_payload(corrupt)))
         self.assertEqual(code, 0)
@@ -1297,9 +1327,9 @@ class RoundTests(unittest.TestCase):
 
     def test_points_with_null_element_blocks_model(self):
         def corrupt(p):
-            b = next(b for b in p["batches"]
-                     if b["id"] == "fixture-20261117-astra")
-            b["points"] = [None]   # model_efforts keeps gpt-6-astra
+            b = next(r for r in rounds(p)
+                     if r["round_id"] == "fixture-20261117-astra")
+            b["points"] = [None]
         m = FakeMultica([agent(ID1, "gpt-6-astra", "max", name="one")])
         code, _, _ = self.run_with_budget(m, FakeHTTP(self.astra_payload(corrupt)))
         self.assertEqual(code, 0)
@@ -1309,8 +1339,8 @@ class RoundTests(unittest.TestCase):
 
     def test_older_bad_record_does_not_veto_newer_batch(self):
         def old_bad(p):
-            old = next(b for b in p["batches"]
-                       if b["id"] == "fixture-20261118-early-shanghai")
+            old = next(r for r in rounds(p)
+                       if r["round_id"] == "fixture-20261118-early-shanghai")
             old["completed_at"] = "2025-11-17T17:00:00+00:00"
             old["points"] = None
         m = FakeMultica([agent(ID1, "gpt-6-astra", "max", name="one")])
@@ -1324,11 +1354,11 @@ class RoundTests(unittest.TestCase):
 
     def test_score_above_maximum_blocks_model(self):
         def corrupt(p):
-            b = next(b for b in p["batches"]
-                     if b["id"] == "fixture-20261117-astra")
+            b = next(r for r in rounds(p)
+                     if r["round_id"] == "fixture-20261117-astra")
             for pt in b["points"]:
                 if pt["model"] == "gpt-6-astra" and pt["effort"] == "low":
-                    pt["score"] = 151.0   # would otherwise win and pick low
+                    pt["score150"] = 151.0   # would otherwise win and pick low
         m = FakeMultica([agent(ID1, "gpt-6-astra", "max", name="one")])
         code, _, _ = self.run_with_budget(m, FakeHTTP(self.astra_payload(corrupt)))
         self.assertEqual(code, 0)
@@ -1338,8 +1368,8 @@ class RoundTests(unittest.TestCase):
 
     def test_future_batch_blocks_model(self):
         def future(p):
-            b = next(b for b in p["batches"]
-                     if b["id"] == "fixture-20261117-astra")
+            b = next(r for r in rounds(p)
+                     if r["round_id"] == "fixture-20261117-astra")
             b["completed_at"] = (NOW + datetime.timedelta(days=30)).isoformat()
         m = FakeMultica([agent(ID1, "gpt-6-astra", "max", name="one")])
         code, _, _ = self.run_with_budget(m, FakeHTTP(self.astra_payload(future)))
@@ -1350,10 +1380,10 @@ class RoundTests(unittest.TestCase):
 
     def test_boundary_future_24h_still_used(self):
         def boundary(p):
-            p["batches"] = [b for b in p["batches"]
-                            if b["id"] != "fixture-20261118-early-shanghai"]
-            b = next(b for b in p["batches"]
-                     if b["id"] == "fixture-20261117-astra")
+            p["previous"] = [r for r in p["previous"]
+                             if r["round_id"] != "fixture-20261118-early-shanghai"]
+            b = next(r for r in rounds(p)
+                     if r["round_id"] == "fixture-20261117-astra")
             b["completed_at"] = (NOW + datetime.timedelta(hours=24)).isoformat()
         m = FakeMultica([agent(ID1, "gpt-6-astra", "max", name="one")])
         code, _, _ = self.run_with_budget(m, FakeHTTP(self.astra_payload(boundary)))
@@ -1365,8 +1395,8 @@ class RoundTests(unittest.TestCase):
 
     def test_current_effort_missing_blocks_model(self):
         def remove_xhigh(p):
-            b = next(b for b in p["batches"]
-                     if b["id"] == "fixture-20261117-astra")
+            b = next(r for r in rounds(p)
+                     if r["round_id"] == "fixture-20261117-astra")
             b["points"] = [pt for pt in b["points"]
                            if not (pt["model"] == "gpt-6-astra"
                                    and pt["effort"] == "xhigh")]
@@ -1378,8 +1408,7 @@ class RoundTests(unittest.TestCase):
         self.assertIn("本轮未改该模型的 agent", m.edits[0][1])
 
     def test_no_batch_contains_model_reports_agents(self):
-        payload = {"schema": et.TRENDS_SCHEMA, "score_max": 150,
-                   "batches": [fixture_batch("fixture-20261118-sol62")]}
+        payload = trend_block(fixture_batch("fixture-20261118-sol62"))
         m = FakeMultica([agent(ID1, "gpt-6-astra", "max", name="one")])
         code, _, _ = self.run_with_budget(m, FakeHTTP(payload))
         self.assertEqual(code, 0)
@@ -1447,11 +1476,11 @@ class RoundTests(unittest.TestCase):
 
     def test_injected_score_string_sanitized(self):
         def poison(p):
-            b = next(b for b in p["batches"]
-                     if b["id"] == "fixture-20261117-astra")
+            b = next(r for r in rounds(p)
+                     if r["round_id"] == "fixture-20261117-astra")
             for pt in b["points"]:
                 if pt["model"] == "gpt-6-astra" and pt["effort"] == "low":
-                    pt["score"] = "[@victim](mention://agent/deadbeef)"
+                    pt["score150"] = "[@victim](mention://agent/deadbeef)"
         m = FakeMultica([agent(ID1, "gpt-6-astra", "max", name="one")])
         self.run_with_budget(m, FakeHTTP(self.astra_payload(poison)))
         status = m.edits[0][1]
@@ -1461,10 +1490,10 @@ class RoundTests(unittest.TestCase):
 
     def test_no_target_for_model_leaves_it_alone(self):
         def null_scores(p):
-            b = next(b for b in p["batches"]
-                     if b["id"] == "fixture-20261117-astra")
+            b = next(r for r in rounds(p)
+                     if r["round_id"] == "fixture-20261117-astra")
             for pt in b["points"]:
-                pt["score"] = None
+                pt["score150"] = None
         m = FakeMultica([agent(ID1, "gpt-6-astra", "", name="one")])
         code, _, _ = self.run_with_budget(m, FakeHTTP(self.astra_payload(null_scores)))
         self.assertEqual(code, 0)
