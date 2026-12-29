@@ -28,11 +28,19 @@ ON CONFLICT (workspace_id, project_id) DO UPDATE SET
     next_scan_at = now(), failures = 0
 RETURNING *;
 
+-- name: StopFailedWikiTurns :exec
+UPDATE agent_task_queue SET context = context || '{"wiki_stopped":true}'::jsonb
+WHERE chat_session_id = $1 AND status = 'failed' AND NOT (context ? 'wiki_stopped');
+
 -- name: WikiAgentTaskCurrent :one
 SELECT EXISTS (
     SELECT FROM agent_task_queue t
     JOIN project_wiki_agent_config c ON c.chat_session_id = t.chat_session_id AND c.wiki_agent_id = t.agent_id
+    JOIN project_engineering e ON e.workspace_id = c.workspace_id AND e.project_id = c.project_id AND e.enabled
     WHERE t.id = $1 AND t.agent_id = $2 AND c.workspace_id = $3
+      AND NOT (t.context ? 'wiki_stopped')
+      AND CASE WHEN sqlc.arg(retry)::boolean THEN t.status = 'failed'
+               ELSE t.status NOT IN ('completed', 'failed', 'cancelled') END
       AND c.project_id::text = t.context->>'wiki_project_id'
       AND c.binding_epoch::text = t.context->>'binding_epoch'
 );

@@ -223,13 +223,13 @@
   "settings": {
     "title": "Paramètres d’ingénierie",
     "enabledLabel": "Activer la vue d’ensemble de l’ingénierie",
-    "enabledHint": "La désactivation masque la vue sans modifier les données du projet.",
+    "enabledHint": "La désactivation arrête les contrôles du projet, les restrictions de livraison et les recherches et échanges Wiki en cours. Les tickets, les paramètres et l’historique sont conservés.",
     "decidersLabel": "Décideurs",
     "decidersHint": "Les owner et admin de l’espace de travail sont toujours inclus. Sans sélection, le responsable humain du projet décide.",
     "searchMembers": "Rechercher des membres",
     "noMembers": "Aucun membre ne correspond à cette recherche.",
     "disableTitle": "Désactiver l’ingénierie",
-    "disableHint": "Masque uniquement cette vue. Les tâches du projet et le Wiki de référence ne sont pas supprimés.",
+    "disableHint": "La désactivation arrête les contrôles du projet, les restrictions de livraison et les recherches et échanges Wiki en cours. Les tickets, les paramètres et l’historique sont conservés.",
     "disableAction": "Désactiver l’ingénierie"
   },
   "disabled": {

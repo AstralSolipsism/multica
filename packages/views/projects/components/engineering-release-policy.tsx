@@ -3,6 +3,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useSetReleasePolicy } from "@multica/core/projects/mutations";
 import { releasePolicyOptions } from "@multica/core/projects/queries";
+import { useProjectWorkflow, workflowStep } from "@multica/core/issue-workflows";
 import { Button } from "@multica/ui/components/ui/button";
 import { Checkbox } from "@multica/ui/components/ui/checkbox";
 import { Skeleton } from "@multica/ui/components/ui/skeleton";
@@ -16,6 +17,7 @@ export function EngineeringReleasePolicy({ wsId, projectId, canDecide }: {
   wsId: string; projectId: string; canDecide: boolean;
 }) {
   const { t } = useT("engineering");
+  const workflow = useProjectWorkflow(wsId, projectId);
   const { data, isPending, refetch } = useQuery(releasePolicyOptions(wsId, projectId));
   const update = useSetReleasePolicy(wsId, projectId);
   const title = t(($) => $.release.title);
@@ -50,7 +52,7 @@ export function EngineeringReleasePolicy({ wsId, projectId, canDecide }: {
           </label>
         ))}
       </fieldset>
-      <p className="text-caption text-muted-foreground">{t(($) => $.release.qaHint)}</p>
+      {workflowStep(workflow, "qa") && <p className="text-caption text-muted-foreground">{t(($) => $.release.qaHint)}</p>}
       <p className="flex items-start gap-2 rounded-md bg-muted p-2.5 text-caption text-muted-foreground">
         <Info className="mt-0.5 size-3.5 shrink-0" />{t(($) => $.release.notice)}
       </p>

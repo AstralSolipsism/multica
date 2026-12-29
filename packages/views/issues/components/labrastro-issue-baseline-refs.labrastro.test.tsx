@@ -620,8 +620,7 @@ it.each(["project", "engineering"] as const)("clears an open add dialog througho
     effective: { id: "version-10", revision_number: 10, version_state: "effective" }, approved_pending: null, versions: [],
   };
   const refresh = Promise.withResolvers<WikiClause[]>();
-  projects.mockResolvedValueOnce({ projects: [{ id: "project", title: "Current" }, { id: "target", title: "Target" }] });
-  projects.mockResolvedValue({ projects: [{ id: "project", title: "Current" }] });
+  projects.mockResolvedValue({ projects: [{ id: "project", title: "Current" }, { id: "target", title: "Target" }] });
   clauses.mockImplementation(async (_ws: string, project: string) => project === "target" ? [restricted] : []);
   renderRefs("project");
   fireEvent.click(await screen.findByRole("button", { name: "Bind clause" }));
@@ -631,6 +630,7 @@ it.each(["project", "engineering"] as const)("clears an open add dialog througho
   expect(screen.getByRole("button", { name: "Save" })).toBeEnabled();
 
   clauses.mockImplementationOnce(() => refresh.promise);
+  projects.mockResolvedValue({ projects: [{ id: "project", title: "Current" }] });
   const queryKey = root === "project" ? projectKeys.all("ws") : projectKeys.engineeringRoot("ws");
   act(() => { void client.invalidateQueries({ queryKey }); });
   await waitFor(() => expect(clauses.mock.calls.filter((call) => call[1] === "target")).toHaveLength(2));

@@ -523,3 +523,61 @@ func TestWikiProposalStaleBase(t *testing.T) {
 	}
 	a.call("session", "POST", path, map[string]any{"decision": "rejected"}).Want(200)
 }
+
+func (f baselineWikiFixture) disable() {
+	f.t.Helper()
+	testutil.Call(f.t, testHandler.LabrastroPatchEngineering, f.request("session", "PATCH", "/engineering", map[string]any{"enabled": false}, nil)).Want(200)
+}
+
+func TestEngineeringStopsWikiTurns(t *testing.T) {
+	a, other := refundConversation(t), newWikiAgentFixture(t)
+	input := a.say("Grant and revoke decision rights")
+	a.runInput(input)
+	a.permission(input, 0, true, true).Want(200)
+	a.call("session", "POST", "/permissions", map[string]any{"binding_epoch": 1, "base_revision": 1, "can_decide": false, "can_execute": false}).Want(200)
+	failed := a.say("Retry later")
+	dbfx.Exec(t, "UPDATE agent_task_queue SET status='failed',failure_reason='runtime_offline',max_attempts=3 WHERE id=$1", failed)
+	parent, err := testHandler.Queries.GetAgentTask(t.Context(), parseUUID(failed))
+	if err != nil {
+		t.Fatal(err)
+	}
+	noRetry := func() {
+		if child, err := testHandler.TaskService.MaybeRetryFailedTask(t.Context(), parent); err != nil || child != nil {
+			t.Fatal(child, err)
+		}
+	}
+	pending := a.say("Pending question")
+	queued := other.ask("session")
+	a.disable()
+	a.disable()
+	if dbfx.Count(t, "SELECT count(*) FROM agent_task_queue WHERE chat_session_id=$1 AND status='cancelled'", a.session) != 2 ||
+		dbfx.Count(t, "SELECT count(*) FROM agent_task_queue WHERE id=$1 AND status='queued'", queued) != 1 {
+		t.Fatal("expected only the disabled project's running and queued turns to stop")
+	}
+	noRetry()
+	var disabled struct {
+		CanManage bool `json:"can_manage"`
+	}
+	a.call("session", "GET", "", nil).Want(200).JSON(&disabled)
+	if disabled.CanManage {
+		t.Fatal("disabled project allows management")
+	}
+	wantBaselineWikiCode(t, a.call("session", "POST", "/sessions", nil), 409, "engineering_disabled")
+	a.enable()
+	body := map[string]any{"edit_kind": "contract_change", "page_slug": "rules", "section": "RF-1", "base_revision_number": 1, "reason": "New policy", "content_markdown": "Updated"}
+	a.call("agent", "POST", "/proposals", body).Want(401)
+	noRetry()
+	grant := a.say("Check the new policy")
+	a.runInput(grant)
+	var current struct{ Permissions wikiPermissions }
+	a.call("agent", "GET", "", nil).Want(200).JSON(&current)
+	if current.Permissions.Revision != 2 || current.Permissions.Decide || current.Permissions.Execute {
+		t.Fatal(current)
+	}
+	a.permission(grant, 2, true, false).Want(200)
+	a.finish(grant)
+	a.runInput(a.say("Propose changes"))
+	proposal := a.proposeRefund()
+	a.rejectInstruction(proposal, pending)
+	a.rejectInstruction(proposal, failed)
+}

@@ -78,7 +78,7 @@ func (t *traceIssue) bindTests() {
 // Resolve all delivery obligations without a viewer filter. The stored pins
 // stay internal. Reads project only the viewer's applicable test item.
 func snapshotTestPins(ctx context.Context, q *db.Queries, ws, pr pgtype.UUID) ([]clauses.TestPin, error) {
-	ids, err := q.ListIssueIDsForPullRequest(ctx, pr)
+	ids, err := q.EngineeringPRIssues(ctx, db.EngineeringPRIssuesParams{PrID: pr})
 	if err != nil || len(ids) == 0 {
 		return nil, err
 	}

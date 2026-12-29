@@ -1,6 +1,7 @@
 "use client";
 
 import { useCheckIssueRelease } from "@multica/core/projects/mutations";
+import { useProjectWorkflow, workflowStep } from "@multica/core/issue-workflows";
 import { Badge } from "@multica/ui/components/ui/badge";
 import { Button } from "@multica/ui/components/ui/button";
 import { TestEvidenceList } from "../../common/test-evidence-list";
@@ -9,10 +10,11 @@ import { useT } from "../../i18n";
 const targets = ["qa", "summarizing", "done"] as const;
 type Patch = { pull_request_id: string; number: number; head_sha: string; base_sha: string };
 
-export function IssueReleaseCheck({ wsId, issueId, issue, patches }: {
-  wsId: string; issueId: string; issue: string; patches: Patch[];
+export function IssueReleaseCheck({ wsId, projectId, issueId, issue, patches }: {
+  wsId: string; projectId: string; issueId: string; issue: string; patches: Patch[];
 }) {
   const { t } = useT("engineering");
+  const workflow = useProjectWorkflow(wsId, projectId);
   const { mutate, variables, isPending, isError, data } = useCheckIssueRelease(wsId, issueId);
   const title = t(($) => $.release.check);
   const mode = data?.release_gate_mode;
@@ -24,7 +26,7 @@ export function IssueReleaseCheck({ wsId, issueId, issue, patches }: {
         {mode && <Badge size="sm" variant="neutral">{t(($) => $.release.mode[mode])}</Badge>}
       </div>
       <div className="flex flex-wrap gap-1.5" role="group" aria-label={title}>
-        {targets.map(target => (
+        {targets.filter(target => target === "done" || workflowStep(workflow, target)).map(target => (
           <Button key={target} size="xs" variant={selected === target ? "brandSubtle" : "outline"}
             aria-pressed={selected === target} disabled={isPending} onClick={() => mutate({ target_status: target })}>
             {t(($) => $.release.target[target])}

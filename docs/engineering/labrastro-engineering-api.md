@@ -10,6 +10,16 @@ the existing Issue/comment dispatch path. See
 [labrastro-baseline-comments.md](labrastro-baseline-comments.md) for OL-1333's
 comment API, anchoring and lazy carrier contract.
 
+The project setting controls engineering work independently of workflow
+assignment. Disabling cancels active Wiki tasks and pending or running intent
+checks in the configuration transaction. Existing grants and historical
+receipts keep their visibility rules. Re-enabling accepts new turns and
+rechecks delivery inputs on the next event. A cancelled turn cannot resume.
+A disabled intent history response includes `engineering_disabled` in
+`validity`. The CLI uses `POST /api/issues/{id}/boundary-checks/inputs?preflight=true`
+before inspecting a worktree (204 when allowed, 409 when disabled). The
+write checks the setting again under the project lock.
+
 The overview makes one `GET /api/projects/{id}/engineering/pending` request.
 It shares the `engineering_pending=true` issue filter for blocked issues and
 nonterminal issues with an unanswered agent question. Each issue appears once.

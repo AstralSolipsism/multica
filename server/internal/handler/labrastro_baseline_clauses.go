@@ -664,9 +664,10 @@ func (s *engineeringState) countClauseChanges(ctx context.Context, executor dbEx
 	for _, v := range targets {
 		v.Progress = &clauses.Progress{}
 	}
-	rows, err := executor.Query(ctx, `SELECT b.target_clause_version_id, b.clause_id, i.id, i.created_at, COALESCE(m.milestone::text, ''), i.status=ANY($4::text[])
+	rows, err := executor.Query(ctx, `SELECT b.target_clause_version_id, b.clause_id, i.id, i.created_at, COALESCE(m.milestone::text, ''), (e.enabled IS TRUE AND i.status=ANY($4::text[]))
  FROM issue_baseline_clause_binding b
  JOIN issue i ON i.workspace_id=b.workspace_id AND i.id=b.issue_id AND i.project_id=b.issue_project_id
+ LEFT JOIN project_engineering e ON e.workspace_id=b.workspace_id AND e.project_id=b.issue_project_id
  LEFT JOIN project_engineering_issue_milestone m ON m.workspace_id=b.workspace_id AND m.project_id=b.target_project_id AND m.issue_id=b.issue_id
  WHERE b.workspace_id=$1 AND b.target_project_id=$2 AND b.target_clause_version_id=ANY($3::uuid[]) AND b.relation_kind='changes'`,
 		s.project.WorkspaceID, s.project.ID, slices.Collect(maps.Keys(targets)), keys)
@@ -771,12 +772,15 @@ func (h *Handler) activateCompletedClauses(ctx context.Context, issue db.Issue) 
 	if err = tx.QueryRow(ctx, "SELECT to_regclass('issue_baseline_clause_binding') IS NOT NULL").Scan(&installed); err != nil || !installed {
 		return err
 	}
-	rows, err := tx.Query(ctx, `SELECT DISTINCT target_project_id FROM issue_baseline_clause_binding WHERE workspace_id=$1 AND issue_id=$2 AND relation_kind='changes' ORDER BY target_project_id`, issue.WorkspaceID, issue.ID)
+	rows, err := tx.Query(ctx, `SELECT DISTINCT b.target_project_id FROM issue_baseline_clause_binding b
+ JOIN project_engineering e ON e.workspace_id=b.workspace_id AND e.project_id=b.issue_project_id AND e.enabled
+ JOIN project_engineering t ON t.workspace_id=b.workspace_id AND t.project_id=b.target_project_id AND t.enabled
+ WHERE b.workspace_id=$1 AND b.issue_id=$2 AND b.relation_kind='changes' ORDER BY b.target_project_id`, issue.WorkspaceID, issue.ID)
 	if err != nil {
 		return err
 	}
 	ids, err := pgx.CollectRows(rows, pgx.RowTo[pgtype.UUID])
-	if err != nil {
+	if err != nil || len(ids) == 0 {
 		return err
 	}
 	s := engineeringState{tx: tx, q: h.Queries.WithTx(tx)}

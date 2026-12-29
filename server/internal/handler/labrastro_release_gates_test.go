@@ -563,3 +563,41 @@ func TestReleaseBoundaryOnResubmission(t *testing.T) {
 	check(200, `"allowed":true`, `"missing_items":[]`)
 	updateIssueForTest(t, id, map[string]any{"status": "done"}).Want(200)
 }
+
+func TestEngineeringDefaultWorkflow(t *testing.T) {
+	f := newBaselineWikiFixture(t)
+	id := dbfx.Issue(t, "Human review", testutil.Cols{"project_id": f.project})
+	args := map[string]string{"id": id}
+	check := func() *testutil.Response {
+		return testutil.Call(t, testHandler.prBoundaryChecks, f.request("member", "POST", "/boundary-checks", map[string]string{"head_sha": "abc"}, args))
+	}
+	wantBaselineWikiCode(t, check(), 409, "engineering_disabled")
+	f.enable()
+	f.setRelease("enforce")
+	_, record := traceDelivery(t, &f, id)
+	record("member", "primary_review", dbfx.Comment(t, id, "Passed")).Want(201)
+	done := func() *testutil.Response { return f.checkRelease(id, map[string]any{"target_status": "done"}) }
+	if !strings.Contains(done().Want(409).Text(), "qa_missing") {
+		t.Fatal("missing independent QA")
+	}
+	setQA := func(required bool) {
+		testutil.Call(t, testHandler.releasePolicy, f.request("admin", "PATCH", "/engineering/release-policy", map[string]bool{"require_qa": required}, nil)).Want(200)
+	}
+	setQA(false)
+	done().Want(200)
+	setQA(true)
+	wf := createTestWorkflow(t, "Delivery "+workflowTestSuffix(), "in_review")
+	setProjectWorkflow(t, f.project, map[string]any{"workflow_id": wf.ID}).Want(200)
+	done().Want(409)
+	f.disable()
+	wantBaselineWikiCode(t, check(), 409, "engineering_disabled")
+	record("admin", "qa", "").Want(409)
+	done().Want(200)
+	f.enable()
+	if dbfx.Count(t, "SELECT count(*) FROM project WHERE id=$1 AND workflow_id=$2", f.project, wf.ID) != 1 {
+		t.Fatal("workflow changed on restart")
+	}
+	done().Want(409)
+	record("admin", "qa", "").Want(201)
+	updateIssueForTest(t, id, map[string]any{"status": "done"}).Want(200)
+}

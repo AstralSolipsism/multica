@@ -9,7 +9,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/multica-ai/multica/server/internal/engineering/clauses"
+	db "github.com/multica-ai/multica/server/pkg/db/generated"
 )
 
 // CheckContext is one normalized check for a PR head. Both check runs and commit
@@ -126,6 +128,12 @@ type restStatusContext struct {
 // Optional test reports also use Actions and Contents read. Recheck the
 // comparison before the guarded atomic write in refresh.go.
 func FetchPRSnapshot(ctx context.Context, c *Client, installationID int64, owner, repo string, number int32) (*PRSnapshot, error) {
+	return fetchPRSnapshot(ctx, c, installationID, owner, repo, number, nil)
+}
+
+func fetchPRSnapshot(ctx context.Context, c *Client, installationID int64, owner, repo string, number int32, q interface {
+	EngineeringPRIssues(context.Context, db.EngineeringPRIssuesParams) ([]pgtype.UUID, error)
+}) (*PRSnapshot, error) {
 	if !c.Enabled() {
 		return nil, errors.New("ghsnapshot: client not configured")
 	}
@@ -174,10 +182,14 @@ func FetchPRSnapshot(ctx context.Context, c *Client, installationID int64, owner
 			status, conclusion = "queued", ""
 		}
 		check := CheckContext{Name: run.Name, Status: status, Conclusion: conclusion, DetailsURL: run.DetailsURL}
-		if run.Name == collectorJob && run.App.Slug == actionsAppSlug {
-			check.report, err = c.testReport(ctx, installationID, base, number, *pr, run)
-			if err != nil {
-				return nil, err
+		if run.Name == collectorJob && run.App.Slug == actionsAppSlug && q != nil {
+			// Optional evidence must never suppress the ordinary check card.
+			ids, err := q.EngineeringPRIssues(ctx, db.EngineeringPRIssuesParams{InstallationID: installationID, RepoOwner: owner, RepoName: repo, PrNumber: number})
+			if err == nil && len(ids) > 0 {
+				check.report, err = c.testReport(ctx, installationID, base, number, *pr, run)
+				if err != nil {
+					return nil, err
+				}
 			}
 		}
 		snap.Contexts = append(snap.Contexts, check)

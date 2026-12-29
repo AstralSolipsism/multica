@@ -75,15 +75,41 @@ func lockIssueContract(ctx context.Context, q *db.Queries, ws, issueID pgtype.UU
 	source := response.contractProjectID
 	// Discover the lock set first. A concurrent disable can commit while
 	// delivery waits for a project lock, so resolve the clauses afterwards.
-	projects, err := q.ListIssueContractProjects(ctx, db.ListIssueContractProjectsParams{
-		WorkspaceID: ws, IssueProjectID: source, IssueID: issueID,
-	})
-	if err != nil || len(projects) == 0 {
+	var projects []pgtype.UUID
+	var issue db.LockIssueBaselineBindingIssueRow
+	var err error
+	if issueID.Valid {
+		projects, err = q.ListIssueContractProjects(ctx, db.ListIssueContractProjectsParams{
+			WorkspaceID: ws, IssueProjectID: source, IssueID: issueID,
+		})
+		if err != nil {
+			return nil, err
+		}
+	}
+	if len(projects) > 0 {
+		issue, err = lockIssueBaselineScope(ctx, q, db.Issue{WorkspaceID: ws, ProjectID: source, ID: issueID}, projects)
+		if err != nil {
+			return nil, err
+		}
+	} else if _, err = q.LockIssueBaselineBindingWorkspace(ctx, ws); err != nil {
 		return nil, err
 	}
-	issue, err := lockIssueBaselineScope(ctx, q, db.Issue{WorkspaceID: ws, ProjectID: source, ID: issueID}, projects)
+	// Even an unbound task can carry the Wiki directory prepared before
+	// delivery. Restore the plain project description if disable won the lock.
+	project, err := q.LabrastroReadEngineeringProject(ctx, db.LabrastroReadEngineeringProjectParams{WorkspaceID: ws, ID: source})
 	if err != nil {
 		return nil, err
+	}
+	config, err := q.LabrastroGetEngineering(ctx, db.LabrastroGetEngineeringParams{WorkspaceID: ws, ProjectID: source})
+	if err != nil {
+		return nil, err
+	}
+	if !config.Enabled {
+		response.ProjectDescription = project.Description.String
+		return nil, nil
+	}
+	if len(projects) == 0 {
+		return nil, nil
 	}
 	rows, err := q.ListIssueContractTargets(ctx, db.ListIssueContractTargetsParams{
 		WorkspaceID: ws, IssueProjectID: source, IssueID: issueID, LockedProjects: projects,

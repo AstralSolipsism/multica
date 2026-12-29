@@ -12,6 +12,7 @@ import (
 	"github.com/multica-ai/multica/server/internal/engineering/releasegate"
 	"github.com/multica-ai/multica/server/internal/engineering/traceability"
 	"github.com/multica-ai/multica/server/internal/testutil"
+	db "github.com/multica-ai/multica/server/pkg/db/generated"
 )
 
 func (f baselineWikiFixture) matrix(query string) *testutil.Response {
@@ -699,4 +700,40 @@ func TestReleaseEvidenceAccess(t *testing.T) {
 	if body := history(); strings.Contains(body, "patches") || strings.Contains(body, comment) || strings.Contains(body, target.target) {
 		t.Fatal(body)
 	}
+}
+
+func TestEngineeringSharedPR(t *testing.T) {
+	a, b := newIssueBaselineTestEnv(t, false), newIssueBaselineTestEnv(t, false)
+	one := dbfx.Issue(t, "First", testutil.Cols{"project_id": a.f.project})
+	two := dbfx.Issue(t, "Second", testutil.Cols{"project_id": b.f.project})
+	a.change(one)
+	b.change(two)
+	pr, _ := traceDelivery(t, &a.f, one)
+	dbfx.Exec(t, "INSERT INTO issue_pull_request(issue_id,pull_request_id) VALUES($1,$2)", two, pr)
+	dbfx.Cleanup(t, "DELETE FROM issue_pull_request WHERE issue_id=$1", two)
+	row, err := testHandler.Queries.GetGitHubPullRequestByID(t.Context(), parseUUID(pr))
+	if err != nil {
+		t.Fatal(err)
+	}
+	check := func(want ...string) {
+		t.Helper()
+		for _, scope := range []db.EngineeringPRIssuesParams{{PrID: row.ID}, {InstallationID: row.InstallationID, RepoOwner: row.RepoOwner, RepoName: row.RepoName, PrNumber: row.PrNumber}} {
+			ids, err := testHandler.Queries.EngineeringPRIssues(t.Context(), scope)
+			if err != nil || len(ids) != len(want) {
+				t.Fatal(ids, err)
+			}
+			for _, id := range ids {
+				if !slices.Contains(want, id.String()) {
+					t.Fatal(id)
+				}
+			}
+		}
+	}
+	check(one, two)
+	a.f.disable()
+	check(two)
+	b.f.disable()
+	check()
+	a.f.enable()
+	check(one)
 }

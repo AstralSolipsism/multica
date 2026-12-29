@@ -74,9 +74,17 @@ WHERE workspace_id=$1 AND project_id=$2
     OR (audience='project' AND issue_id=$5 AND patch=$6
         AND contract->>'contract_snapshot_sha256'=sqlc.arg(snapshot)::text));
 
+-- name: CancelEngineeringChecks :exec
+-- A delivery may consume a contract from a different project.
+UPDATE project_intent_check
+SET phase='cancelled', budget=budget - 'reserved', updated_at=clock_timestamp()
+WHERE workspace_id=$1 AND phase IN ('pending_confirmation','queued','running')
+  AND (project_id=$2 OR contract->'obligations' @>
+       jsonb_build_array(jsonb_build_object('target_project_id', $2::uuid)));
+
 -- name: SetIntentPhase :one
 UPDATE project_intent_check SET phase=$4,budget=$5,updated_at=clock_timestamp()
-WHERE workspace_id=$1 AND project_id=$2 AND id=$3 AND phase=sqlc.arg(previous)
+WHERE workspace_id=$1 AND project_id=$2 AND id=$3 AND phase=sqlc.arg(previous) AND updated_at=sqlc.arg(updated_at)
 RETURNING *;
 
 -- name: AppendIntentResult :exec

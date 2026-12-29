@@ -41,7 +41,7 @@ export function IssueReviewVerdicts({ wsId, projectId, issueId, checkRelease }: 
   }
   const check = checkRelease && <IssueReleaseCheck
     key={JSON.stringify([issueId, data.patches, data.items[0]?.id])}
-    wsId={wsId} issueId={issueId} issue={paths.issueDetail(issue)} patches={data.patches} />;
+    wsId={wsId} projectId={projectId} issueId={issueId} issue={paths.issueDetail(issue)} patches={data.patches} />;
   if (!data.items.length && !data.patches.length && !data.restricted_cross_project_count) return check;
 
   const columns = "grid grid-cols-2 items-start gap-x-2";

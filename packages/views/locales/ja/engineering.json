@@ -223,13 +223,13 @@
   "settings": {
     "title": "工程設定",
     "enabledLabel": "工程概要を有効化",
-    "enabledHint": "無効にしてもプロジェクトデータは変わらず、概要だけが非表示になります。",
+    "enabledHint": "無効にすると、プロジェクトの検査とリリース制限が停止し、進行中の Wiki 調査と対話ターンが終了します。課題、設定、履歴は保持されます。",
     "decidersLabel": "決定者",
     "decidersHint": "ワークスペースの owner と admin は常に含まれます。未選択の場合は人間のプロジェクトリードが決定します。",
     "searchMembers": "メンバーを検索",
     "noMembers": "検索条件に一致するメンバーはいません。",
     "disableTitle": "工程管理を無効化",
-    "disableHint": "このビューを非表示にするだけです。プロジェクトの Issue とベースライン Wiki は削除されません。",
+    "disableHint": "無効にすると、プロジェクトの検査とリリース制限が停止し、進行中の Wiki 調査と対話ターンが終了します。課題、設定、履歴は保持されます。",
     "disableAction": "工程管理を無効化"
   },
   "disabled": {

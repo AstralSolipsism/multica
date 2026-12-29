@@ -20,7 +20,7 @@ func (h *Handler) wikiTask(ctx context.Context, a *wikiAgentRequest, write bool)
 		return task, turn, err
 	}
 	c := a.binding
-	if !task.OriginatorUserID.Valid || !task.ChatInputTaskID.Valid || task.AgentID != a.actor.id ||
+	if task.Status == "cancelled" || !task.OriginatorUserID.Valid || !task.ChatInputTaskID.Valid || task.AgentID != a.actor.id ||
 		task.AgentID != c.WikiAgentID || task.ChatSessionID != c.ChatSessionID || json.Unmarshal(task.Context, &turn) != nil ||
 		!turn.Isolated || turn.Epoch != c.BindingEpoch || turn.Project != c.ProjectID.String() {
 		return task, turn, baselineError(403, "wiki_agent_epoch_stale")
@@ -139,8 +139,8 @@ func (a *wikiAgentRequest) instructionMember(ctx context.Context, task db.AgentT
 		return db.Member{}, err
 	}
 	var turn followup.WikiTurn
-	if source.ID != source.ChatInputTaskID || source.ChatSessionID != task.ChatSessionID || source.OriginatorUserID != task.OriginatorUserID ||
-		json.Unmarshal(source.Context, &turn) != nil || turn.Check || turn.Proposal != nil || turn.Epoch != a.binding.BindingEpoch {
+	if source.Status == "cancelled" || source.ID != source.ChatInputTaskID || source.ChatSessionID != task.ChatSessionID || source.OriginatorUserID != task.OriginatorUserID ||
+		json.Unmarshal(source.Context, &turn) != nil || turn.Stopped || turn.Check || turn.Proposal != nil || turn.Epoch != a.binding.BindingEpoch {
 		return db.Member{}, baselineError(403, "invalid_decision_source")
 	}
 	return a.q.LabrastroLockEngineeringMember(ctx, db.LabrastroLockEngineeringMemberParams{WorkspaceID: a.project.WorkspaceID, UserID: source.OriginatorUserID})

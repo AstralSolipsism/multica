@@ -11,6 +11,7 @@ import (
 // WikiTurn is persisted on the chat input, so retries retain the same
 // authority and citations even after the page or the agent changes.
 type WikiTurn struct {
+	Stopped             bool            `json:"wiki_stopped,omitempty"`
 	PermissionRevision  int64           `json:"wiki_permission_revision,omitempty"`
 	ProjectConversation bool            `json:"project_conversation,omitempty"`
 	Proposal            *IntentProposal `json:"intent_proposal,omitempty"`

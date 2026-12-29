@@ -205,11 +205,7 @@ func reviewContract(ctx context.Context, q *db.Queries, issue db.Issue, hidden p
 			return releasegate.Contract{}, baselineError(409, "issue_terminal")
 		}
 	}
-	config, err := q.LabrastroGetEngineering(ctx, db.LabrastroGetEngineeringParams{WorkspaceID: issue.WorkspaceID, ProjectID: issue.ProjectID})
-	if errors.Is(err, pgx.ErrNoRows) || err == nil && !config.Enabled {
-		return releasegate.Contract{}, baselineError(409, "engineering_disabled")
-	}
-	if err != nil {
+	if err := requireEngineering(ctx, q, issue.WorkspaceID, issue.ProjectID); err != nil {
 		return releasegate.Contract{}, err
 	}
 	rows, err := q.ListIssueContractTargets(ctx, db.ListIssueContractTargetsParams{

@@ -68,6 +68,17 @@ func runBoundaryCheck(cmd *cobra.Command, args []string) error {
 			return err
 		}
 		defer worktree.Close()
+	}
+	issue, err := resolveIssueRef(ctx, client, args[0])
+	if err != nil {
+		return err
+	}
+	endpoint := "/api/issues/" + url.PathEscape(issue.ID) + "/boundary-checks"
+	if worktree != nil {
+		// Check the issue before inspecting even HEAD in the local repository.
+		if err := client.PostJSON(ctx, endpoint+"/inputs?preflight=true", nil, nil); err != nil {
+			return err
+		}
 		actual, err := boundaryGit(ctx, worktree.Name(), "rev-parse", "--verify", "HEAD")
 		if err != nil {
 			return err
@@ -77,11 +88,6 @@ func runBoundaryCheck(cmd *cobra.Command, args []string) error {
 		}
 		head = strings.TrimSpace(actual)
 	}
-	issue, err := resolveIssueRef(ctx, client, args[0])
-	if err != nil {
-		return err
-	}
-	endpoint := "/api/issues/" + url.PathEscape(issue.ID) + "/boundary-checks"
 	refs := url.Values{}
 	if ref := mustString(cmd, "pr"); ref != "" {
 		var listed struct {

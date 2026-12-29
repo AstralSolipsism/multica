@@ -161,13 +161,15 @@ func NewManager(client *Client, queries *db.Queries, pool TxBeginner, onApplied 
 		chaseBackoff:   defaultChaseBackoff,
 		now:            time.Now,
 		jitter:         func() time.Duration { return time.Duration(rand.Int63n(int64(250 * time.Millisecond))) },
-		fetch:          FetchPRSnapshot,
-		queue:          make(chan address, queueBuffer),
-		active:         map[address]bool{},
-		inFlight:       map[address]bool{},
-		trailing:       map[address]bool{},
-		attempts:       map[address]int{},
-		rateUntil:      map[int64]time.Time{},
+		fetch: func(ctx context.Context, c *Client, installation int64, owner, repo string, number int32) (*PRSnapshot, error) {
+			return fetchPRSnapshot(ctx, c, installation, owner, repo, number, queries)
+		},
+		queue:     make(chan address, queueBuffer),
+		active:    map[address]bool{},
+		inFlight:  map[address]bool{},
+		trailing:  map[address]bool{},
+		attempts:  map[address]int{},
+		rateUntil: map[int64]time.Time{},
 	}
 }
 
@@ -659,7 +661,14 @@ func (m *Manager) applySnapshot(ctx context.Context, prID pgtype.UUID, snap *PRS
 // may freeze once. On completion only still-applicable pins survive.
 func (m *Manager) pinReports(ctx context.Context, q *db.Queries, ws, pr pgtype.UUID, stored []db.ListGitHubPRCheckRunsForCompareRow, snap *PRSnapshot) (bool, error) {
 	for i, c := range snap.Contexts {
-		if c.report == nil {
+		if c.report == nil || m.TestPins == nil {
+			continue
+		}
+		pins, err := m.TestPins(ctx, q, ws, pr)
+		if err != nil {
+			return false, err
+		}
+		if len(pins) == 0 {
 			continue
 		}
 		next := *c.report
@@ -700,11 +709,7 @@ func (m *Manager) pinReports(ctx context.Context, q *db.Queries, ws, pr pgtype.U
 			}
 		}
 		capture := !seen && c.Status != "completed" && next.RunID > 0 && next.Commit != "" && next.Reason != "ambiguous_run"
-		if m.TestPins != nil && (capture || next.Reason == "" && len(next.Pins) > 0) {
-			pins, err := m.TestPins(ctx, q, ws, pr)
-			if err != nil {
-				return false, err
-			}
+		if capture || next.Reason == "" && len(next.Pins) > 0 {
 			// The PR row is locked and its head checked, but its base may
 			// lag this refresh. Use the base we are about to publish only
 			// on freshly resolved obligations, never on an earlier attempt.

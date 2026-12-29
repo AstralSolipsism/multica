@@ -223,13 +223,13 @@
   "settings": {
     "title": "Configuración de ingeniería",
     "enabledLabel": "Activar resumen de ingeniería",
-    "enabledHint": "Desactivarlo oculta el resumen sin cambiar los datos del proyecto.",
+    "enabledHint": "Se detienen las comprobaciones y restricciones de entrega del proyecto y finalizan las investigaciones y los turnos del Wiki en curso. Se conservan las incidencias, la configuración y el historial.",
     "decidersLabel": "Decisores",
     "decidersHint": "Los propietarios y administradores del espacio de trabajo siempre están incluidos. Si no hay nadie seleccionado, se usa la persona responsable del proyecto.",
     "searchMembers": "Buscar miembros",
     "noMembers": "Ningún miembro coincide con esta búsqueda.",
     "disableTitle": "Desactivar Ingeniería",
-    "disableHint": "Solo oculta esta vista. Las tareas del proyecto y la Wiki de la línea base no se eliminan.",
+    "disableHint": "Se detienen las comprobaciones y restricciones de entrega del proyecto y finalizan las investigaciones y los turnos del Wiki en curso. Se conservan las incidencias, la configuración y el historial.",
     "disableAction": "Desactivar Ingeniería"
   },
   "disabled": {

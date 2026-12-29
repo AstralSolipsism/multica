@@ -116,3 +116,15 @@ DELETE FROM issue_pr_boundary_check WHERE workspace_id = $1 AND project_id = $2;
 
 -- name: DeleteWorkspacePRBoundaryChecks :exec
 DELETE FROM issue_pr_boundary_check WHERE workspace_id = $1;
+
+-- name: EngineeringPRIssues :many
+-- A GitHub address can be shared across workspaces. Fetch optional reports
+-- once for the address, then narrow to the local row when pinning evidence.
+SELECT DISTINCT i.id FROM github_pull_request pr
+JOIN issue_pull_request l ON l.pull_request_id=pr.id
+JOIN issue i ON i.id=l.issue_id AND i.workspace_id=pr.workspace_id
+JOIN project_engineering e ON e.workspace_id=i.workspace_id AND e.project_id=i.project_id AND e.enabled
+JOIN issue_baseline_clause_binding b ON b.workspace_id=i.workspace_id AND b.issue_id=i.id AND b.issue_project_id=i.project_id
+JOIN project_engineering target ON target.workspace_id=b.workspace_id AND target.project_id=b.target_project_id AND target.enabled
+WHERE pr.id=sqlc.narg(pr_id)::uuid OR
+  (sqlc.narg(pr_id)::uuid IS NULL AND pr.installation_id=$1 AND pr.repo_owner=$2 AND pr.repo_name=$3 AND pr.pr_number=$4);

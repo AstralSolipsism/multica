@@ -105,7 +105,13 @@ func TestReviewBoundarySnapshotAndRetarget(t *testing.T) {
 	if requests.Load() != 1 || f.boundaryReport(issue).ID != first.ID {
 		t.Fatal("duplicate review reran the check")
 	}
+	f.disable()
 	set(strings.Repeat("e", 40), base)
+	refresh()
+	if requests.Load() != 1 {
+		t.Fatal("disabled project fetched a new comparison")
+	}
+	f.enable()
 	group.Go(refresh)
 	group.Go(refresh)
 	group.Wait()

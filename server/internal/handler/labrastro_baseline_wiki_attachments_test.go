@@ -104,6 +104,8 @@ func TestBaselineWikiPageAttachmentReadAndUpload(t *testing.T) {
 		t.Fatalf("binding = page %s revision %s", uuidToString(stored.BaselinePageID), uuidToString(stored.BaselineRevisionID))
 	}
 
+	f.disable()
+	wantBaselineWikiCode(t, uploadBaselineAttachment(t, "new.html", canvas, map[string]string{"baseline_page_id": page.Page.ID}), 409, "engineering_disabled")
 	var read baselineWikiAttachmentsOut
 	testutil.Call(t, testHandler.LabrastroReadWikiPage, f.request("session", "GET", "/baseline/pages/architecture", nil, map[string]string{"page": "architecture"})).Want(200).JSON(&read)
 	if len(read.Attachments) != 1 || read.Attachments[0].ID != uploaded.ID || read.Attachments[0].Filename != "architecture.html" || read.Attachments[0].SizeBytes != int64(len(canvas)) {

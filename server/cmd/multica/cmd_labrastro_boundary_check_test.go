@@ -200,3 +200,14 @@ func TestBoundaryCheckRejectsOutsideWorktreeBeforeGit(t *testing.T) {
 		t.Fatal(calls())
 	}
 }
+
+func TestBoundaryDisabledBeforeGit(t *testing.T) {
+	t.Chdir(t.TempDir())
+	_, calls := serveBaseline(t, func(w http.ResponseWriter, r *http.Request, _ map[string]any) {
+		http.Error(w, "engineering_disabled", http.StatusConflict)
+	})
+	_, err := executeBoundaryCheck("run", "--worktree", ".")
+	if err == nil || !strings.Contains(err.Error(), "engineering_disabled") || len(calls()) != 1 {
+		t.Fatal("expected refusal before Git in a non-repository", err)
+	}
+}

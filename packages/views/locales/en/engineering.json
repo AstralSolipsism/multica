@@ -223,19 +223,19 @@
   "settings": {
     "title": "Engineering settings",
     "enabledLabel": "Enable Engineering",
-    "enabledHint": "Disabling only hides this view without changing project data.",
+    "enabledHint": "Disabling Engineering stops project checks and release gates and ends unfinished Wiki investigations and turns. Issues, settings and history are preserved.",
     "decidersLabel": "Decision makers",
     "decidersHint": "Workspace owners and admins are always included. With nobody selected, the human project lead is used.",
     "searchMembers": "Search members",
     "noMembers": "No members match this search.",
     "disableTitle": "Disable Engineering",
-    "disableHint": "Only hides this view. Project issues and the Baseline Wiki are not deleted.",
+    "disableHint": "Disabling Engineering stops project checks and release gates and ends unfinished Wiki investigations and turns. Issues, settings and history are preserved.",
     "disableAction": "Disable Engineering"
   },
   "disabled": {
     "title": "Engineering is not enabled",
     "description": "This project keeps its regular interface. Ask a workspace owner or admin to enable Engineering.",
-    "adminDescription": "Enable Engineering to track milestone delivery, resolve pending decisions, and maintain the project Baseline Wiki with agents. Disabling only hides this view without altering project issues."
+    "adminDescription": "Enable Engineering to track milestone delivery, resolve pending decisions, and maintain the project Baseline Wiki with agents."
   },
   "errors": {
     "title": "Engineering data is unavailable",
