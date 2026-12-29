@@ -70,6 +70,7 @@ type verdictItem struct {
 	SourceMismatch bool     `json:"source_mismatch,omitempty"`
 	Historical     bool     `json:"historical,omitempty"`
 	Components     []string `json:"affected_components,omitempty"`
+	hiddenRequest  bool
 }
 
 func (v verdictItem) recheckID() string {
@@ -88,6 +89,7 @@ func (v verdictItem) decision() clauses.Verdict {
 		Stage: v.StageKind, Outcome: v.Verdict, Validity: v.Validity, Latest: v.Latest, Summary: v.Summary,
 		CreatedAt: v.CreatedAt.Time, Evidence: v.EvidenceRefs}
 	d.RecheckID = v.recheckID()
+	d.HiddenRequest = v.hiddenRequest
 	return d
 }
 
@@ -102,7 +104,7 @@ type reviewPatch struct {
 
 type verdictList struct {
 	contract          releasegate.Contract
-	restrictedRecheck bool
+	privateRecheckPRs map[string]bool
 	boundaryGaps      map[string]boundaries.Finding
 	Digest            string         `json:"contract_snapshot_sha256"`
 	Patches           []*reviewPatch `json:"patches"`
@@ -530,7 +532,7 @@ func loadReviewTimeline(ctx context.Context, q *db.Queries, issue db.Issue, hidd
 	}
 	list, err := view.assessVerdicts(ctx, q, hidden, rows, patches, opts.query)
 	list.contract = contract
-	list.contract.Incomplete = !active || contract.Incomplete || list.restrictedRecheck
+	list.contract.Incomplete = !active || contract.Incomplete
 	if err != nil {
 		return result, err
 	}
@@ -593,6 +595,7 @@ func (view verdictContext) assessVerdicts(ctx context.Context, q *db.Queries, hi
 		return result, nil
 	}
 	result.boundaryGaps = map[string]boundaries.Finding{}
+	result.privateRecheckPRs = map[string]bool{}
 	byPR := make(map[pgtype.UUID]*reviewPatch, len(patches))
 	for _, row := range patches {
 		p := reviewPatch{Patch: releasegate.Patch{Head: row.HeadSha, Base: row.BaseSha}, ID: row.ID, Kind: row.Kind, Number: row.PrNumber, Validity: map[string]string{}}
@@ -624,6 +627,7 @@ func (view verdictContext) assessVerdicts(ctx context.Context, q *db.Queries, hi
 		recheck string
 	}
 	seen := map[decision]bool{}
+	visibleRequests := map[string]bool{}
 	matched := false
 	for _, record := range rows {
 		row := record.IssueReviewVerdict
@@ -641,13 +645,20 @@ func (view verdictContext) assessVerdicts(ctx context.Context, q *db.Queries, hi
 		if latest {
 			seen[key] = true
 		}
+		current := byPR[pr]
+		if current != nil && current.Kind != row.PullRequestKind {
+			current = nil
+		}
 		// A hidden later decision must never revive an older approval.
 		if !hidden.CanSeeProject(row.ProjectID) || !hidden.CanSeeProjects(row.TargetProjectIds) {
 			result.Restricted++
-			if latest && key.recheck != "" {
-				result.restrictedRecheck = true
+			if latest && key.recheck != "" && current != nil {
+				result.privateRecheckPRs[pr.String()] = true
 			}
 			continue
+		}
+		if item.QA != nil && item.QA.RequestRecheck {
+			visibleRequests[key.recheck] = true
 		}
 		if err = json.Unmarshal(row.EvidenceRefs, &item.EvidenceRefs); err != nil {
 			return result, err
@@ -664,8 +675,7 @@ func (view verdictContext) assessVerdicts(ctx context.Context, q *db.Queries, hi
 		}
 		var patch releasegate.Patch
 		var paths []string
-		current := byPR[pr]
-		if current != nil && current.Kind == row.PullRequestKind {
+		if current != nil {
 			patch, paths = current.Patch, current.paths
 		}
 		complete := query.Get("since") == row.ID.String()
@@ -690,6 +700,15 @@ func (view verdictContext) assessVerdicts(ctx context.Context, q *db.Queries, hi
 			current.Validity[row.StageKind] = item.Validity
 		}
 		result.Items = append(result.Items, item)
+	}
+	// Answers precede requests in this newest-first timeline. Select by
+	// the original key, then expose a link only to a readable request.
+	for i := range result.Items {
+		item := &result.Items[i]
+		if item.QA != nil && item.QA.RecheckOf != "" && !visibleRequests[item.QA.RecheckOf] {
+			item.QA.RecheckOf = ""
+			item.hiddenRequest = true
+		}
 	}
 	if query.Has("since") && !matched {
 		return result, pgx.ErrNoRows

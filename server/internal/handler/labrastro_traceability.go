@@ -429,14 +429,14 @@ func (s *engineeringState) loadTraceEvidence(ctx context.Context, hidden project
 		// clause history separate from the current decision for each request.
 		var rechecks []clauses.Verdict
 		for _, v := range list.Items {
-			if v.Latest && v.recheckID() != "" {
-				rechecks = append(rechecks, v.decision())
+			decision := v.decision()
+			if v.Latest && decision.IsRecheck() {
+				rechecks = append(rechecks, decision)
 			}
 			for _, c := range v.ClauseVersions {
 				if c.TargetProjectID != s.project.ID.String() {
 					continue
 				}
-				decision := v.decision()
 				decision.Clause = c
 				t.verdicts = append(t.verdicts, decision)
 			}

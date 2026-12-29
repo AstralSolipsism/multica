@@ -96,6 +96,7 @@ type Verdict struct {
 	Reviewer
 	// A scoped request and each answer to it share the request verdict ID.
 	RecheckID      string     `json:"qa_recheck_id,omitempty"`
+	HiddenRequest  bool       `json:"-"`
 	SourceMismatch bool       `json:"source_mismatch,omitempty"`
 	ID             string     `json:"id"`
 	PR             string     `json:"pull_request_id"`
@@ -109,6 +110,11 @@ type Verdict struct {
 	CreatedAt      time.Time  `json:"created_at"`
 	Clause         Clause     `json:"clause"`
 	Evidence       []Evidence `json:"evidence_refs"`
+}
+
+// A visible answer stays scoped when its request ID cannot be shown.
+func (v Verdict) IsRecheck() bool {
+	return v.RecheckID != "" || v.HiddenRequest
 }
 
 // PatchReviews keeps the actual decisions (including exemptions and reasons)
@@ -132,7 +138,7 @@ func LatestReviews(pr string, verdicts []Verdict) PatchReviews {
 		case "primary_review", "re_review":
 			result.Review = v
 		case "qa":
-			if v.RecheckID != "" {
+			if v.IsRecheck() {
 				result.Rechecks = append(result.Rechecks, v)
 			} else {
 				result.QA = v

@@ -107,7 +107,7 @@ func (d *releaseDecision) record(ctx context.Context, q *db.Queries) (pgtype.UUI
 	if d.Mode == "off" {
 		return pgtype.UUID{}, nil
 	}
-	items, err := json.Marshal(d.Missing)
+	items, err := json.Marshal(d.AuditMissing())
 	if err != nil {
 		return pgtype.UUID{}, err
 	}
@@ -187,6 +187,7 @@ func evaluateRelease(ctx context.Context, q *db.Queries, issue db.Issue, hidden 
 	}
 	in.Patches = t.patches
 	in.BoundaryGaps = timeline.boundaryGaps
+	in.RestrictedRechecks = timeline.privateRecheckPRs
 	for i, row := range patches {
 		if row.StaleComparison && in.Patches[i].Boundary == "" {
 			in.Patches[i].Boundary = "stale_patch"
