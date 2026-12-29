@@ -59,14 +59,19 @@ func bindWikiAgent(t *testing.T, f baselineWikiFixture) *wikiAgentFixture {
 func (a *wikiAgentFixture) call(user, method, path string, body any) *testutil.Response {
 	a.t.Helper()
 	req := newRequest(method, "/api/projects/"+a.project+"/wiki-agent"+path, body)
-	handler := a.route
 	switch user {
 	case "member":
 		req.Header.Set("X-User-ID", a.memberUser)
 	case "agent":
-		req.Header.Set("Authorization", "Bearer "+a.token)
-		handler = middleware.Auth(testHandler.Queries, nil, nil)(middleware.RequireWorkspaceMember(testHandler.Queries)(handler))
+		return a.asAgent(req)
 	}
+	return testutil.Call(a.t, a.route.ServeHTTP, req)
+}
+
+func (a *wikiAgentFixture) asAgent(req *http.Request) *testutil.Response {
+	a.t.Helper()
+	req.Header.Set("Authorization", "Bearer "+a.token)
+	handler := middleware.Auth(testHandler.Queries, nil, nil)(middleware.RequireWorkspaceMember(testHandler.Queries)(a.route))
 	return testutil.Call(a.t, handler.ServeHTTP, req)
 }
 
@@ -120,6 +125,17 @@ func TestWikiAgentPrivateAnswer(t *testing.T) {
 	if !strings.Contains(body, task) || strings.Contains(body, "Private answer") {
 		t.Fatal("isolated history must show task presence without the result")
 	}
+}
+
+func TestWikiPermissionSource(t *testing.T) {
+	a := newWikiAgentFixture(t)
+	page := a.ask("session")
+	a.runInput(page)
+	wantBaselineWikiCode(t, a.permission(page, 0, true, true), 403, "invalid_permission_source")
+	body := map[string]any{"binding_epoch": 1, "base_revision": 0, "can_decide": true}
+	wantBaselineWikiCode(t, a.call("session", "POST", "/permissions", body), 422, "invalid_wiki_permissions")
+	body["can_execute"], body["input_id"] = true, page
+	wantBaselineWikiCode(t, a.call("session", "POST", "/permissions", body), 400, "invalid_request")
 }
 
 func TestWikiAgentTurnAudience(t *testing.T) {

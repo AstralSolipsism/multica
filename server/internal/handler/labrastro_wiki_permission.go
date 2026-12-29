@@ -22,8 +22,8 @@ func (a *wikiAgentRequest) permissionReceipt(ctx context.Context, rev int64) (db
 	return a.q.GetWikiPermission(ctx, db.GetWikiPermissionParams{WorkspaceID: a.project.WorkspaceID, ProjectID: a.project.ID, Rev: rev})
 }
 
-// Only projects with no explicit policy retain the lead default. A zero
-// grant and a change of binding both leave a revision, never a missing list.
+// The lead default applies only until the first explicit permission revision.
+// Revocation and rebinding never restore that default.
 func (a *wikiAgentRequest) permissions(ctx context.Context) (wikiPermissions, error) {
 	last, err := a.permissionReceipt(ctx, 0)
 	c := a.binding

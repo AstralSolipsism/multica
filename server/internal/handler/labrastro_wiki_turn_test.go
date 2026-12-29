@@ -20,6 +20,7 @@ func refundConversation(t *testing.T) *wikiAgentFixture {
 	router := a.route.(chi.Router)
 	testHandler.RegisterLabrastroImpactPreviewRoutes(router)
 	testHandler.RegisterLabrastroImpactApplyRoutes(router)
+	router.Get("/api/projects/{id}/baseline/clauses", testHandler.baselineClauses)
 	router.Post("/api/projects/{id}/baseline/clauses/{clauseId}/activate", testHandler.baselineClauses)
 	router.Route("/api/issues/{id}", testHandler.RegisterLabrastroIssueClauseBindingRoutes)
 	return a
@@ -46,10 +47,7 @@ func (a *wikiAgentFixture) runInput(id string) {
 
 func (a *wikiAgentFixture) execute(path string, body any) *testutil.Response {
 	a.t.Helper()
-	req := newRequest("POST", path, body)
-	req.Header.Set("Authorization", "Bearer "+a.token)
-	handler := middleware.Auth(testHandler.Queries, nil, nil)(middleware.RequireWorkspaceMember(testHandler.Queries)(a.route))
-	return testutil.Call(a.t, handler.ServeHTTP, req)
+	return a.asAgent(newRequest("POST", path, body))
 }
 
 func (a *wikiAgentFixture) proposeRefund() string {
@@ -117,8 +115,9 @@ func TestWikiRestrictedTurns(t *testing.T) {
 	}).Want(202).Map()["task_id"].(string)
 	a.runInput(input)
 	proposal := a.proposeRefund()
-	assertRestricted := func() {
+	assertRestricted := func(task string) {
 		t.Helper()
+		a.permission(task, 0, true, true).Want(403)
 		decision := map[string]any{"decision": "approved_pending", "base_revision_number": 1, "decision_reason": "Extend refunds"}
 		wantBaselineWikiCode(t, a.call("agent", "POST", "/proposals/"+proposal+"/decide", decision), 403, "wiki_agent_proposal_required")
 		wantBaselineWikiCode(t, a.execute("/api/projects/"+a.project+"/baseline/impact-apply", plan), 403, "wiki_agent_proposal_required")
@@ -126,11 +125,11 @@ func TestWikiRestrictedTurns(t *testing.T) {
 			t.Fatal("restricted task changed the proposal")
 		}
 	}
-	assertRestricted()
+	assertRestricted(input)
 	dbfx.Exec(t, "UPDATE agent_task_queue SET status='completed' WHERE id=$1", input)
 	scan := a.scan()
 	a.runInput(scan)
-	assertRestricted()
+	assertRestricted(scan)
 	dbfx.Exec(t, "UPDATE agent_task_queue SET status='completed' WHERE id=$1", scan)
 	a.runInput(a.say("What is still pending?"))
 	a.rejectInstruction(proposal, scan)
@@ -145,6 +144,75 @@ func (a *wikiAgentFixture) permission(input string, base int, decide, execute bo
 func (a *wikiAgentFixture) finish(input string) {
 	a.t.Helper()
 	dbfx.Exec(a.t, "UPDATE agent_task_queue SET status='completed' WHERE id=$1", input)
+}
+
+func TestWikiPermissionBindingEpoch(t *testing.T) {
+	a := refundConversation(t)
+	grant := a.say("Grant both decision and execution rights for refunds.")
+	a.runInput(grant)
+	a.permission(grant, 0, true, true).Want(200)
+	a.finish(grant)
+
+	rejectGrant := func(epoch any) {
+		t.Helper()
+		body := map[string]any{"binding_epoch": epoch, "base_revision": 1, "can_decide": true, "can_execute": true}
+		wantBaselineWikiCode(t, a.call("session", "POST", "/permissions", body), 403, "wiki_agent_epoch_stale")
+		if dbfx.Count(t, "SELECT count(*) FROM project_wiki_agent_permission WHERE project_id=$1", a.project) != 1 {
+			t.Fatal("rejected grant changed permission history")
+		}
+	}
+	unbound := a.call("session", "PATCH", "", map[string]any{"wiki_agent_id": nil}).Want(200).Map()
+	rejectGrant(unbound["binding_epoch"])
+	a.call("session", "PATCH", "", map[string]any{"wiki_agent_id": a.agent}).Want(200)
+	rejectGrant(1)
+
+	a.runInput(a.say("Apply the prior refund delegation."))
+	state := a.call("agent", "GET", "", nil).Want(200).Map()
+	p := state["permissions"].(map[string]any)
+	if p["revision"] != float64(1) || p["can_decide"] != false || p["can_execute"] != false ||
+		state["can_decide"] != false || state["can_execute"] != false {
+		t.Fatal(state)
+	}
+	path := "/proposals/" + a.proposeRefund() + "/decide"
+	decision := map[string]any{"decision": "effective", "base_revision_number": 1, "decision_reason": "One hour is within scope."}
+	wantBaselineWikiCode(t, a.call("agent", "POST", path, decision), 403, "engineering_not_decider")
+	a.call("session", "POST", path, map[string]any{"decision": "effective"}).Want(200)
+	wantBaselineWikiCode(t, a.execute("/api/projects/"+a.project+"/baseline/impact-apply", a.impactPlan(1, 2)), 403, "wiki_execution_denied")
+}
+
+func TestWikiPermissionSuperseded(t *testing.T) {
+	a := refundConversation(t)
+	grant := a.say("Grant both decision and execution rights for refunds.")
+	a.runInput(grant)
+	a.say("Cancel that grant. Leave the permissions unchanged.")
+	wantBaselineWikiCode(t, a.permission(grant, 0, true, true), 409, "wiki_input_superseded")
+	if dbfx.Count(t, "SELECT count(*) FROM project_wiki_agent_permission WHERE project_id=$1", a.project) != 0 {
+		t.Fatal("superseded instruction granted permissions")
+	}
+}
+
+func TestWikiClauseDecisionAccess(t *testing.T) {
+	a := refundConversation(t)
+	other := refundConversation(t)
+	binding := other.call("session", "PATCH", "", map[string]any{"wiki_agent_id": a.agent}).Want(200).Map()
+	other.call("session", "POST", "/permissions", map[string]any{
+		"binding_epoch": binding["binding_epoch"], "base_revision": 0, "can_decide": true, "can_execute": false,
+	}).Want(200)
+
+	check := func(project string, want bool) {
+		t.Helper()
+		var rows []map[string]any
+		a.asAgent(newRequest("GET", "/api/projects/"+project+"/baseline/clauses", nil)).Want(200).JSON(&rows)
+		if len(rows) != 1 || rows[0]["can_decide"] != want {
+			t.Fatalf("project %s: want can_decide=%t, got %v", project, want, rows)
+		}
+	}
+	grant := a.say("Allow refund decisions in this project.")
+	a.runInput(grant)
+	check(a.project, false)
+	a.permission(grant, 0, true, false).Want(200)
+	check(a.project, true)
+	check(other.project, false)
 }
 
 func TestWikiProjectConversation(t *testing.T) {
