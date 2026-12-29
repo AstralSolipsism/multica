@@ -223,13 +223,13 @@
   "settings": {
     "title": "엔지니어링 설정",
     "enabledLabel": "엔지니어링 개요 사용",
-    "enabledHint": "사용 중지하면 프로젝트 데이터는 유지하고 개요만 숨깁니다.",
+    "enabledHint": "사용 중지하면 프로젝트 검사와 릴리스 제한이 중단되고 진행 중인 Wiki 조사와 대화 턴이 종료됩니다. 이슈, 설정, 기록은 유지됩니다.",
     "decidersLabel": "결정자",
     "decidersHint": "워크스페이스 owner와 admin은 항상 포함됩니다. 선택된 사람이 없으면 사람 프로젝트 리드가 결정합니다.",
     "searchMembers": "멤버 검색",
     "noMembers": "검색 조건에 맞는 멤버가 없습니다.",
     "disableTitle": "엔지니어링 사용 중지",
-    "disableHint": "이 보기만 숨깁니다. 프로젝트 Issue와 베이스라인 Wiki는 삭제되지 않습니다.",
+    "disableHint": "사용 중지하면 프로젝트 검사와 릴리스 제한이 중단되고 진행 중인 Wiki 조사와 대화 턴이 종료됩니다. 이슈, 설정, 기록은 유지됩니다.",
     "disableAction": "엔지니어링 사용 중지"
   },
   "disabled": {

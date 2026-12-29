@@ -3,6 +3,7 @@ package handler
 import (
 	"context"
 	"fmt"
+	"github.com/jackc/pgx/v5/pgtype"
 	"reflect"
 	"strings"
 	"testing"
@@ -312,5 +313,27 @@ func TestContractAssemblyPrivateHistory(t *testing.T) {
 	}
 	if dbfx.Count(t, "SELECT count(*) FROM issue_contract_assembly_receipt WHERE issue_id=$1", issue) != 0 {
 		t.Fatal("target project deletion retained a receipt")
+	}
+}
+
+func TestContractDisableBeforeDelivery(t *testing.T) {
+	f := newBaselineWikiFixture(t)
+	f.enable()
+	ctx, ws, project := t.Context(), parseUUID(testWorkspaceID), parseUUID(f.project)
+	var c claimProjectContext
+	testHandler.appendEngineeringProjectDescription(ctx, ws, project, pgtype.UUID{}, &c)
+	var response AgentTaskResponse
+	c.applyTo(&response)
+	if response.ProjectDescription == "" {
+		t.Fatal("missing directory")
+	}
+	f.disable()
+	tx, err := testPool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback(ctx)
+	if _, err = lockIssueContract(ctx, testHandler.Queries.WithTx(tx), ws, pgtype.UUID{}, &response); err != nil || response.ProjectDescription != "" {
+		t.Fatal(response.ProjectDescription, err)
 	}
 }

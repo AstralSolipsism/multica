@@ -59,9 +59,11 @@ func (h *Handler) wikiAgent(action wikiAgentAction) http.HandlerFunc {
 		if s.tx != nil {
 			defer s.tx.Rollback(r.Context())
 		}
-		if err = s.wikiRequireEnabled(); err != nil {
-			writeEngineeringError(w, err)
-			return
+		if r.Method != http.MethodGet {
+			if err = s.wikiRequireEnabled(); err != nil {
+				writeEngineeringError(w, err)
+				return
+			}
 		}
 		if _, err = s.traceAccess(r); err != nil {
 			writeEngineeringError(w, err)
@@ -96,7 +98,7 @@ func (a *wikiAgentRequest) settings() map[string]any {
 	return map[string]any{
 		"wiki_agent_id": c.WikiAgentID, "chat_session_id": c.ChatSessionID, "binding_epoch": c.BindingEpoch,
 		"fact_sync_scope": json.RawMessage(c.FactSyncScope), "checkin_enabled": c.CheckinEnabled,
-		"checkin_interval_seconds": c.CheckinIntervalSeconds, "can_manage": a.decider(),
+		"checkin_interval_seconds": c.CheckinIntervalSeconds, "can_manage": a.config.Enabled && a.decider(),
 		"last_checked_at": c.LastCheckedAt, "check_task_id": c.CheckTaskID, "failures": c.Failures, "needs_attention": c.Failures >= 3,
 	}
 }
@@ -345,6 +347,39 @@ func (a *wikiAgentRequest) swapWikiAgent(ctx context.Context, agent db.Agent) (p
 	}
 	_, err = a.q.SetChatSessionArchived(ctx, db.SetChatSessionArchivedParams{ID: id, Archived: !agent.ID.Valid})
 	return id, cancelled, err
+}
+
+// The project lock excludes new Wiki submissions. Keep the session, binding
+// and permissions, but retire all live attempts (including deferred retries).
+func (s *engineeringState) stopEngineering(ctx context.Context) ([]db.AgentTaskQueue, error) {
+	ws, project := s.project.WorkspaceID, s.project.ID
+	if err := s.q.CancelEngineeringChecks(ctx, db.CancelEngineeringChecksParams{WorkspaceID: ws, ProjectID: project}); err != nil {
+		return nil, err
+	}
+	a, err := s.wikiRequest(ctx, baselineActor{})
+	if err != nil || !a.binding.ChatSessionID.Valid {
+		return nil, err
+	}
+	c := a.binding
+	if _, err = s.q.LockChatSessionForRuntimeBind(ctx, c.ChatSessionID); err != nil {
+		return nil, err
+	}
+	if c.WikiAgentID.Valid {
+		if _, err = s.q.GetAgentForClaimUpdate(ctx, c.WikiAgentID); err != nil {
+			return nil, err
+		}
+	}
+	tasks, err := s.q.CancelAgentTasksByChatSession(ctx, c.ChatSessionID)
+	if err != nil {
+		return nil, err
+	}
+	if c.CheckTaskID.Valid {
+		// An administrative stop is not a failed periodic check.
+		if _, err = s.q.RecordWikiScan(ctx, db.RecordWikiScanParams{WorkspaceID: ws, ProjectID: project, CheckedEvents: c.CheckedEvents, Failures: c.Failures}); err != nil {
+			return nil, err
+		}
+	}
+	return tasks, service.SettleTerminalTaskStateDeferredAutopilot(ctx, s.q, tasks...)
 }
 
 func deleteProjectWikiAgent(ctx context.Context, q *db.Queries, workspace, project pgtype.UUID) error {

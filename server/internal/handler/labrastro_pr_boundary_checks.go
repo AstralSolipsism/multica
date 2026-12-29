@@ -276,6 +276,12 @@ func (h *Handler) loadBoundaryIssue(w http.ResponseWriter, r *http.Request) (db.
 		writeEngineeringError(w, pgx.ErrNoRows)
 		return issue, false
 	}
+	if r.Method != http.MethodGet || r.URL.Query().Has("c4_revision_id") {
+		if err = requireEngineering(ctx, h.Queries, issue.WorkspaceID, issue.ProjectID); err != nil {
+			writeEngineeringError(w, err)
+			return issue, false
+		}
+	}
 	return issue, true
 }
 
@@ -284,6 +290,10 @@ func (h *Handler) loadBoundaryIssue(w http.ResponseWriter, r *http.Request) (db.
 func (h *Handler) boundaryInputs(w http.ResponseWriter, r *http.Request) {
 	issue, ok := h.loadBoundaryIssue(w, r)
 	if !ok {
+		return
+	}
+	if r.URL.Query().Get("preflight") == "true" {
+		w.WriteHeader(http.StatusNoContent)
 		return
 	}
 	var req struct {
@@ -478,6 +488,9 @@ func pinBoundaryComparison(ctx context.Context, r *http.Request, q *db.Queries, 
 		if _, err := q.LabrastroReadEngineeringProject(ctx, db.LabrastroReadEngineeringProjectParams{WorkspaceID: issue.WorkspaceID, ID: issue.ProjectID}); err != nil {
 			return pr, err
 		}
+	}
+	if err := requireEngineering(ctx, q, issue.WorkspaceID, issue.ProjectID); err != nil {
+		return pr, err
 	}
 	current, err := q.LockIssueForDescriptionUpdate(ctx, db.LockIssueForDescriptionUpdateParams{WorkspaceID: issue.WorkspaceID, ID: issue.ID})
 	if err != nil {

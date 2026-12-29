@@ -65,6 +65,9 @@ func (h *Handler) checkReviewBoundaries(ctx context.Context, params db.ListBound
 			// A disconnect by the first caller must not cancel a shared comparison.
 			flightCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 			defer cancel()
+			if err := requireEngineering(flightCtx, h.Queries, issue.WorkspaceID, issue.ProjectID); err != nil {
+				return nil, err
+			}
 			patch, err := reviewPatchText(flightCtx, pr)
 			if err != nil || patch == "" {
 				return nil, err

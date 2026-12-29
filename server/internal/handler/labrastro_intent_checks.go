@@ -303,29 +303,35 @@ func (h *Handler) saveIntent(ctx context.Context, q *db.Queries, p db.CreateInte
 		if old.InputSha256 != p.InputSha256 {
 			return old, false, baselineError(409, "intent_request_conflict")
 		}
-		if old.Phase != "finished" {
+		// Only a fresh delivery event may retry an interrupted check.
+		// Recompute budget without reusing a grant from the previous run.
+		if old.Phase != "finished" && !(old.Phase == "cancelled" && p.Audience == "project") {
 			return old, false, nil
-		}
-		// A newly installed evaluator or collection environment may recover a
-		// missing-tool report. An ordinary retry still returns the old receipt.
-		results, err := q.IntentResults(ctx, db.IntentResultsParams{WorkspaceID: p.WorkspaceID, ProjectID: p.ProjectID, CheckID: old.ID})
-		if err != nil || len(results) == 0 {
-			return old, false, err
-		}
-		last := results[len(results)-1]
-		recovered, err := h.intentRecovered(last)
-		if err != nil || !recovered {
-			return old, false, err
-		}
-		if p.Audience == "project" && last.CollectionSha256.Valid {
-			var patch replay.Patch
-			if err = json.Unmarshal(p.Patch, &patch); err != nil {
-				return old, false, err
-			}
-			reuse = last.CollectionSha256.String == replay.Collection(patch, in.Manifest)
 		}
 		if err = json.Unmarshal(old.Budget, &b); err != nil {
 			return old, false, err
+		}
+		if old.Phase == "cancelled" {
+			b.Decision = nil
+		} else {
+			// A newly installed evaluator or collection environment may recover a
+			// missing-tool report. An ordinary retry still returns the old receipt.
+			results, err := q.IntentResults(ctx, db.IntentResultsParams{WorkspaceID: p.WorkspaceID, ProjectID: p.ProjectID, CheckID: old.ID})
+			if err != nil || len(results) == 0 {
+				return old, false, err
+			}
+			last := results[len(results)-1]
+			recovered, err := h.intentRecovered(last)
+			if err != nil || !recovered {
+				return old, false, err
+			}
+			if p.Audience == "project" && last.CollectionSha256.Valid {
+				var patch replay.Patch
+				if err = json.Unmarshal(p.Patch, &patch); err != nil {
+					return old, false, err
+				}
+				reuse = last.CollectionSha256.String == replay.Collection(patch, in.Manifest)
+			}
 		}
 	} else if !errors.Is(err, pgx.ErrNoRows) {
 		return old, false, err
@@ -663,7 +669,10 @@ func (h *Handler) readIntent(w http.ResponseWriter, r *http.Request, a *wikiAgen
 		if !full && !(p.Decider && row.Phase == "pending_confirmation") || !intentVisible(row, hidden) {
 			continue
 		}
-		validity, err := h.intentValidity(ctx, a.engineeringState, row)
+		validity := []string{"engineering_disabled"}
+		if a.config.Enabled {
+			validity, err = h.intentValidity(ctx, a.engineeringState, row)
+		}
 		if err != nil {
 			if id != "" {
 				return err
@@ -691,7 +700,7 @@ func (h *Handler) readIntent(w http.ResponseWriter, r *http.Request, a *wikiAgen
 			}
 			out["results"] = records
 			out["validity"] = validity
-			if len(validity) > 0 {
+			if a.config.Enabled && len(validity) > 0 {
 				out["recovery_action"] = "recompare"
 			}
 		}
@@ -706,7 +715,7 @@ func (h *Handler) readIntent(w http.ResponseWriter, r *http.Request, a *wikiAgen
 }
 
 func intentPhase(ctx context.Context, q *db.Queries, row db.ProjectIntentCheck, next string, b replay.Budget) (db.ProjectIntentCheck, error) {
-	return q.SetIntentPhase(ctx, db.SetIntentPhaseParams{WorkspaceID: row.WorkspaceID, ProjectID: row.ProjectID, ID: row.ID, Phase: next, Previous: row.Phase, Budget: intentJSON(b)})
+	return q.SetIntentPhase(ctx, db.SetIntentPhaseParams{WorkspaceID: row.WorkspaceID, ProjectID: row.ProjectID, ID: row.ID, Phase: next, Previous: row.Phase, UpdatedAt: row.UpdatedAt, Budget: intentJSON(b)})
 }
 
 func (h *Handler) confirmIntent(w http.ResponseWriter, r *http.Request, a *wikiAgentRequest) error {

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/jackc/pgx/v5"
 	replay "github.com/multica-ai/multica/server/internal/engineering/intentreplay"
 	"github.com/multica-ai/multica/server/internal/engineering/traceability"
 	"github.com/multica-ai/multica/server/internal/middleware"
@@ -353,6 +354,15 @@ func TestIntentConcurrentReservation(t *testing.T) {
 	}
 	if dbfx.Count(t, "SELECT count(*) FROM project_intent_check WHERE project_id=$1", a.project) != 1 {
 		t.Fatal("duplicate charge")
+	}
+	a.disable()
+	id := first["check_id"].(string)
+	if dbfx.Count(t, "SELECT count(*) FROM project_intent_check WHERE id=$1 AND phase='cancelled'", id) != 1 {
+		t.Fatal("pending confirmation survived disable")
+	}
+	reqRead := a.request("session", "GET", "/baseline/intent-checks/"+id, nil, map[string]string{"checkId": id})
+	if got := testutil.Call(t, testHandler.wikiAgent(testHandler.readIntent), reqRead).Want(200).Text(); !strings.Contains(got, `"validity":["engineering_disabled"]`) || strings.Contains(got, "recompare") {
+		t.Fatal(got)
 	}
 	waitIntent(t, a.project, 0)
 }
@@ -721,4 +731,30 @@ func TestIntentWikiVersions(t *testing.T) {
 	check(1, "intent.v1", "intent.v2")
 	req["request_id"], req["candidate_markdown"] = "draft", localActivation(t)
 	check(2, "intent.v2", "intent.v1")
+}
+
+func TestIntentInterruptedDelivery(t *testing.T) {
+	f, pr := intentDeliveryFixture(t)
+	f.fullWrite("session", "rules", 3, "## [BR-1] One\nPolicy"+localActivation(t))
+	waitIntent(t, f.project, 1)
+	var id string
+	dbfx.QueryRow(t, "UPDATE project_intent_check SET phase='running' WHERE project_id=$1 RETURNING id", f.project).Scan(&id)
+	q, ctx := testHandler.Queries, t.Context()
+	old, err := q.GetIntentCheck(ctx, db.GetIntentCheckParams{WorkspaceID: parseUUID(testWorkspaceID), ProjectID: parseUUID(f.project), ID: parseUUID(id)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.disable()
+	testHandler.checkReviewSnapshot(ctx, old.WorkspaceID, parseUUID(pr))
+	waitIntent(t, f.project, 1)
+	f.enable()
+	// Simulate a new worker having claimed the same identity before the
+	// previous attempt returns. Phase alone cannot distinguish the two.
+	if dbfx.Count(t, "SELECT count(*) FROM project_intent_check WHERE id=$1 AND phase='cancelled'", id) != 1 {
+		t.Fatal("old attempt still active")
+	}
+	dbfx.Exec(t, "UPDATE project_intent_check SET phase='running' WHERE id=$1", id)
+	if _, err = intentPhase(ctx, q, old, "finished", replay.Budget{}); err != pgx.ErrNoRows {
+		t.Fatal("late completion", err)
+	}
 }

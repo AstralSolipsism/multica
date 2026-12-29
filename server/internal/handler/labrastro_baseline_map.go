@@ -77,6 +77,10 @@ func (h *Handler) LabrastroWikiImpact(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if err := s.wikiRequireEnabled(); err != nil {
+		writeEngineeringError(w, err)
+		return
+	}
 	q := r.URL.Query()
 	depth := 2
 	if val := q.Get("depth"); val != "" {

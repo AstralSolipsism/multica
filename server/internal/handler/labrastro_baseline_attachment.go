@@ -35,6 +35,10 @@ func (h *Handler) resolveBaselineAttachment(w http.ResponseWriter, r *http.Reque
 		if !h.requireProjectVisible(w, r, workspaceID, page.ProjectID, http.StatusForbidden, "invalid baseline_page_id") {
 			return nil, false
 		}
+		if err := requireEngineering(r.Context(), h.Queries, page.WorkspaceID, page.ProjectID); err != nil {
+			writeEngineeringError(w, err)
+			return nil, false
+		}
 		params.BaselinePageID = page.ID
 		baselinePage = &page
 		if revisionID := r.FormValue("baseline_revision_id"); revisionID != "" {
@@ -84,6 +88,11 @@ func (h *Handler) persistBaselineAttachment(w http.ResponseWriter, r *http.Reque
 			writeError(w, http.StatusForbidden, "invalid baseline_page_id")
 			return att, false
 		}
+		var gate *engineeringError
+		if errors.As(err, &gate) {
+			writeEngineeringError(w, err)
+			return att, false
+		}
 		slog.Error("failed to create baseline attachment record", "error", err)
 		writeError(w, http.StatusInternalServerError, "failed to create attachment record")
 		return att, false
@@ -122,6 +131,9 @@ func (h *Handler) createBaselinePageAttachment(ctx context.Context, r *http.Requ
 			return db.CreateAttachmentRow{}, err
 		}
 		if err := lockBaselineAttachmentAccess(ctx, r, q, params, projectID); err != nil {
+			return db.CreateAttachmentRow{}, err
+		}
+		if err := requireEngineering(ctx, q, params.WorkspaceID, projectID); err != nil {
 			return db.CreateAttachmentRow{}, err
 		}
 		page, err := q.LabrastroGetBaselinePage(ctx, db.LabrastroGetBaselinePageParams{

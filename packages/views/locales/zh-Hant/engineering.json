@@ -223,13 +223,13 @@
   "settings": {
     "title": "工程設定",
     "enabledLabel": "啟用工程總覽",
-    "enabledHint": "關閉後隱藏總覽，不改變專案資料。",
+    "enabledHint": "停用後，專案將停止工程檢查與放行限制，結束未完成的 Wiki 調查和對話回合。保留現有議題、設定與歷史記錄。",
     "decidersLabel": "決定人",
     "decidersHint": "工作區 owner 和 admin 始終是決定人。未選擇任何人時，由人類專案負責人拍板。",
     "searchMembers": "搜尋成員",
     "noMembers": "沒有符合搜尋條件的成員。",
     "disableTitle": "停用工程管理",
-    "disableHint": "僅隱藏此視圖，不會刪除專案原有任務或基線 Wiki 資料。",
+    "disableHint": "停用後，專案將停止工程檢查與放行限制，結束未完成的 Wiki 調查和對話回合。保留現有議題、設定與歷史記錄。",
     "disableAction": "停用工程管理"
   },
   "disabled": {

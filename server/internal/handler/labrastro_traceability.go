@@ -165,6 +165,10 @@ func (h *Handler) traceability(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	key, component := query.Get("clause"), query.Get("component")
+	if component != "" && !s.config.Enabled {
+		writeEngineeringError(w, s.wikiRequireEnabled())
+		return
+	}
 	rows, err := s.traceRows(ctx, key, component)
 	if err != nil {
 		writeEngineeringError(w, err)
@@ -201,11 +205,14 @@ func (s *engineeringState) traceRows(ctx context.Context, key, component string)
 	if component != "" {
 		lookup = c4Lookup{kind: "component", value: component}
 	}
-	components, err := s.findC4Components(ctx, catalog, "", 0, lookup)
+	var components []c4ComponentItem
+	if s.config.Enabled {
+		components, err = s.findC4Components(ctx, catalog, "", 0, lookup)
+	}
 	// An incomplete Wiki model cannot prove coverage, but the underlying
 	// clause and its delivery history remain readable.
 	var modelErr *engineeringError
-	unavailable := errors.As(err, &modelErr) && (modelErr.status == 422 || modelErr.status == 503)
+	unavailable := !s.config.Enabled || errors.As(err, &modelErr) && (modelErr.status == 422 || modelErr.status == 503)
 	if err != nil && (component != "" || !unavailable) {
 		return nil, err
 	}
@@ -293,7 +300,7 @@ func (h *Handler) loadTraces(ctx context.Context, s *engineeringState, rows []*t
 			// owns its reviews and boundary checks after the issue is moved.
 			issues[b.IssueID] = &traceIssue{category: category, bindingProject: b.IssueProjectID, verdictContext: verdictContext{
 				issue:  db.Issue{ID: b.IssueID, ProjectID: b.IssueProjectID, WorkspaceID: b.WorkspaceID, Status: b.IssueStatus, CreatedAt: b.IssueCreatedAt},
-				active: !b.Historical || category == issuestatus.CategoryDone,
+				active: b.EngineeringEnabled && (!b.Historical || category == issuestatus.CategoryDone),
 			}}
 		}
 	}
@@ -529,7 +536,7 @@ func (s *engineeringState) loadTraceModels(ctx context.Context, issues map[pgtyp
 	}
 	for id, t := range issues {
 		project := t.issue.ProjectID
-		if len(patches[id]) == 0 || !project.Valid {
+		if !t.active || len(patches[id]) == 0 || !project.Valid {
 			t.setPatches(patches[id], pgtype.UUID{}, false)
 			continue
 		}

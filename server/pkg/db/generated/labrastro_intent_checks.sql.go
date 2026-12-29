@@ -45,6 +45,25 @@ func (q *Queries) AppendIntentResult(ctx context.Context, arg AppendIntentResult
 	return err
 }
 
+const cancelEngineeringChecks = `-- name: CancelEngineeringChecks :exec
+UPDATE project_intent_check
+SET phase='cancelled', budget=budget - 'reserved', updated_at=clock_timestamp()
+WHERE workspace_id=$1 AND phase IN ('pending_confirmation','queued','running')
+  AND (project_id=$2 OR contract->'obligations' @>
+       jsonb_build_array(jsonb_build_object('target_project_id', $2::uuid)))
+`
+
+type CancelEngineeringChecksParams struct {
+	WorkspaceID pgtype.UUID `json:"workspace_id"`
+	ProjectID   pgtype.UUID `json:"project_id"`
+}
+
+// A delivery may consume a contract from a different project.
+func (q *Queries) CancelEngineeringChecks(ctx context.Context, arg CancelEngineeringChecksParams) error {
+	_, err := q.db.Exec(ctx, cancelEngineeringChecks, arg.WorkspaceID, arg.ProjectID)
+	return err
+}
+
 const createIntentCheck = `-- name: CreateIntentCheck :one
 INSERT INTO project_intent_check
 (workspace_id,project_id,request_key,input_sha256,scene,audience,phase,clause_id,issue_id,
@@ -632,17 +651,18 @@ func (q *Queries) ReusableIntentResult(ctx context.Context, arg ReusableIntentRe
 
 const setIntentPhase = `-- name: SetIntentPhase :one
 UPDATE project_intent_check SET phase=$4,budget=$5,updated_at=clock_timestamp()
-WHERE workspace_id=$1 AND project_id=$2 AND id=$3 AND phase=$6
+WHERE workspace_id=$1 AND project_id=$2 AND id=$3 AND phase=$6 AND updated_at=$7
 RETURNING id, workspace_id, project_id, request_key, input_sha256, scene, audience, phase, clause_id, issue_id, task_id, chat_session_id, binding_epoch, originator_user_id, contract, patch, input, budget, created_at, updated_at
 `
 
 type SetIntentPhaseParams struct {
-	WorkspaceID pgtype.UUID `json:"workspace_id"`
-	ProjectID   pgtype.UUID `json:"project_id"`
-	ID          pgtype.UUID `json:"id"`
-	Phase       string      `json:"phase"`
-	Budget      []byte      `json:"budget"`
-	Previous    string      `json:"previous"`
+	WorkspaceID pgtype.UUID        `json:"workspace_id"`
+	ProjectID   pgtype.UUID        `json:"project_id"`
+	ID          pgtype.UUID        `json:"id"`
+	Phase       string             `json:"phase"`
+	Budget      []byte             `json:"budget"`
+	Previous    string             `json:"previous"`
+	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
 }
 
 func (q *Queries) SetIntentPhase(ctx context.Context, arg SetIntentPhaseParams) (ProjectIntentCheck, error) {
@@ -653,6 +673,7 @@ func (q *Queries) SetIntentPhase(ctx context.Context, arg SetIntentPhaseParams) 
 		arg.Phase,
 		arg.Budget,
 		arg.Previous,
+		arg.UpdatedAt,
 	)
 	var i ProjectIntentCheck
 	err := row.Scan(

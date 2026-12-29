@@ -34,9 +34,7 @@ func (h *Handler) appendEngineeringProjectDescription(ctx context.Context, works
 	if err != nil || !config.Enabled {
 		return
 	}
-	if issueID.Valid {
-		out.contractProjectID = projectID
-	}
+	out.contractProjectID = projectID
 	var stages []engineeringStage
 	if err := json.Unmarshal(config.Stages, &stages); err != nil {
 		return
@@ -455,6 +453,14 @@ func (h *Handler) engineeringStateWithAccess(w http.ResponseWriter, r *http.Requ
 	return s, true
 }
 
+func requireEngineering(ctx context.Context, q *db.Queries, ws, project pgtype.UUID) error {
+	config, err := q.LabrastroGetEngineering(ctx, db.LabrastroGetEngineeringParams{WorkspaceID: ws, ProjectID: project})
+	if errors.Is(err, pgx.ErrNoRows) || err == nil && !config.Enabled {
+		return baselineError(409, "engineering_disabled")
+	}
+	return err
+}
+
 // fail answers a setup error and rolls back the transaction, if one is open.
 func (s *engineeringState) fail(w http.ResponseWriter, r *http.Request, err error) (*engineeringState, bool) {
 	if s.tx != nil {
@@ -808,6 +814,14 @@ func (h *Handler) LabrastroPatchEngineering(w http.ResponseWriter, r *http.Reque
 		}
 		config.DeciderMemberIds = deciders
 	}
+	var cancelled []db.AgentTaskQueue
+	if s.config.Enabled && !config.Enabled {
+		cancelled, err = s.stopEngineering(r.Context())
+		if err != nil {
+			writeEngineeringError(w, err)
+			return
+		}
+	}
 	s.config, err = s.q.LabrastroPutEngineering(r.Context(), db.LabrastroPutEngineeringParams{WorkspaceID: s.project.WorkspaceID, ProjectID: s.project.ID, Enabled: config.Enabled, CurrentStage: config.CurrentStage, ModeSummary: config.ModeSummary, DeciderMemberIds: config.DeciderMemberIds, UpdatedByType: actor.kind, UpdatedByID: actor.id, Stages: config.Stages})
 	if err != nil {
 		writeEngineeringError(w, err)
@@ -816,6 +830,9 @@ func (h *Handler) LabrastroPatchEngineering(w http.ResponseWriter, r *http.Reque
 	if err = s.tx.Commit(r.Context()); err != nil {
 		writeEngineeringError(w, err)
 		return
+	}
+	if len(cancelled) > 0 {
+		h.TaskService.BroadcastCancelledTasks(r.Context(), s.project.WorkspaceID.String(), cancelled)
 	}
 	h.publish(protocol.EventProjectEngineeringUpdated, uuidToString(s.project.WorkspaceID), actor.kind, uuidToString(actor.id), map[string]any{"project_id": uuidToString(s.project.ID)})
 	writeJSON(w, 200, map[string]any{"engineering": engineeringConfigResponse{s.config, json.RawMessage(s.config.Stages)}})

@@ -336,6 +336,53 @@ func (q *Queries) DeleteWorkspacePRBoundaryChecks(ctx context.Context, workspace
 	return err
 }
 
+const engineeringPRIssues = `-- name: EngineeringPRIssues :many
+SELECT DISTINCT i.id FROM github_pull_request pr
+JOIN issue_pull_request l ON l.pull_request_id=pr.id
+JOIN issue i ON i.id=l.issue_id AND i.workspace_id=pr.workspace_id
+JOIN project_engineering e ON e.workspace_id=i.workspace_id AND e.project_id=i.project_id AND e.enabled
+JOIN issue_baseline_clause_binding b ON b.workspace_id=i.workspace_id AND b.issue_id=i.id AND b.issue_project_id=i.project_id
+JOIN project_engineering target ON target.workspace_id=b.workspace_id AND target.project_id=b.target_project_id AND target.enabled
+WHERE pr.id=$5::uuid OR
+  ($5::uuid IS NULL AND pr.installation_id=$1 AND pr.repo_owner=$2 AND pr.repo_name=$3 AND pr.pr_number=$4)
+`
+
+type EngineeringPRIssuesParams struct {
+	InstallationID int64       `json:"installation_id"`
+	RepoOwner      string      `json:"repo_owner"`
+	RepoName       string      `json:"repo_name"`
+	PrNumber       int32       `json:"pr_number"`
+	PrID           pgtype.UUID `json:"pr_id"`
+}
+
+// A GitHub address can be shared across workspaces. Fetch optional reports
+// once for the address, then narrow to the local row when pinning evidence.
+func (q *Queries) EngineeringPRIssues(ctx context.Context, arg EngineeringPRIssuesParams) ([]pgtype.UUID, error) {
+	rows, err := q.db.Query(ctx, engineeringPRIssues,
+		arg.InstallationID,
+		arg.RepoOwner,
+		arg.RepoName,
+		arg.PrNumber,
+		arg.PrID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []pgtype.UUID{}
+	for rows.Next() {
+		var id pgtype.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const latestPRBoundaryCheck = `-- name: LatestPRBoundaryCheck :one
 SELECT id, workspace_id, project_id, issue_id, pull_request_kind, pull_request_id, head_sha, base_sha, c4_revision_id, c4_revision_number, c4_page_slug, status, allowed_count, forbidden_count, unknown_count, uncovered_count, findings, created_at, input_sha256, changed_paths FROM issue_pr_boundary_check
 WHERE workspace_id = $1 AND issue_id = $2 AND project_id IS NOT DISTINCT FROM $3
