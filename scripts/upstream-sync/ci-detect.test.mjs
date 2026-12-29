@@ -58,6 +58,13 @@ test("an ordinary change is detected as none and skips the review; a full run re
   const full = s.run({ base: "origin/main", head: "main", branch: "main", event: "schedule" });
   assert.equal(full.answer, "true");
   assert.equal(full.review.status, 0, full.review.stdout);
+
+  commit(s.cwd, "break a managed host", { "host.go": "package host\n\nfunc Upstream() {}\n\nfunc other() {}\n// growth\n" });
+  const managed = s.run({ base: "origin/main", head: "feature/x", branch: "feature/x" });
+  assert.equal(managed.answer, "true");
+  assert.equal(managed.review.status, 1);
+  assert.ok(managed.review.stdout.includes("anchor not found"));
+  assert.ok(managed.review.stdout.includes("exceeds the budget"));
 });
 
 test("a sync branch, a change to the gate's files and a merged upstream tip all force the review, and the review's verdict is the step's", (t) => {

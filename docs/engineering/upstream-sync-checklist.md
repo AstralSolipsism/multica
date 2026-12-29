@@ -28,10 +28,15 @@ a commit: the previous upstream baseline is the `git merge-base` of `main` and
   marking or a Go file upstream deleted while the fork changed it. The
   workflow never pushes to the official repository and never merges into
   `main`.
+- Even during conflicts the rehearsal resolves relative imports in
+  `packages/**/*.ts` and `.tsx` against the Git snapshot. Missing targets
+  include the caller and line. Conflicted callers or targets count as
+  unverified, so a partial scan without known failures reports `skipped`.
+  This checks paths only. Rerun type checks after resolving conflicts.
 - The `CI` job `upstream-sync` runs the ledger review on every `sync/*`
   branch (the workflow's `sync/upstream-<ref>` or a manual `sync/OL-…`), on
   changes that merge upstream ancestry the base lacks, on changes to the
-  gate's own files and on full runs; every other PR pays only the detection
+  gate's own files or any thin-plug host and on full runs. Other PRs pay only the detection
   step (`scripts/upstream-sync/ci-detect.sh`, which fails the step when the
   detection itself fails rather than skipping the review). The upstream
   baseline is the tip the head merged; for a head that merely contains the

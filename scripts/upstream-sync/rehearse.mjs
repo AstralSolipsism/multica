@@ -36,6 +36,7 @@ import { tmpdir } from "node:os";
 import { delimiter, dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { spawnSync } from "node:child_process";
+import { checkImports } from "./imports.mjs";
 import { checkSync, describe } from "./gate.mjs";
 import {
   commitSha, config, git, githubRepository, isAncestor, isRelease, isSha, lines, objectSha, redact, releaseRank, remoteRepository, treeBlobs,
@@ -202,7 +203,8 @@ const onPath = (command) => (process.env.PATH ?? "").split(delimiter).some((dir)
  * ones that read git objects do not, and run where those objects are (`cwd`,
  * the fork's clone: the snapshot commit exists there and nowhere else).
  */
-export const defaultGates = ({ cwd, repo, root, base, head, rules = ledger }) => [
+export const defaultGates = ({ cwd, repo, root, base, head, conflicts = [], rules = ledger }) => [
+  { id: "imports", title: "Relative imports in packages (TS/TSX)", needs: join(repo, "node_modules/typescript"), run: () => checkImports(cwd, head, conflicts) },
   { id: "brand-sync", title: "node scripts/brand/sync.mjs --check", command: [process.execPath, join(repo, "scripts/brand/sync.mjs"), "--check", "--root", root], cwd: repo, needsCleanTree: true },
   { id: "branding", title: "node scripts/check-branding.mjs", command: [process.execPath, join(repo, "scripts/check-branding.mjs"), root], cwd: repo, needs: join(repo, "node_modules/typescript"), needsCleanTree: true },
   { id: "migration-numbers", title: "node scripts/check-migration-numbers.mjs", command: [process.execPath, join(repo, "scripts/check-migration-numbers.mjs"), "--base", base, "--head", head], cwd },
@@ -214,11 +216,12 @@ export const defaultGates = ({ cwd, repo, root, base, head, rules = ledger }) =>
 
 /** Run each gate; one whose toolchain (`needs`) is absent, or that needs a clean tree, is skipped, never green. */
 export function runGates(gates, conflicts = 0) {
-  return gates.map(({ needs, needsCleanTree, ...gate }) => {
+  return gates.map(({ needs, needsCleanTree, run, ...gate }) => {
     if (needsCleanTree && conflicts > 0) return { ...gate, status: "skipped", note: "waits for a merge without conflict markers" };
     if (needs && (needs.includes("/") ? !existsSync(needs) : !onPath(needs))) {
       return { ...gate, status: "skipped", note: `${needs.split("/").at(-1)} is not installed` };
     }
+    if (run) return { ...gate, ...run() };
     const result = spawnSync(gate.command[0], gate.command.slice(1), { cwd: gate.cwd, encoding: "utf8" });
     const output = (result.error ? result.error.message : `${result.stdout ?? ""}${result.stderr ?? ""}`)
       .trim().split("\n").slice(-12).join("\n");
@@ -410,7 +413,7 @@ export function rehearse({ cwd, repo = REPO, rules = ledger, base = `origin/${ru
     const publishable = generated.size === conflicts.length;
     const head = snapshot(worktree, conflicts);
     const review = checkSync({ cwd, head, base: baseSha, upstreamRef: target.sha, conflicts, ledger: rules, containsUpstream: true });
-    const runs = runGates(gates({ cwd, repo, root: worktree, base: baseSha, head, rules }), conflicts.length);
+    const runs = runGates(gates({ cwd, repo, root: worktree, base: baseSha, head, conflicts, rules }), conflicts.length);
     const heavy = conflicts.length > 0 || review.checks.some((check) => check.status === "error" || check.status === "risk")
       || runs.some((gate) => gate.status === "fail");
     return {

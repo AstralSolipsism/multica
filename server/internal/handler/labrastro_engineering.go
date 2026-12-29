@@ -244,6 +244,7 @@ func (h *Handler) pruneMovedIssueMilestones(event events.Event) {
 }
 
 func (h *Handler) RegisterLabrastroEngineeringRoutes(r chi.Router) {
+	h.RegisterLabrastroIntentModelRoutes(r)
 	h.RegisterLabrastroReleaseGateRoutes(r)
 	h.RegisterLabrastroBaselineClauseRoutes(r)
 	h.RegisterLabrastroC4CanvasRoutes(r)

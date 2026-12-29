@@ -998,7 +998,7 @@ jobs:
 
   # Ledger review of an upstream sync (scripts/upstream-sync/ledger.json).
   # Every run pays one detection step; only a sync branch, a change that merges
-  # upstream ancestry the base lacks, a change to the gate's own files, or a
+  # upstream ancestry the base lacks, a change to the gate's files or managed hosts, or a
   # full run executes the review. A head that has not taken the `upstream`
   # branch's newest history is reviewed in its steady state, so a fast-forwarded
   # branch never turns ordinary runs red. The other jobs already run the gates
