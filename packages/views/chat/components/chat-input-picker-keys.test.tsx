@@ -17,7 +17,7 @@ import { armSuggestionTrigger } from "../../editor/extensions/suggestion-trigger
 import { getTestResources } from "../../test/i18n";
 import { ChatInput } from "./chat-input";
 
-vi.mock("../../issues/shared/components/issue-mention-card", () => ({
+vi.mock("../../issues/components/issue-mention-card", () => ({
   IssueMentionCard: ({ issueId }: { issueId: string }) => <span>{issueId}</span>,
 }));
 

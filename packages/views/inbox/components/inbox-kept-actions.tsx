@@ -11,7 +11,7 @@ import type { InboxItem } from "@multica/core/types";
 import { useLocale, useT } from "../../i18n";
 import { ActionShortcutKeycaps } from "../../common/shortcut-keycaps";
 import type { IssueAgentState } from "../../issues/surface/use-issue-agent-state";
-import { useStatusLabel } from "../../issues/shared/utils/status-label";
+import { useStatusLabel } from "../../issues/utils/status-label";
 import { formatSnoozeTime } from "./inbox-snooze-time";
 import { getInboxDisplayTitle, isQuotaNotice } from "./inbox-display";
 import { InboxBar, InboxBarStatus } from "./inbox-bar";

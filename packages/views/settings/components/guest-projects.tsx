@@ -21,7 +21,7 @@ import {
 } from "@multica/ui/components/ui/dropdown-menu";
 import { projectListOptions } from "@multica/core/projects/queries";
 import type { Project } from "@multica/core/types";
-import { ProjectIcon } from "../../projects/shared/project-icon";
+import { ProjectIcon } from "../../projects/components/project-icon";
 import { useT } from "../../i18n";
 
 /** Projects an admin can share with a guest: the live ones it can see. */

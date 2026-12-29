@@ -5,7 +5,7 @@ import { api, ApiError } from "@multica/core/api";
 import { createQueryClient } from "@multica/core/query-client";
 import { issueKeys } from "@multica/core/issues/queries";
 import type { Issue, ListIssuesCache } from "@multica/core/types";
-import { IssueChip } from "../shared/components/issue-chip";
+import { IssueChip } from "./issue-chip";
 
 vi.mock("@multica/core/api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@multica/core/api")>()),
@@ -20,7 +20,7 @@ vi.mock("@multica/core/issue-statuses/hooks", () => ({
   useIssueStatuses: () => ({ colorOf: () => null, iconOf: () => null }),
 }));
 
-vi.mock("../shared/components/status-icon", () => ({
+vi.mock("./status-icon", () => ({
   StatusIcon: () => <svg data-testid="status-icon" />,
 }));
 

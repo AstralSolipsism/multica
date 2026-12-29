@@ -22,12 +22,12 @@ vi.mock("@multica/core/hooks", () => ({
 }));
 
 const useIssueActionsSpy = vi.hoisted(() => vi.fn());
-vi.mock("../shared/actions/use-issue-actions", () => ({
+vi.mock("../actions/use-issue-actions", () => ({
   useIssueActions: (issue: unknown) => useIssueActionsSpy(issue),
 }));
 
 const pickerSpy = vi.hoisted(() => vi.fn<(props: Record<string, unknown>) => void>());
-vi.mock("../shared/components/pickers/assignee-picker", () => ({
+vi.mock("../components/pickers/assignee-picker", () => ({
   AssigneePicker: (props: Record<string, unknown>) => {
     pickerSpy(props);
     return <button data-testid="assignee-picker" />;

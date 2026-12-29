@@ -3,7 +3,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { projectListOptions, projectDetailOptions } from "@multica/core/projects/queries";
 import { useWorkspaceId } from "@multica/core/hooks";
-import { ProjectIcon } from "../shared/project-icon";
+import { ProjectIcon } from "./project-icon";
 import { useT } from "../../i18n";
 
 /**

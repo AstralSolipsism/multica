@@ -34,7 +34,7 @@ vi.mock("@multica/core/paths", async (importOriginal) => {
     }),
   };
 });
-vi.mock("../../../issues/shared/components/issue-mention-card", () => ({
+vi.mock("../../../issues/components/issue-mention-card", () => ({
   IssueMentionCard: ({ issueId, fallbackLabel }: { issueId: string; fallbackLabel?: string }) => (
     <a data-testid="issue-mention-card" href={`/dev/issues/${fallbackLabel ?? issueId}`}>{fallbackLabel ?? issueId}</a>
   ),

@@ -25,7 +25,7 @@ import type {
   PreviewItemDetails,
   PreviewSequenceControls,
 } from "../../../editor";
-import { descriptionPreview } from "../../shared/components/description-preview";
+import { descriptionPreview } from "../description-preview";
 import { DeliverableThumbnail } from "./deliverable-thumbnail";
 
 /** Block id the issue page gives its description in the preview sequence. */

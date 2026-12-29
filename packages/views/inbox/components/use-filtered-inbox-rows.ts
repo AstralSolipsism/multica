@@ -13,7 +13,7 @@ import {
   useInboxFilters,
 } from "@multica/core/inbox/filter-store";
 import type { AgentTask, InboxItem } from "@multica/core/types";
-import { deriveIssueSurfaceActivity } from "../../issues/shared/surface/activity";
+import { deriveIssueSurfaceActivity } from "../../issues/surface/activity";
 import { useKeptOpenInboxRow } from "./use-kept-open-inbox-row";
 
 /** The Work panel's Inbox section, and the issue header that works through it. */

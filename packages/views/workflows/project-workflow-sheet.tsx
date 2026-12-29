@@ -26,8 +26,8 @@ import {
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@multica/ui/components/ui/sheet";
 import { cn } from "@multica/ui/lib/utils";
 import { ActorAvatar } from "../common/actor-avatar";
-import { StatusIcon } from "../issues/shared/components/status-icon";
-import { useStatusLabel } from "../issues/shared/utils/status-label";
+import { StatusIcon } from "../issues/components/status-icon";
+import { useStatusLabel } from "../issues/utils/status-label";
 import { useNavigation } from "../navigation";
 import { useT } from "../i18n";
 import { WorkflowHandoffForm } from "./handoff-form";

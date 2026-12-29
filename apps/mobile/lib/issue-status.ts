@@ -338,7 +338,7 @@ export interface StatusOption {
 /**
  * The statuses a user can pick or filter by, as one flat list in canonical
  * category order. Mirrors web's `useStatusOptions`
- * (packages/views/issues/shared/utils/status-options.ts).
+ * (packages/views/issues/utils/status-options.ts).
  *
  * Shared by the picker and the filter so the two can never drift — a status
  * offered in one and missing from the other is exactly how an issue becomes

@@ -10,7 +10,7 @@ import type { Project } from "@multica/core/types";
 import { useNavigation } from "../../navigation";
 import { AutoArchivePromptDialog } from "../../inbox/components/auto-archive-prompt-dialog";
 import { inboxTabFromParam } from "../../inbox/components/inbox-view";
-import { ProjectIcon } from "../../projects/shared/project-icon";
+import { ProjectIcon } from "../../projects/components/project-icon";
 import { useT } from "../../i18n";
 import { PanelBody, PanelCount, PanelHeader, PanelLink, PanelList, PanelSection, isPathWithin } from "../panel-nav";
 import { routeIconForPath } from "../route-icon-components";

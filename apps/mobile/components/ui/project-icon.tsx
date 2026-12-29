@@ -1,6 +1,6 @@
 /**
  * Mobile ProjectIcon — RN port of
- * `packages/views/projects/shared/project-icon.tsx`. Renders the
+ * `packages/views/projects/components/project-icon.tsx`. Renders the
  * project's emoji icon with a 📁 fallback.
  *
  * Why a square View wrapper + explicit lineHeight:

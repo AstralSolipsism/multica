@@ -9,7 +9,7 @@ import {
   IssuePeekActionsContext,
   IssuePeekIdContext,
   type IssuePeekActions,
-} from "../shared/surface/peek-context";
+} from "../surface/peek-context";
 import { ListRow, rowParity, type RowParity } from "./list-row";
 
 vi.mock("@tanstack/react-query", async (importOriginal) => ({

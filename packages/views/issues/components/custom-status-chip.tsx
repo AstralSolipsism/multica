@@ -5,7 +5,7 @@ import type { IssueStatusCatalog } from "@multica/core/issue-statuses";
 import { isBuiltInIssueStatus } from "@multica/core/issue-statuses";
 import { useWorkspaceId } from "@multica/core/hooks";
 import type { IssueStatus } from "@multica/core/types";
-import { StatusIcon } from "../shared/components/status-icon";
+import { StatusIcon } from "./status-icon";
 
 /**
  * Whether {@link CustomStatusChip} would render something for this status.

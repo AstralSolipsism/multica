@@ -12,7 +12,7 @@ import { useIssueStatuses } from "@multica/core/issue-statuses/hooks";
 import { useModalStore } from "@multica/core/modals";
 import { propertyListOptions } from "@multica/core/properties";
 import { CustomPropertyValueDisplay } from "./pickers/custom-property-picker";
-import { descriptionPreview } from "../shared/components/description-preview";
+import { descriptionPreview } from "./description-preview";
 import { formatDateOnly, isPastDateOnly } from "@multica/core/issues/date";
 import { CalendarClock, CalendarDays } from "@multica/ui/icons";
 import { ActorAvatar } from "../../common/actor-avatar";
@@ -21,15 +21,15 @@ import { PropertyIcon } from "../../common/property-icon";
 import { useWorkspacePaths, issueRouteRef } from "@multica/core/paths";
 import { useActorName } from "@multica/core/workspace/hooks";
 import { useLocale, useT, useTimeAgo } from "../../i18n";
-import { ProjectIcon } from "../../projects/shared/project-icon";
-import { PriorityIcon } from "../shared/components/priority-icon";
+import { ProjectIcon } from "../../projects/components/project-icon";
+import { PriorityIcon } from "./priority-icon";
 import { PriorityPicker, AssigneePicker, StartDatePicker, DueDatePicker } from "./pickers";
 import { useViewStore } from "@multica/core/issues/stores/view-store-context";
 import { propertyIdFromViewKey } from "@multica/core/issues/stores/view-store";
-import { ProgressRing } from "../shared/components/progress-ring";
+import { ProgressRing } from "./progress-ring";
 import type { ChildProgress } from "./list-row";
 import { IssueActionsContextMenu } from "../actions";
-import { runConfirmIntent } from "../shared/actions/run-confirm-gate";
+import { runConfirmIntent } from "../actions/run-confirm-gate";
 import { LabelChip } from "../../labels/label-chip";
 import { IssueCostBadge } from "./issue-cost-badge";
 import { IssueAgentActivityIndicator } from "./issue-agent-activity-indicator";
@@ -37,15 +37,15 @@ import { CustomStatusChip, useIsCustomStatus } from "./custom-status-chip";
 import { IssueBlockedMarker } from "./issue-blockers";
 import { IssueDuplicateOfMarker } from "./issue-duplicates";
 import { IssueParkedMarker } from "./issue-standby-banner";
-import { IssuePullRequestChips, useIssuePullRequestSummaries } from "../shared/components/pull-request-chips";
-import { useIssueSurfaceActionsOptional } from "../shared/surface/actions-context";
+import { IssuePullRequestChips, useIssuePullRequestSummaries } from "./pull-request-chips";
+import { useIssueSurfaceActionsOptional } from "../surface/actions-context";
 import {
   PEEK_TARGET_ATTR,
   isIssueRowLink,
   useIsIssuePeeked,
   useIssuePeekActions,
   useIssuePeekLinkProps,
-} from "../shared/surface/peek-context";
+} from "../surface/peek-context";
 import { useIsIssueCursor } from "../surface/issue-cursor";
 function formatDate(date: string, locale: string): string {
   return formatDateOnly(date, { month: "short", day: "numeric" }, locale);

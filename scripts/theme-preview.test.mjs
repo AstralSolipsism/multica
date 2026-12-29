@@ -174,7 +174,7 @@ const EXPECTED = [
     what: `the ${state} pull request chip icons`,
     find: (els) => els.filter((el) => el.tag === "svg" && el.classes.has(`icon-${icon}`)),
     classes: [`text-pr-${state}`, `dark:text-pr-${state}-dark`],
-    source: "packages/views/issues/shared/components/pull-request-chips.tsx",
+    source: "packages/views/issues/components/pull-request-chips.tsx",
   })),
   {
     what: "the small buttons",
@@ -252,7 +252,7 @@ test("every anchor uses the classes of the component it stands for", () => {
 
 test("status and priority glyphs use the colour of their status and priority", () => {
   const elements = parseFixture();
-  const statusSource = read("packages/views/issues/shared/components/status-icon.tsx");
+  const statusSource = read("packages/views/issues/components/status-icon.tsx");
   const prioritySource = read("packages/core/issues/config/priority.ts");
   for (const header of anchors(elements, "issue-group-header")) {
     const cls = `text-status-${header.attrs["data-status"].replace(/_/g, "-")}`;

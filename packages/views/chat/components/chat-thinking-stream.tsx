@@ -41,7 +41,7 @@ import {
 } from "../../common/task-transcript/detail-surfaces";
 import { redactSecrets } from "../../common/task-transcript/redact";
 import { RichContent } from "../../rich-content";
-import { IssuePeekAnchorScope } from "../../issues/shared/surface/peek-context";
+import { IssuePeekAnchorScope } from "../../issues/surface/peek-context";
 import { formatElapsedSecs } from "../lib/format";
 import {
   buildThinkingEntries,

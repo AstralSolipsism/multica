@@ -120,7 +120,7 @@ vi.mock("sonner", () => ({
 
 // Import AFTER mocks are registered.
 import { toast } from "sonner";
-import { useIssueActions } from "../../shared/actions/use-issue-actions";
+import { useIssueActions } from "../use-issue-actions";
 
 const mockIssue: Issue = {
   id: "issue-1",

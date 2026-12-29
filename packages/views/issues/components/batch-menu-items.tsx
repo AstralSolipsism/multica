@@ -36,15 +36,15 @@ import type {
 } from "@multica/core/types";
 import type { MenuPrimitives } from "../../common/menu-primitives";
 import { PropertyIcon } from "../../common/property-icon";
-import { ProjectIcon } from "../../projects/shared/project-icon";
+import { ProjectIcon } from "../../projects/components/project-icon";
 import { useNavigation } from "../../navigation";
-import { SubmenuPanel } from "../shared/actions/issue-actions-menu-items";
-import { useIssueStatusOptions } from "../shared/utils/status-options";
+import { SubmenuPanel } from "../actions/issue-actions-menu-items";
+import { useIssueStatusOptions } from "../utils/status-options";
 import { AssigneePickerPanel } from "./pickers";
 import { BatchLabelPanel, type BatchLabelApply } from "./pickers/batch-label-picker";
 import { maxSiblingStage, stageOptions } from "./pickers/stage-picker";
-import { StatusIcon } from "../shared/components/status-icon";
-import { PriorityIcon } from "../shared/components/priority-icon";
+import { StatusIcon } from "./status-icon";
+import { PriorityIcon } from "./priority-icon";
 import { useT } from "../../i18n";
 
 /** Editors too rich for a menu row; the toolbar opens them above its "More" button. */

@@ -24,10 +24,10 @@ import { diffWikiMarkdown, diffWikiStructure } from "@multica/core/projects/base
 import { resolveWikiLinks, type WikiLinkIndex } from "@multica/core/projects/wikilink-resolution";
 import { useActorName } from "@multica/core/workspace/hooks";
 import { ActorAvatar } from "../../../common/actor-avatar";
-import { IssueMentionCard } from "../../../issues/shared/components/issue-mention-card";
+import { IssueMentionCard } from "../../../issues/components/issue-mention-card";
 import { useT } from "../../../i18n";
 import { wikiActivityKindKey } from "./engineering-utils";
-import { useFormatRelativeDate } from "../../shared/labels";
+import { useFormatRelativeDate } from "../labels";
 import { WikiDiffSummary, WikiDiffView, WikiSourceDiff, WikiStructureBar } from "./engineering-baseline-diff";
 import { WikiDiffLegend } from "./engineering-baseline-diff-legend";
 import { ImpactPreviewDrawer } from "./engineering-impact-preview-drawer";

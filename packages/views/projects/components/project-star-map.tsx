@@ -9,7 +9,7 @@ import {
 } from "@multica/core/issues/stores";
 import { useNavigation } from "../../navigation";
 import { IssuePeekHost } from "../../issues/components/issue-peek";
-import { useIssuePeekActions } from "../../issues/shared/surface/peek-context";
+import { useIssuePeekActions } from "../../issues/surface/peek-context";
 import { DagView } from "../../issues/dag/dag-view";
 
 function ProjectStarMapContent({ spec }: { spec: IssueTableQuerySpec }) {

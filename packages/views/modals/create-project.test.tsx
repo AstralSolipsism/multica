@@ -149,7 +149,7 @@ vi.mock("../editor", () => {
   };
 });
 
-vi.mock("../issues/shared/components/priority-icon", () => ({
+vi.mock("../issues/components/priority-icon", () => ({
   PriorityIcon: () => <span data-testid="priority-icon" />,
 }));
 

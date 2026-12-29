@@ -34,8 +34,8 @@ import {
   usePointerHoverGuard,
   useScopedSelectionKey,
 } from "../editor/extensions/suggestion-popup";
-import { StatusIcon } from "../issues/shared/components/status-icon";
-import { useStatusLabel } from "../issues/shared/utils/status-label";
+import { StatusIcon } from "../issues/components/status-icon";
+import { useStatusLabel } from "../issues/utils/status-label";
 import { useT } from "../i18n";
 import "./step-instructions-editor.css";
 

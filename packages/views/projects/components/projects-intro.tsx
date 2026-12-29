@@ -21,10 +21,10 @@ import {
   IntroArtConnector,
   IntroArtTag,
 } from "../../layout/feature-intro";
-import { PriorityIcon } from "../../issues/shared/components/priority-icon";
-import { StatusIcon } from "../../issues/shared/components/status-icon";
+import { PriorityIcon } from "../../issues/components/priority-icon";
+import { StatusIcon } from "../../issues/components/status-icon";
 import { useLocale, useT } from "../../i18n";
-import { useProjectPriorityLabels, useProjectStatusLabels } from "../shared/labels";
+import { useProjectPriorityLabels, useProjectStatusLabels } from "./labels";
 
 const TARGET_DATE = new Date(2026, 10, 20);
 const PROGRESS = { done: 13, total: 21 };

@@ -24,7 +24,7 @@ import {
   readRecentLeadAgentIds,
   recordRecentLeadAgentId,
   useWorkbenchLeadAgents,
-} from "./wiki/lead-agent-selector-list";
+} from "./lead-agent-selector-list";
 
 interface ProjectWorkbenchLeadPickerProps {
   leadAgentId: string | null | undefined;

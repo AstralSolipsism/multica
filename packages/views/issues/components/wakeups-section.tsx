@@ -1,6 +1,6 @@
 "use client";
 
-import { IssueSidebarCollapsible, IssueSidebarSectionHeader } from "../shared/components/issue-sidebar-section";
+import { IssueSidebarCollapsible, IssueSidebarSectionHeader } from "./issue-sidebar-section";
 
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";

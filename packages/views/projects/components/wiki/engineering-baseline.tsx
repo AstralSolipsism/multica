@@ -54,7 +54,7 @@ import {
   memberListOptions,
 } from "@multica/core/workspace/queries";
 import { useT } from "../../../i18n";
-import { useFormatRelativeDate } from "../../shared/labels";
+import { useFormatRelativeDate } from "../labels";
 import type { WikiEditorSourceIssue, WikiSaveOutcome } from "./engineering-baseline-editor";
 import {
   WikiIssueChip,
@@ -71,7 +71,7 @@ import { splitCommentSections } from "@multica/core/projects/queries";
 import { useWikiCommentAction, wikiThreadsOptions } from "@multica/core/projects/queries";
 import type { WikiCommentAnchor, WikiThread } from "@multica/core/api";
 import type { WikiDiscussion } from "./engineering-baseline-comments";
-import { IssueMentionCard } from "../../../issues/shared/components/issue-mention-card";
+import { IssueMentionCard } from "../../../issues/components/issue-mention-card";
 import { plainWikiExcerpt } from "./engineering-baseline-excerpt";
 import { WikiIssueButtons, type OpenWikiIssue, type WikiIssueMode, type WikiIssueTarget } from "./engineering-baseline-issue-buttons";
 import { wikiAnchorHref } from "./engineering-baseline-issue-links";

@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef } from "react";
 import type { ChatMessage } from "@multica/core/types";
-import { useIssuePeekActions } from "../../issues/shared/surface/peek-context";
+import { useIssuePeekActions } from "../../issues/surface/peek-context";
 import { mentionedIssueIds } from "../lib/mentioned-issues";
 
 /**

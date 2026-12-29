@@ -23,12 +23,12 @@ import { cn } from "@multica/ui/lib/utils";
 import { ActorAvatar } from "../../common/actor-avatar";
 import { matchesPinyin } from "../../editor/extensions/pinyin-match";
 import { useT } from "../../i18n";
-import { canAssignAgent } from "../shared/components/pickers/assignee-picker";
+import { canAssignAgent } from "./pickers/assignee-picker";
 import {
   PickerEmpty,
   PickerSection,
   PropertyPicker,
-} from "../shared/components/pickers/property-picker";
+} from "./pickers/property-picker";
 import {
   canSwitchQueuedTask,
   classifySwitchCandidates,

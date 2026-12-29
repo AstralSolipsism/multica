@@ -13,7 +13,7 @@ import { armSuggestionTrigger } from "../../editor/extensions/suggestion-trigger
 import { renderWithI18n } from "../../test/i18n";
 import { useCommentAnnotations } from "./use-comment-annotations";
 
-vi.mock("../shared/components/issue-mention-card", () => ({
+vi.mock("./issue-mention-card", () => ({
   IssueMentionCard: ({ issueId }: { issueId: string }) => <span>{issueId}</span>,
 }));
 

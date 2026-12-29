@@ -23,7 +23,7 @@ vi.mock("../../common/task-transcript", () => ({
   ),
 }));
 
-vi.mock("../shared/components/terminate-task-confirm-dialog", () => ({
+vi.mock("./terminate-task-confirm-dialog", () => ({
   TerminateTaskConfirmDialog: ({ open, onConfirm }: { open: boolean; onConfirm: () => void }) =>
     open ? <button type="button" onClick={onConfirm}>Confirm stop</button> : null,
 }));

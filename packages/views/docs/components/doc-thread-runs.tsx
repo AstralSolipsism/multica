@@ -11,7 +11,7 @@ import { ActorAvatar } from "../../common/actor-avatar";
 import { redactSecrets } from "../../common/task-transcript/redact";
 import { runOutcomeLabel } from "../../agents/components/tabs/task-failure";
 import { useStatusLabel } from "../../issues/components/task-run-labels";
-import { TerminateTaskConfirmDialog } from "../../issues/shared/components/terminate-task-confirm-dialog";
+import { TerminateTaskConfirmDialog } from "../../issues/components/terminate-task-confirm-dialog";
 import { useT } from "../../i18n";
 
 // Deferred is an automatic retry that has not started yet (waiting for the

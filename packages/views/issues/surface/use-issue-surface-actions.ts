@@ -16,12 +16,12 @@ import {
   pushSingleIssueUndo,
   useOptionalQueryClient,
   type IssueUndoKind,
-} from "../shared/actions/issue-undo";
+} from "../actions/issue-undo";
 import {
   type IssueSurfaceActions,
   type IssueSurfaceMutationOptions,
-} from "../shared/surface/actions-context";
-import type { IssueCreateDefaults } from "../shared/surface/types";
+} from "./actions-context";
+import type { IssueCreateDefaults } from "./types";
 import { useT } from "../../i18n";
 
 export type MoveIssueUpdates = Pick<

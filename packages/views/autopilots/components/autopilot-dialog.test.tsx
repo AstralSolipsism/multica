@@ -115,7 +115,7 @@ vi.mock("./subscriber-multi-select", () => ({
   ),
 }));
 
-vi.mock("../../projects/shared/project-picker", () => ({
+vi.mock("../../projects/components/project-picker", () => ({
   ProjectPicker: ({
     triggerRender,
     onUpdate,

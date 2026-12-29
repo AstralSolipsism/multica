@@ -32,7 +32,7 @@ import {
   type IssueSidebarSection,
 } from "@multica/core/issues/stores";
 import { useT } from "../../i18n";
-import { IssueSidebarStack } from "../shared/components/issue-sidebar-section";
+import { IssueSidebarStack } from "./issue-sidebar-section";
 
 const DRAG_MODIFIERS = [restrictToVerticalAxis, restrictToParentElement];
 

@@ -6,7 +6,7 @@ import { Button } from "@multica/ui/components/ui/button";
 import { cn } from "@multica/ui/lib/utils";
 import type { WikiCommentAnchor, WikiThread } from "@multica/core/api";
 import { locateComment } from "@multica/core/projects/queries";
-import { IssueChip } from "../../../issues/shared/components/issue-chip";
+import { IssueChip } from "../../../issues/components/issue-chip";
 import { indexWikiCommentText, wikiSelectionAnchor } from "./engineering-baseline-comment-text";
 import { useT } from "../../../i18n";
 import { WikiIssueButtons, type OpenWikiIssue } from "./engineering-baseline-issue-buttons";

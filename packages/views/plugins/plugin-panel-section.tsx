@@ -9,7 +9,7 @@ import { PLUGINS_V1_FLAG } from "@multica/core/feature-flags";
 import { cn } from "@multica/ui/lib/utils";
 import { useT } from "../i18n";
 import { isDesktopShell } from "../platform/local-directory";
-import { IssueSidebarSectionHeader } from "../issues/shared/components/issue-sidebar-section";
+import { IssueSidebarSectionHeader } from "../issues/components/issue-sidebar-section";
 import { PluginSurfaceFrame } from "./plugin-surface-frame";
 
 /**

@@ -22,8 +22,8 @@ import {
 } from "@multica/ui/components/ui/tooltip";
 import { cn } from "@multica/ui/lib/utils";
 import { useT } from "../../i18n";
-import { useStatusLabel } from "../shared/utils/status-label";
-import { selectIssueTasks, type IssueTaskGroups } from "../shared/surface/activity";
+import { useStatusLabel } from "../utils/status-label";
+import { selectIssueTasks, type IssueTaskGroups } from "../surface/activity";
 import { WorkflowHandoffConfirmDialog } from "../../workflows/handoff-confirm-dialog";
 
 const EMPTY_GROUPS: IssueTaskGroups = { running: [], queued: [] };

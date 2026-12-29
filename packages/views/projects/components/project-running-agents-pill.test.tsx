@@ -19,7 +19,7 @@ import {
   IssuePeekActionsContext,
   IssuePeekPreferPlainClickContext,
   type IssuePeekActions,
-} from "../../issues/shared/surface/peek-context";
+} from "../../issues/surface/peek-context";
 import {
   buildRunningAgentIssueEntries,
   ProjectRunningAgentsPill,

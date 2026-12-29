@@ -52,7 +52,7 @@ vi.mock("../navigation", () => ({
   ),
 }));
 
-vi.mock("../issues/shared/components/issue-mention-card", () => ({
+vi.mock("../issues/components/issue-mention-card", () => ({
   IssueMentionCard: ({ issueId }: { issueId: string }) => <span>{issueId}</span>,
 }));
 

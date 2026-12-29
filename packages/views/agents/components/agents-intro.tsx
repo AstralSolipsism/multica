@@ -12,7 +12,7 @@ import {
   IntroArtCard,
   IntroArtTag,
 } from "../../layout/feature-intro";
-import { StatusIcon } from "../../issues/shared/components/status-icon";
+import { StatusIcon } from "../../issues/components/status-icon";
 import { ProviderLogo } from "../../runtimes/components/provider-logo";
 import { useT } from "../../i18n";
 

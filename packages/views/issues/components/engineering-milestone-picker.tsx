@@ -12,7 +12,7 @@ import { Flag } from "@multica/ui/icons";
 import { cn } from "@multica/ui/lib/utils";
 import { useT } from "../../i18n";
 import { MilestoneSubmenu, useMilestoneOptions } from "./engineering-milestone-filter";
-import { PickerItem, PropertyPicker } from "../shared/components/pickers/property-picker";
+import { PickerItem, PropertyPicker } from "./pickers/property-picker";
 
 export function ProjectMilestonePicker({
   milestone,

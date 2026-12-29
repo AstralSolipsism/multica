@@ -1,7 +1,7 @@
 import { inboxRowKey, nextInboxRow } from "@multica/core/inbox/open-row";
 import type { V1InboxWorkingScope } from "@multica/core/navigation";
 import type { InboxItem, IssueStatus } from "@multica/core/types";
-import type { IssueActivityState } from "../../issues/shared/surface/activity";
+import type { IssueActivityState } from "../../issues/surface/activity";
 
 export interface V1InboxPartition {
   /** All user-configured notifications not currently backed by a running/queued issue. */

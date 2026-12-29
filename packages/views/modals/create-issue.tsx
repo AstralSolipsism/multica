@@ -74,11 +74,11 @@ import {
   DueDatePicker,
   LabelPicker,
 } from "../issues/components";
-import { useRecordAssigneePick } from "../issues/shared/components/pickers/assignee-picker";
+import { useRecordAssigneePick } from "../issues/components/pickers/assignee-picker";
 import { maxSiblingStage } from "../issues/components/pickers/stage-picker";
-import { ProjectPicker } from "../projects/shared/project-picker";
+import { ProjectPicker } from "../projects/components/project-picker";
 import { CreateRunHint } from "../issues/components/create-run-hint";
-import { useStatusLabel } from "../issues/shared/utils/status-label";
+import { useStatusLabel } from "../issues/utils/status-label";
 import { useCurrentWorkspace, useWorkspacePaths, issueRouteRef } from "@multica/core/paths";
 import { useWorkspaceId } from "@multica/core/hooks";
 import { useConfigStore } from "@multica/core/config";

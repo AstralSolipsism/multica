@@ -79,7 +79,7 @@ import { useAppShell } from "../layout/app-shell-context";
 import { PageHeader } from "../layout/page-header";
 import { RefreshablePageIcon } from "../layout/refreshable-page-icon";
 import { ActionShortcutKeycaps } from "../common/shortcut-keycaps";
-import { ProjectIcon } from "../projects/shared/project-icon";
+import { ProjectIcon } from "../projects/components/project-icon";
 import { IssueDisplayControls, IssueFilterMenu } from "../issues/components/issues-header";
 import { ChipSpan, FilterChipsBar, useFilterChips, type FilterChip } from "../issues/components/filter-chips-bar";
 import { useViewBaseline } from "../issues/surface/view-baseline-context";

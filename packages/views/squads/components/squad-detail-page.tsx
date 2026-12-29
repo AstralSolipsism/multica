@@ -91,13 +91,13 @@ import { AvatarUploadControl } from "../../common/avatar-upload-control";
 import { ContentEditor, type ContentEditorRef } from "../../editor/content-editor";
 import { TitleEditor } from "../../editor/title-editor";
 import { ReadonlyContent } from "../../editor/readonly-content";
-import { StatusIcon } from "../../issues/shared/components/status-icon";
-import { useStatusLabel } from "../../issues/shared/utils/status-label";
+import { StatusIcon } from "../../issues/components/status-icon";
+import { useStatusLabel } from "../../issues/utils/status-label";
 import {
   PickerItem,
   PickerSection,
   PickerEmpty,
-} from "../../issues/shared/components/pickers/property-picker";
+} from "../../issues/components/pickers/property-picker";
 import { toast } from "sonner";
 import type { Issue, Squad, SquadHandoffMode, SquadMember, SquadMemberStatus, Agent, MemberWithUser } from "@multica/core/types";
 import { matchesPinyin } from "../../editor/extensions/pinyin-match";

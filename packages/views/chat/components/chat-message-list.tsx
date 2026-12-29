@@ -55,7 +55,7 @@ import { C4Surface } from "../../projects/components/wiki/engineering-baseline-c
 import { RichContentScrollRootProvider } from "../../rich-content/scroll-root";
 import { copyText } from "@multica/ui/lib/clipboard";
 import { AttachmentList } from "../../issues/components/comment-card";
-import { IssuePeekAnchorScope } from "../../issues/shared/surface/peek-context";
+import { IssuePeekAnchorScope } from "../../issues/surface/peek-context";
 import { ChatPreviewDockContext } from "../../editor/preview-dock";
 import {
   Attachment as AttachmentRenderer,

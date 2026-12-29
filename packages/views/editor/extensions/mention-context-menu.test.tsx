@@ -2,14 +2,14 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { NavigationProvider } from "../../navigation";
-import { IssueMentionCard } from "../../issues/shared/components/issue-mention-card";
+import { IssueMentionCard } from "../../issues/components/issue-mention-card";
 import { ProjectMentionCard } from "../../projects/components/project-mention-card";
 
 vi.mock("@multica/core/paths", () => ({
   issueRouteRef: (issue: { id: string; identifier?: string | null }) => issue.identifier || issue.id,
   useWorkspacePaths: () => ({ issueDetail: (id: string) => `/acme/issues/${id}`, projectDetail: (id: string) => `/acme/projects/${id}` }),
 }));
-vi.mock("../../issues/shared/components/issue-chip", () => ({
+vi.mock("../../issues/components/issue-chip", () => ({
   useChipIssue: () => ({ id: "issue-1", title: "Mentioned issue" }),
   IssueChip: () => <span data-testid="mention">Mentioned issue</span>,
 }));
@@ -17,10 +17,10 @@ vi.mock("../../projects/components/project-chip", () => ({
   useChipProject: () => ({ id: "project-1", title: "Mentioned project" }),
   ProjectChip: () => <span data-testid="mention">Mentioned project</span>,
 }));
-vi.mock("../../issues/shared/components/issue-hover-card", () => ({
+vi.mock("../../issues/components/issue-hover-card", () => ({
   IssueHoverCard: ({ children }: { children: ReactNode }) => children,
 }));
-vi.mock("../../issues/shared/actions/issue-actions-context-menu", () => ({
+vi.mock("../../issues/actions/issue-actions-context-menu", () => ({
   IssueContextMenuProvider: ({ children }: { children: ReactNode }) => children,
   useOpenIssueContextMenu: () => (_issue: unknown, event: React.MouseEvent) => event.preventDefault(),
 }));

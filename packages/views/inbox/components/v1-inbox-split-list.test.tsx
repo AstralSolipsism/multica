@@ -124,7 +124,7 @@ vi.mock("@multica/core/issue-statuses/hooks", () => ({
   }),
 }));
 
-vi.mock("../../issues/shared/utils/status-label", () => ({
+vi.mock("../../issues/utils/status-label", () => ({
   useStatusLabel: () => () => "In Progress",
 }));
 
@@ -146,7 +146,7 @@ vi.mock("../../issues/components/issue-agent-activity-indicator", () => ({
   },
 }));
 
-vi.mock("../../issues/shared/components/status-icon", () => ({
+vi.mock("../../issues/components/status-icon", () => ({
   StatusIcon: () => <span data-testid="working-status-icon" />,
 }));
 

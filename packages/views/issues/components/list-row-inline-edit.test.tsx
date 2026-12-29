@@ -7,7 +7,7 @@ import { NavigationProvider, type NavigationAdapter } from "../../navigation";
 import {
   IssueSurfaceActionsProvider,
   type IssueSurfaceActions,
-} from "../shared/surface/actions-context";
+} from "../surface/actions-context";
 import { ListRow } from "./list-row";
 
 vi.mock("@multica/core/hooks", () => ({
@@ -110,7 +110,7 @@ vi.mock("./issue-duplicates", () => ({
   ),
 }));
 
-vi.mock("../shared/components/pull-request-chips", () => ({
+vi.mock("./pull-request-chips", () => ({
   useIssuePullRequestSummaries: () => [
     {
       id: "pr-1",
@@ -134,8 +134,8 @@ vi.mock("../../common/actor-avatar", () => ({
 }));
 
 const assigneePickerTooltips: Array<unknown> = [];
-vi.mock("../shared/components/pickers/assignee-picker", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../shared/components/pickers/assignee-picker")>();
+vi.mock("./pickers/assignee-picker", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./pickers/assignee-picker")>();
   return {
     ...actual,
     AssigneePicker: (props: React.ComponentProps<typeof actual.AssigneePicker>) => {

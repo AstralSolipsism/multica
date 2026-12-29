@@ -15,9 +15,9 @@ import {
   DropdownMenuTrigger,
 } from "@multica/ui/components/ui/dropdown-menu";
 import type { Project, ProjectStatus, ProjectPriority, UpdateProjectRequest } from "@multica/core/types";
-import { PriorityIcon } from "../../issues/shared/components/priority-icon";
-import { useOfferArchiveOnComplete } from "../shared/project-archive";
-import { useProjectStatusLabels, useProjectPriorityLabels } from "../shared/labels";
+import { PriorityIcon } from "../../issues/components/priority-icon";
+import { useOfferArchiveOnComplete } from "./project-archive";
+import { useProjectStatusLabels, useProjectPriorityLabels } from "./labels";
 
 export function ProjectStatusBadge({ project, handleUpdate, triggerClassName, align = "end" }: { project: Project; handleUpdate: (data: UpdateProjectRequest) => void; triggerClassName?: string; align?: "start" | "end" | "center" }) {
   const statusLabels = useProjectStatusLabels();

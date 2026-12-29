@@ -34,7 +34,7 @@ vi.mock("../../../rich-content/rich-code-block", async (importOriginal) => ({
   CodeBlockShell: ({ code }: { code: string }) => <pre data-testid="code-shell">{code}</pre>,
   StaticCodeBody: ({ body }: { body: string }) => <code>{body}</code>,
 }));
-vi.mock("../../../issues/shared/components/issue-mention-card", () => ({
+vi.mock("../../../issues/components/issue-mention-card", () => ({
   IssueMentionCard: ({ issueId, fallbackLabel }: { issueId: string; fallbackLabel?: string }) => (
     <span data-testid="issue-mention-card">{fallbackLabel ?? issueId}</span>
   ),

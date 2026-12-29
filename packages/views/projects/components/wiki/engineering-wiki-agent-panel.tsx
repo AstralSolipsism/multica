@@ -26,7 +26,7 @@ import { useComposerVoice, VoiceDialogFooter, VoiceMicButton } from "../../../vo
 import { useT, useTimeAgo } from "../../../i18n";
 import { PanelDisclosure } from "../../../layout/panel-nav";
 import { IssuePickerModal } from "../../../modals/issue-picker-modal";
-import { LeadAgentSelectorList, useWorkbenchLeadAgents } from "./lead-agent-selector-list";
+import { LeadAgentSelectorList, useWorkbenchLeadAgents } from "../lead-agent-selector-list";
 import { ApprovalScope } from "./engineering-approval-scope";
 import { EngineeringIntent, intentConversation } from "../intent/engineering-intent";
 

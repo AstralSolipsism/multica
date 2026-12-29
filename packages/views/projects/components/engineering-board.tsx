@@ -25,7 +25,7 @@ import { EngineeringIssueStatus } from "./wiki/engineering-issue-status";
 import { AppLink, useNavigation } from "../../navigation";
 import { EngineeringDecisions } from "./engineering-decisions";
 import { engineeringTaskGroup, isClosedEngineeringNode, type EngineeringRoadmap } from "./wiki/engineering-utils";
-import { useFormatRelativeDate } from "../shared/labels";
+import { useFormatRelativeDate } from "./labels";
 
 function EngineeringTaskRow({ node, workspaceSlug, workspaceId }: {
   node: IssueGraphNode;

@@ -21,7 +21,7 @@
 
 import { NodeViewWrapper } from "@tiptap/react";
 import type { NodeViewProps } from "@tiptap/react";
-import { IssueMentionCard } from "../../issues/shared/components/issue-mention-card";
+import { IssueMentionCard } from "../../issues/components/issue-mention-card";
 import { ProjectMentionCard } from "../../projects/components/project-mention-card";
 import { DocMentionCard } from "../../docs/components/doc-mention-card";
 import { WikiMentionCardById } from "../../projects/components/wiki/engineering-baseline-mention-card";
