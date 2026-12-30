@@ -130,6 +130,15 @@ add_to_path() {
   done
 }
 
+show_path_step() {
+  local dir=$1
+  case ":$PATH:" in
+    *":$dir:"*) return ;;
+  esac
+  if [ "$dir" = "$HOME/.local/bin" ]; then add_to_path "$dir"; fi
+  printf 'For this terminal, run: export PATH=%q:$PATH\n' "$dir"
+}
+
 install_cli_binary() (
   # A subshell owns cleanup even when a download, extraction or install fails.
   local tmp_dir="" staged="" bin_dir target current latest version base_url archive expected actual candidate status
@@ -155,6 +164,7 @@ install_cli_binary() (
   latest=$(get_latest_version) || fail "Could not read a valid Labrastro release from $DOWNLOAD_BASE/latest.json."
   if [ -n "$current" ] && ! is_newer_version "$latest" "$current"; then
     ok "Labrastro CLI is up to date ($current)"
+    show_path_step "$bin_dir"
     return
   fi
 
@@ -198,13 +208,7 @@ install_cli_binary() (
   mv -f "$staged" "$target"
   staged=""
   ok "Labrastro CLI installed to $target"
-  case ":$PATH:" in
-    *":$bin_dir:"*) ;;
-    *)
-      add_to_path "$bin_dir"
-      printf 'For this terminal, run: export PATH="%s:$PATH"\n' "$bin_dir"
-      ;;
-  esac
+  show_path_step "$bin_dir"
 )
 
 # ---------------------------------------------------------------------------
