@@ -440,7 +440,7 @@ export function ProjectDetail({ projectId }: { projectId: string }) {
     }
 
     toggleDesktopSidebar();
-  }, [toggleDesktopSidebar, breakpointReady, isMobile]);
+  }, [toggleDesktopSidebar, breakpointReady, isMobile, engineering.hideSidebar]);
 
   useRightSidebarShortcut(rightSidebarShortcutTargetRef, handleToggleSidebar);
 
@@ -550,7 +550,7 @@ export function ProjectDetail({ projectId }: { projectId: string }) {
     </div>
   );
 
-  const showFullPage = tab === "wiki" || tab === "star_map";
+  const showFullPage = engineering.hideSidebar;
   const showWorkbench = canOpenWorkbench && !showFullPage;
 
   const projectMenu = (
