@@ -52,7 +52,7 @@ func TestBuildGitIdentityBlock(t *testing.T) {
 			}
 		}
 	}
-	if block := execenv.BuildGitIdentityBlock("bot", "@", "@", "", "MUL-1", "Nightly"); !strings.Contains(block, "`Agent: Multica Agent · Triggered by Autopilot: Nightly · Issue: MUL-1`") {
+	if block := execenv.BuildGitIdentityBlock("bot", "@", "@", "", "MUL-1", "Nightly"); !strings.Contains(block, "`Agent: Labrastro Agent · Triggered by Autopilot: Nightly · Issue: MUL-1`") {
 		t.Fatalf("a name that is only an @ must fall back:\n%s", block)
 	}
 	if strings.Contains(got, "MULTICA_GH_PATH") {

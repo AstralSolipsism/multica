@@ -201,7 +201,7 @@ func TestReplyCoversCommandAndIssueOutcomes(t *testing.T) {
 	}
 
 	want := []string{msgFreshPending, strings.ReplaceAll(engine.HelpTextEnglish, "`", ""), msgChatStarted, msgIssueUsage, msgAgentWaiting,
-		"🔒 This needs your two-step verification before it can run. Verify in Multica:\nhttps://app.example/dev/chat?session=1",
+		"🔒 This needs your two-step verification before it can run. Verify in Labrastro:\nhttps://app.example/dev/chat?session=1",
 		issueDuplicateText(engine.Result{IssueID: issueID, IssueIdentifier: "MUL-7", IssueTitle: "Title"}), msgIssueNotMember, msgIssueDisabled}
 	if len(got) != len(want) {
 		t.Fatalf("got %d replies, want %d: %+v", len(got), len(want), got)

@@ -428,6 +428,13 @@ WITH body AS (
   UNION ALL SELECT concat_ws(' ', doc_version.content, doc_version.message) FROM doc_version WHERE doc_version.workspace_id = $2
   UNION ALL SELECT concat_ws(' ', doc_comment.content) FROM doc_comment WHERE doc_comment.workspace_id = $2
   UNION ALL SELECT concat_ws(' ', project.icon, project.description, project.checkin_instructions, project.checkin_last_note) FROM project WHERE project.workspace_id = $2
+  UNION ALL SELECT concat_ws(' ', project_engineering.mode_summary, project_engineering.stages) FROM project_engineering WHERE project_engineering.workspace_id = $2
+  UNION ALL SELECT concat_ws(' ', project_baseline_revision.content_markdown, project_baseline_revision.change_summary) FROM project_baseline_revision WHERE project_baseline_revision.workspace_id = $2
+  UNION ALL SELECT concat_ws(' ', project_baseline_comment.body_markdown) FROM project_baseline_comment WHERE project_baseline_comment.workspace_id = $2
+  UNION ALL SELECT concat_ws(' ', project_wiki_change_proposal.content_markdown, project_wiki_change_proposal.reason) FROM project_wiki_change_proposal WHERE project_wiki_change_proposal.workspace_id = $2
+  UNION ALL SELECT concat_ws(' ', issue_review_verdict.summary, issue_review_verdict.evidence_refs, issue_review_verdict.qa_record) FROM issue_review_verdict WHERE issue_review_verdict.workspace_id = $2
+  UNION ALL SELECT concat_ws(' ', labrastro_tip_chat.tip_snapshot) FROM labrastro_tip_chat WHERE labrastro_tip_chat.workspace_id = $2
+  UNION ALL SELECT concat_ws(' ', labrastro_message_delivery.content_snapshot) FROM labrastro_message_delivery WHERE labrastro_message_delivery.workspace_id = $2
   UNION ALL SELECT concat_ws(' ', project_member_chat.checkin_instructions, project_member_chat.checkin_last_note) FROM project_member_chat WHERE project_member_chat.workspace_id = $2
   UNION ALL SELECT concat_ws(' ', project_resource.resource_ref) FROM project_resource WHERE project_resource.workspace_id = $2
   UNION ALL SELECT concat_ws(' ', project_channel_post.body) FROM project_channel_post WHERE project_channel_post.workspace_id = $2

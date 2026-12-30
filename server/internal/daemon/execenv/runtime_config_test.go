@@ -2699,7 +2699,7 @@ func TestBriefSkillsListIsNamesOnly(t *testing.T) {
 		"cursor":                ".cursor/skills",
 		"opencode":              ".opencode/skills",
 		"openclaw":              "skills",
-		"kimi":                  ".kimi/skills",
+		"kimi":                  ".agents/skills",
 		"qwen":                  ".qwen/skills",
 		"grok":                  ".grok/skills",
 		"omp":                   ".omp/skills",
