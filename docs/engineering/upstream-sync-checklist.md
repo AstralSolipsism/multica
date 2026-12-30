@@ -44,11 +44,8 @@ a commit: the previous upstream baseline is the `git merge-base` of `main` and
   (`git ls-remote --tags`, read-only) when that is newer than the branch, with
   a hint to fast-forward the branch; an official repository that cannot be
   asked fails the review as "could not run" (exit 2, nothing attributed to
-  the head) rather than measure it against a branch that may be behind. A
-  sync merged by hand leaves the branch behind otherwise: after merging such
-  a sync, run `git push origin <upstream commit>:refs/heads/upstream` (a
-  credential with the Workflows permission when the release changed workflow
-  files).
+  the head) rather than measure it against a branch that may be behind.
+  After a manual merge, follow [Fast-forward the fork mirror](#fast-forward-the-fork-mirror).
 - The workflow runs on the default branch only. Its credential is the
   repository secret `UPSTREAM_SYNC_TOKEN` when it exists (a fine-grained
   token or GitHub App token on this repository alone with Contents,
@@ -87,13 +84,46 @@ a commit: the previous upstream baseline is the `git merge-base` of `main` and
 - Locally, from a checkout whose `origin` is the fork:
 
   ```sh
-  node scripts/upstream-sync/rehearse.mjs --ref v0.17.2 --out /tmp/upstream-sync
-  node scripts/upstream-sync/gate.mjs check --base origin/main --head <sync head>
+  node scripts/upstream-sync/rehearse.mjs --ref v0.19.1 --out /tmp/upstream-sync
+  node scripts/upstream-sync/gate.mjs check --base origin/main --head HEAD
   ```
 
 Each sync's merge lineage, migration evidence and measurements are recorded in
 its sync PR and upgrade issue, not in per-sync ledger files under
 `docs/engineering/` (OL-1539).
+
+## Fast-forward the fork mirror
+
+When the gate reports `upstream-branch-behind`, verify that the push URL of
+`origin` belongs to `AstralSolipsism/multica`. Resolve the official tag from
+the read-only source and compare the commit with the reviewed release SHA.
+For v0.19.1 the expected commit is `54933bffa71faefa01d14655274a40a8cbb6ca2d`.
+Both ancestry checks must pass before an authorized maintainer pushes.
+
+```sh
+set -e
+git remote get-url --push origin
+git fetch --no-tags origin main upstream
+git fetch --no-tags https://github.com/multica-ai/multica.git refs/tags/v0.19.1
+release=$(git rev-parse 'FETCH_HEAD^{commit}')
+test "$release" = 54933bffa71faefa01d14655274a40a8cbb6ca2d
+git merge-base --is-ancestor origin/upstream "$release"
+git merge-base --is-ancestor "$release" origin/main
+git diff --name-only origin/upstream "$release" -- .github/workflows
+```
+
+Skip the push if the mirror already contains the release. If the histories
+diverge, stop and review the ancestry. Never force-push or publish the fork
+merge commit to this ref. The v0.19.1 update from `0ab6397e7bcb` changes
+`ci.yml` and `promote-release.yml`, so the fork credential needs Workflows
+write as well as Contents write. Verify the remote tip and rerun the gate.
+
+```sh
+git push origin "$release:refs/heads/upstream"
+git ls-remote origin refs/heads/upstream
+git fetch --no-tags origin upstream
+node scripts/upstream-sync/gate.mjs check --base origin/main --head HEAD
+```
 
 ## Migration identity and execution order
 
@@ -225,12 +255,14 @@ its sync PR and upgrade issue, not in per-sync ledger files under
   and detected environments. Keep the preview proxy and daemon tunnel retired.
 - Keep `FF_TWO_FACTOR_RUNS` off by default. Check passkeys, TOTP, disabled
   accounts, security headers and Wiki Agent token epoch isolation.
-- Check same-head reruns alongside `TestSnapshotAttemptPins`. Verify that
-  `snapshotTestPins` resolves the expected tests and superseded checks cannot
-  supply evidence.
+- Check `TestFetchPRSnapshotRESTRerunSequence`, `TestSnapshotSameAttemptRefresh`
+  (in memory) and `TestSnapshotAttemptPins` (PostgreSQL). Superseded checks
+  must drop out before evidence collection. A completion for the same attempt
+  keeps its original scope, and a late pending response cannot replace it.
 - Leave `FF_MULTICA_V1` off by default. Keep the flat mention picker with
   cached Wiki suggestions and reserved search slots. Check localized release
-  copy for 0.17.0–0.17.2 and the self-hosted exclusion of `workspace-plans`.
+  copy through 0.19.0, the engineering governance highlight and the
+  self-hosted exclusion of `workspace-plans`.
 
 ## Retained fork product constraints
 
@@ -323,6 +355,20 @@ the same PR with the reason; the budget is the reviewed residual, never a
 round number above it. When a residual exceeds its budget after a sync,
 restore the thin plug before merging rather than raising the budget.
 
+OL-2084 keeps the PR comparison and evidence fields on the upstream types.
+`ghsnapshot/labrastro_snapshot_reports.go` selects reports for linked jobs.
+`labrastro_report_pins.go` freezes evidence separately for each workspace
+under the PR lock. Verify base-only retargets through both the webhook and
+daemon paths. Automatic completion must call `allowPRAutoComplete` inside the
+write transaction. Keep `handler/issue_workflow_entry.go`, `handler/search.go`
+and `pkg/agent/stderr_tail.go` identical to upstream. They need no ledger rows.
+
+In `internal/cli/update.go` the deletion budget includes retired GitHub
+Releases and Homebrew update paths. Keep release selection and staged binary
+verification in `labrastro_update.go`. Check that a legacy numeric installation
+can upgrade, only a Labrastro release can be targeted, and a failed checksum
+or version probe leaves the installed binary intact.
+
 The two high-churn hosts deserve the discipline most: upstream rewrites
 `server/cmd/multica/cmd_issue.go` and `server/internal/daemon/daemon.go`
 often. Fork implementation code stays in separate fork-owned files
@@ -384,7 +430,7 @@ and the hosts carry only the anchors the ledger names. In particular:
   per-user `quota_source`, `labrastro_issue_tip_state` and
   `labrastro_known_topic` rows; it pairs with
   `deleteWorkspaceEngineeringAndProjects` (`handler/workspace.go`) and
-  `LabrastroDeleteTipChatSession` (`handler/chat.go`).
+  `LabrastroDeleteTipChatSession` (`service/chat_session_delete.go`).
 - `packages/core/package.json` also carries the Wiki parser's catalog entries
   (`mdast-util-gfm-table`, `micromark-extension-gfm-table` and the dev
   dependency `micromark-util-types`); `packages/views/package.json` carries the
