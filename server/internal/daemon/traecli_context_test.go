@@ -155,7 +155,7 @@ func TestRunTaskTraeXRuntimeBrief(t *testing.T) {
 			t.Errorf("%s: AGENTS.md must contain one copy of the current rule", turn.phase)
 		}
 		prompt := readTraeBriefPrompt(t, capture, turn.phase)
-		if strings.Contains(prompt, traeBriefCanary) || !strings.HasPrefix(prompt, "Follow the Multica runtime brief in the task's `AGENTS.md`.") || !strings.Contains(prompt, turn.message) {
+		if strings.Contains(prompt, traeBriefCanary) || !strings.HasPrefix(prompt, "Follow the Labrastro runtime brief in the task's `AGENTS.md`.") || !strings.Contains(prompt, turn.message) {
 			t.Errorf("%s: ACP prompt must refer to AGENTS.md and contain the task message without the rule body", turn.phase)
 		}
 		launched, _, _ := strings.Cut(readTraeBriefCapture(t, capture, turn.phase+".launch"), "\n")

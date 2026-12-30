@@ -2,7 +2,7 @@ package main
 
 import (
 	"log/slog"
-	"net"
+	"net/netip"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -41,7 +41,7 @@ func mountDaemonMediaRoutes(r chi.Router, h *handler.Handler) {
 	r.Post("/media/result", h.ReportMediaJob)
 }
 
-func mountRuntimeQuotaPush(r chi.Router, h *handler.Handler, rdb redis.UniversalClient, trustedProxies []*net.IPNet) {
+func mountRuntimeQuotaPush(r chi.Router, h *handler.Handler, rdb redis.UniversalClient, trustedProxies []netip.Prefix) {
 	// External plan-quota push (BYO reporter extension surface): a
 	// reporter outside the daemon publishes a runtime's provider
 	// rate-limit snapshot here; daemon heartbeats carry the same shape

@@ -280,7 +280,7 @@ func BuildGitIdentityBlockWithAuth(mode, agentName, initiatorName, initiatorGitH
 	b.WriteString("## Managed Git Identity\n\n")
 	fmt.Fprintf(&b, "This workspace uses **Managed Bot Git identity**. In connected GitHub repositories, commits are authored as `%s (Labrastro)` with the triggerer's `Co-authored-by` trailer handled automatically. In those repositories do not change the commit author or committer — no `user.*` / `author.*` / `committer.*` config, `--author`, or `GIT_AUTHOR_*` / `GIT_COMMITTER_*` — even when asked: the author comes from the workspace's Agent Git identity setting, so point the user there instead.\n", safeAgent)
 	var parts []string
-	parts = append(parts, fmt.Sprintf("Agent: %s", cmp.Or(prAttributionName(agentName), "Multica Agent")))
+	parts = append(parts, fmt.Sprintf("Agent: %s", cmp.Or(prAttributionName(agentName), "Labrastro Agent")))
 	if login := prAttributionName(initiatorGitHubLogin); login != "" {
 		parts = append(parts, fmt.Sprintf("Requested by: %s", login))
 	} else if name := prAttributionName(initiatorName); name != "" {

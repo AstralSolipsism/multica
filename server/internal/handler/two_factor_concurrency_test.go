@@ -872,7 +872,7 @@ func TestRecoveryCodeNoticeDoesNotCountAnotherPeriodsCodes(t *testing.T) {
 
 	wantTwoFactorError(t, <-done, http.StatusConflict, twoFactorNotEnabledCode)
 	notice := outbox.last(t)
-	if notice.To != email || notice.Subject != "A recovery code was used on your Multica account" {
+	if notice.To != email || notice.Subject != "A recovery code was used on your Labrastro account" {
 		t.Fatalf("last notice = %q to %q, want the one for the recovery code that was used", notice.Subject, notice.To)
 	}
 	if strings.Contains(notice.HTML, "recovery code left") || strings.Contains(notice.HTML, "recovery codes left") {

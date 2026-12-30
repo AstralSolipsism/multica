@@ -43,7 +43,7 @@ func traeRuntimeBriefPrompt(prompt, brief, workDir string, fileWritten bool) (st
 		return prompt, brief
 	}
 	// Project instructions can be overridden or have a lower configured limit.
-	const reference = "Follow the Multica runtime brief in the task's `AGENTS.md`. " +
+	const reference = "Follow the Labrastro runtime brief in the task's `AGENTS.md`. " +
 		"If the `MULTICA-RUNTIME` block is missing or incomplete in your context, read the block before acting."
 	return reference + "\n\n" + prompt, ""
 }

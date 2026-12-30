@@ -463,7 +463,7 @@ conn.close()
 				}
 			}
 		})
-		waitForFile(t, ready)
+		waitForKimiFixtureFile(t, ready)
 
 		// Dial the helper directly (no proof yet).
 		conn, err := (&net.Dialer{Timeout: 2 * time.Second}).Dial("tcp", fmt.Sprintf("127.0.0.1:%d", port))
@@ -472,7 +472,7 @@ conn.close()
 		}
 		defer func() { _ = conn.Close() }()
 		// Confirm the takeover: helper accepted and closed ITS listener...
-		waitForFile(t, accepted)
+		waitForKimiFixtureFile(t, accepted)
 		// ...and our user owns the port again.
 		lnA2, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", port))
 		if err != nil {
@@ -493,7 +493,7 @@ conn.close()
 			// Production behavior on proof failure: close without writing.
 			// The helper logs everything it receives; EOF on close ends it.
 			_ = conn.Close()
-			waitForFile(t, outlog)
+			waitForKimiFixtureFile(t, outlog)
 			raw, err := os.ReadFile(outlog)
 			if err != nil {
 				t.Fatalf("read evidence log: %v", err)
@@ -508,7 +508,7 @@ conn.close()
 	t.Run("same uid accepted (control)", func(t *testing.T) { run(t, os.Geteuid(), true) })
 }
 
-func waitForFile(t *testing.T, path string) {
+func waitForKimiFixtureFile(t *testing.T, path string) {
 	t.Helper()
 	deadline := time.Now().Add(10 * time.Second)
 	for time.Now().Before(deadline) {

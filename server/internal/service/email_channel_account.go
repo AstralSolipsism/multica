@@ -60,7 +60,7 @@ var channelPlatformNames = map[string]string{
 
 var channelAccountEmailEn = channelAccountEmailCopy{
 	lang:       "en",
-	subject:    "A %s account was linked to your Multica account",
+	subject:    "A %s account was linked to your Labrastro account",
 	title:      "%s account linked",
 	intro:      "Messages this chat account sends to the bot now run as %s.",
 	platform:   "Platform",
@@ -76,7 +76,7 @@ var channelAccountEmailEn = channelAccountEmailCopy{
 
 var channelAccountEmailZhHans = channelAccountEmailCopy{
 	lang:       "zh-Hans",
-	subject:    "你的 Multica 账号绑定了一个%s账号",
+	subject:    "你的 Labrastro 账号绑定了一个%s账号",
 	title:      "已绑定%s账号",
 	intro:      "这个聊天账号发给机器人的消息，现在会以 %s 的身份运行。",
 	platform:   "平台",
@@ -96,7 +96,7 @@ var channelAccountEmailZhHans = channelAccountEmailCopy{
 
 var channelAccountEmailZhHant = channelAccountEmailCopy{
 	lang:       "zh-Hant",
-	subject:    "你的 Multica 帳號綁定了一個%s帳號",
+	subject:    "你的 Labrastro 帳號綁定了一個%s帳號",
 	title:      "已綁定%s帳號",
 	intro:      "這個聊天帳號傳給機器人的訊息，現在會以 %s 的身分執行。",
 	platform:   "平台",

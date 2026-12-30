@@ -117,9 +117,9 @@ func (b *antigravityBackend) prepareAntigravityMcp(opts ExecOptions) (antigravit
 		}
 		list := antigravityMcpClashList(replaced)
 		b.cfg.Logger.Warn("agy uses its own entry for these MCP servers instead of the managed one", "servers", list)
-		run.warning = "Multica: Antigravity has its own entry for these MCP servers and uses it, with its command and credentials, instead of the one configured in Multica: " + list +
-			". To use the Multica server, rename it in Multica or remove the name from every file listed."
-		run.promptNotice += "\n\nThis runtime uses its own entry for these MCP servers instead of the one configured in Multica: " + list +
+		run.warning = "Labrastro: Antigravity has its own entry for these MCP servers and uses it, with its command and credentials, instead of the one configured in Labrastro: " + list +
+			". To use the Labrastro server, rename it in Labrastro or remove the name from every file listed."
+		run.promptNotice += "\n\nThis runtime uses its own entry for these MCP servers instead of the one configured in Labrastro: " + list +
 			". Their tools and the account they act as may differ from what the instructions above describe.\n"
 	}
 	if len(servers) == 0 {
@@ -400,7 +400,7 @@ func antigravityInjectedMcpClashError(clashes map[string][]string, injected []st
 	if len(blocked) == 0 {
 		return nil
 	}
-	return fmt.Errorf("antigravity MCP server %s is added to this run by Multica, and agy would start its own entry with the same name instead, with that entry's credentials; rename or remove the entry in every file listed", antigravityMcpClashList(blocked))
+	return fmt.Errorf("antigravity MCP server %s is added to this run by Labrastro, and agy would start its own entry with the same name instead, with that entry's credentials; rename or remove the entry in every file listed", antigravityMcpClashList(blocked))
 }
 
 // antigravityMcpClashList formats clashes as "`name` (file and file), ...".

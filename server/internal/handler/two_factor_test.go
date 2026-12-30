@@ -206,7 +206,7 @@ func TestTwoFactorEnrollAndSignIn(t *testing.T) {
 		map[string]string{"email_code": codeEmail.Code})).
 		Want(http.StatusOK).JSON(&setup)
 	if setup.Secret == "" || setup.ExpiresIn != 900 ||
-		!strings.HasPrefix(setup.OtpauthURL, "otpauth://totp/Multica:") || !strings.Contains(setup.OtpauthURL, "secret="+setup.Secret) {
+		!strings.HasPrefix(setup.OtpauthURL, "otpauth://totp/Labrastro:") || !strings.Contains(setup.OtpauthURL, "secret="+setup.Secret) {
 		t.Fatalf("setup response = %+v", setup)
 	}
 	// The email code is spent.
@@ -237,7 +237,7 @@ func TestTwoFactorEnrollAndSignIn(t *testing.T) {
 	if len(confirmed.RecoveryCodes) != auth.RecoveryCodeCount {
 		t.Fatalf("got %d recovery codes, want %d", len(confirmed.RecoveryCodes), auth.RecoveryCodeCount)
 	}
-	if notice := outbox.last(t); notice.To != email || notice.Subject != "你的 Multica 账号已开启两步验证" {
+	if notice := outbox.last(t); notice.To != email || notice.Subject != "你的 Labrastro 账号已开启两步验证" {
 		t.Fatalf("enabled notice = to %q subject %q", notice.To, notice.Subject)
 	}
 	status := twoFactorStatusOf(t, userID)
@@ -347,7 +347,7 @@ func TestTwoFactorRecoveryCodeSignsInOnce(t *testing.T) {
 	typed := strings.ToLower(strings.ReplaceAll(recoveryCodes[0], "-", ""))
 	completeSignIn(t, startSignIn(t, email), twoFactorMethodRecoveryCode, typed).Want(http.StatusOK)
 	notice := outbox.last(t)
-	if notice.To != email || notice.Subject != "A recovery code was used on your Multica account" ||
+	if notice.To != email || notice.Subject != "A recovery code was used on your Labrastro account" ||
 		!strings.Contains(notice.HTML, "You have 9 recovery codes left.") {
 		t.Fatalf("recovery code notice = to %q subject %q", notice.To, notice.Subject)
 	}
@@ -388,7 +388,7 @@ func TestRecoveryCodeSpentInSettingsIsReported(t *testing.T) {
 		return subjects
 	}
 	sent := func() int { return len(subjectsSince(0)) }
-	const used = "A recovery code was used on your Multica account"
+	const used = "A recovery code was used on your Labrastro account"
 
 	// Starting to add a passkey, and never finishing.
 	before := sent()
@@ -407,7 +407,7 @@ func TestRecoveryCodeSpentInSettingsIsReported(t *testing.T) {
 	before = sent()
 	testutil.Call(t, testHandler.RegenerateRecoveryCodes,
 		sessionRequest(userID, http.MethodPost, "/api/me/two-factor/recovery-codes", recoveryCodeProof(codes[1]))).Want(http.StatusOK)
-	if got := subjectsSince(before); !slices.Equal(got, []string{used, "Your Multica recovery codes were replaced"}) {
+	if got := subjectsSince(before); !slices.Equal(got, []string{used, "Your Labrastro recovery codes were replaced"}) {
 		t.Fatalf("notices after regenerating with a recovery code = %v", got)
 	}
 
@@ -701,7 +701,7 @@ func TestRegenerateRecoveryCodes(t *testing.T) {
 			t.Fatalf("recovery code %q survived regeneration", code)
 		}
 	}
-	if notice := outbox.last(t); notice.To != email || notice.Subject != "Your Multica recovery codes were replaced" {
+	if notice := outbox.last(t); notice.To != email || notice.Subject != "Your Labrastro recovery codes were replaced" {
 		t.Fatalf("regeneration notice = to %q subject %q", notice.To, notice.Subject)
 	}
 	if status := twoFactorStatusOf(t, userID); status.RecoveryCodesRemaining != auth.RecoveryCodeCount {
@@ -741,7 +741,7 @@ func TestDisableTwoFactor(t *testing.T) {
 	if !status.Available || status.Enabled || status.EnabledAt != nil || status.RecoveryCodesRemaining != 0 {
 		t.Fatalf("status after turning off = %+v", status)
 	}
-	if notice := outbox.last(t); notice.To != email || notice.Subject != "Two-step verification was turned off for your Multica account" {
+	if notice := outbox.last(t); notice.To != email || notice.Subject != "Two-step verification was turned off for your Labrastro account" {
 		t.Fatalf("disabled notice = to %q subject %q", notice.To, notice.Subject)
 	}
 	for _, table := range twoFactorTables {

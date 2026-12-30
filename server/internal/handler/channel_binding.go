@@ -130,7 +130,7 @@ func (h *Handler) PreviewChannelBinding(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	if err == nil && existing.MulticaUserID != userID {
-		writeError(w, http.StatusConflict, "this chat account is already bound to a different Multica user")
+		writeError(w, http.StatusConflict, "this chat account is already bound to a different Labrastro user")
 		return
 	}
 	writeJSON(w, http.StatusOK, ChannelBindingPreviewResponse{

@@ -1335,6 +1335,16 @@ func (b *antigravityBackend) Execute(ctx context.Context, prompt string, opts Ex
 				finalError += "; " + waiting
 			}
 		}
+		// Wait has closed the stdin pipe, so a prompt write still blocked on a
+		// full pipe has returned by now; the writer sends exactly once. agy
+		// rejects an unknown --model or --conversation before it reads stdin
+		// and reports that itself above. What is left is a run that never
+		// took the prompt and did not finish its turn: report the write
+		// instead of passing partial output off as the reply.
+		if writeErr := <-writeErrCh; writeErr != nil && finalStatus == "completed" && !turn.completed(streamResponse) {
+			finalStatus = "failed"
+			finalError = fmt.Sprintf("write agy prompt: %v", writeErr)
+		}
 		if finalError != "" {
 			finalError = withAgentStderr(finalError, "agy", stderrBuf.Tail())
 		}

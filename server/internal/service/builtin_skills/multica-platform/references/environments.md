@@ -16,7 +16,7 @@ running it. The person who runs the daemon can set `MULTICA_ENV_PUBLIC_HOST` to
 a hostname or IP address that members reach over a LAN or VPN; `localhost` URLs
 are then reported with that host. Such a link opens only if the server listens
 on the network (`npx vite --host`, for example), and then for anyone who can
-reach the machine, with no Multica sign-in. Do not expose a server that way
+reach the machine, with no Labrastro sign-in. Do not expose a server that way
 unless the task asks for it. From inside the run, keep using `localhost:<port>`.
 
 ## CLI

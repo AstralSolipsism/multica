@@ -597,7 +597,7 @@ func classifyAgentErrorText(lower string) Reason {
 // whose error text clients show without a hover. It is stored in the task's
 // error, so keep it clear of the phrases the other rules and the resume guards
 // match.
-const ZcodeAccountSignInHint = "Models from a ZCode account sign-in can't run in Multica. " +
+const ZcodeAccountSignInHint = "Models from a ZCode account sign-in can't run in Labrastro. " +
 	"Use a model from an API-key connection instead: https://multica.ai/docs/providers#zcode"
 
 var zcodeAccountSignInHintLower = strings.ToLower(ZcodeAccountSignInHint)

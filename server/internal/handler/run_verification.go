@@ -32,8 +32,8 @@ const SecondFactorHeader = "X-Second-Factor"
 const (
 	secondFactorRequiredCode   = "second_factor_required"
 	sessionRequiredCode        = "session_required"
-	sessionRequiredMessage     = "This machine asks for two-step verification. Do this in the Multica web or desktop app, signed in as yourself."
-	secondFactorMissingMessage = "This machine asks for two-step verification. Update Multica, or use the web app."
+	sessionRequiredMessage     = "This machine asks for two-step verification. Do this in the Labrastro web or desktop app, signed in as yourself."
+	secondFactorMissingMessage = "This machine asks for two-step verification. Update Labrastro, or use the web app."
 
 	minVerificationWindow = 5 * time.Minute
 	maxVerificationWindow = 24 * time.Hour

@@ -348,7 +348,7 @@ func TestPasskeyTurnsOnTwoFactorAndSignsIn(t *testing.T) {
 	if len(registered.RecoveryCodes) != auth.RecoveryCodeCount || registered.Passkey.Name != "Laptop" || registered.Passkey.LastUsedAt != nil {
 		t.Fatalf("registration response = %+v", registered)
 	}
-	if notice := outbox.last(t); notice.To != email || notice.Subject != "Two-step verification is on for your Multica account" {
+	if notice := outbox.last(t); notice.To != email || notice.Subject != "Two-step verification is on for your Labrastro account" {
 		t.Fatalf("notice = to %q subject %q", notice.To, notice.Subject)
 	}
 	status := twoFactorStatusOf(t, userID)
@@ -552,7 +552,7 @@ func TestAddingAMethodToAnAccountThatHasItOn(t *testing.T) {
 		if len(registered.RecoveryCodes) != 0 {
 			t.Fatalf("a later method must not replace the recovery codes, got %d new ones", len(registered.RecoveryCodes))
 		}
-		if notice := outbox.last(t); notice.Subject != "A passkey was added to your Multica account" {
+		if notice := outbox.last(t); notice.Subject != "A passkey was added to your Labrastro account" {
 			t.Fatalf("notice subject = %q", notice.Subject)
 		}
 		if n := dbfx.Count(t, `SELECT count(*) FROM user_recovery_code WHERE user_id = $1 AND used_at IS NULL`, userID); n != auth.RecoveryCodeCount {
@@ -588,7 +588,7 @@ func TestAddingAMethodToAnAccountThatHasItOn(t *testing.T) {
 		if confirmed.RecoveryCodes == nil || len(confirmed.RecoveryCodes) != 0 {
 			t.Fatalf("a later method must return an empty list of recovery codes, got %v", confirmed.RecoveryCodes)
 		}
-		if notice := outbox.last(t); notice.Subject != "An authenticator app was added to your Multica account" {
+		if notice := outbox.last(t); notice.Subject != "An authenticator app was added to your Labrastro account" {
 			t.Fatalf("notice subject = %q", notice.Subject)
 		}
 		if status := twoFactorStatusOf(t, userID); !status.TOTPEnabled || status.TOTPEnabledAt == nil || len(status.Passkeys) != 1 {
@@ -678,7 +678,7 @@ func TestRemovingMethods(t *testing.T) {
 	if len(status.Passkeys) != 1 || status.Passkeys[0].ID != added.Passkey.ID || !status.Enabled {
 		t.Fatalf("status after removing a passkey = %+v", status)
 	}
-	if notice := outbox.last(t); notice.Subject != "A passkey was removed from your Multica account" {
+	if notice := outbox.last(t); notice.Subject != "A passkey was removed from your Labrastro account" {
 		t.Fatalf("notice subject = %q", notice.Subject)
 	}
 	// The removed passkey no longer signs in; the other does.
@@ -702,7 +702,7 @@ func TestRemovingMethods(t *testing.T) {
 	if status.TOTPEnabled || len(status.Passkeys) != 1 || !status.Enabled {
 		t.Fatalf("status after removing the authenticator app = %+v", status)
 	}
-	if notice := outbox.last(t); notice.Subject != "The authenticator app was removed from your Multica account" {
+	if notice := outbox.last(t); notice.Subject != "The authenticator app was removed from your Labrastro account" {
 		t.Fatalf("notice subject = %q", notice.Subject)
 	}
 	if methods := signInMethodsOf(t, email); !slices.Equal(methods, []string{twoFactorMethodPasskey, twoFactorMethodRecoveryCode}) {

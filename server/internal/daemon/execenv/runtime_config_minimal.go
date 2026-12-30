@@ -34,8 +34,8 @@ func buildMinimalBriefSegments(ctx TaskContextForEnv) (string, []briefSegment) {
 		start = b.Len()
 	}
 
-	b.WriteString("# Multica Agent Runtime\n\n")
-	fmt.Fprintf(&b, "When you need to interact with Multica, use the `multica` CLI: wherever a `multica ...` command is shown, run it as `%s ...`.\n\n", multicaCLICommand())
+	b.WriteString("# Labrastro Agent Runtime\n\n")
+	fmt.Fprintf(&b, "When you need to interact with Labrastro, use the `multica` CLI: wherever a `multica ...` command is shown, run it as `%s ...`.\n\n", multicaCLICommand())
 	closeSegment(briefSegmentRules)
 
 	if strings.TrimSpace(ctx.AgentInstructions) != "" {

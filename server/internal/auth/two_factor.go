@@ -41,7 +41,7 @@ const (
 	// totpSecretBytes is the 160-bit secret length RFC 4226 recommends.
 	totpSecretBytes = 20
 
-	totpIssuer = "Multica"
+	totpIssuer = "Labrastro"
 
 	// RecoveryCodeCount is how many recovery codes one set holds.
 	RecoveryCodeCount = 10

@@ -29,7 +29,7 @@ const (
 	// PasskeyCeremonyTTL is how long the browser has to answer a challenge.
 	PasskeyCeremonyTTL = 5 * time.Minute
 
-	passkeyRPDisplayName = "Multica"
+	passkeyRPDisplayName = "Labrastro"
 )
 
 // NewPasskeyRelyingParty builds the WebAuthn relying party for the app served

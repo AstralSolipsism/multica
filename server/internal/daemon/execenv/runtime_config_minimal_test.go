@@ -25,8 +25,8 @@ func minimalBriefIssueContext() TaskContextForEnv {
 // sentence on the CLI, the agent's own instructions and the repository list.
 func TestMinimalBriefIsTheWholeBrief(t *testing.T) {
 	t.Parallel()
-	want := "# Multica Agent Runtime\n\n" +
-		"When you need to interact with Multica, use the `multica` CLI: wherever a `multica ...` command is shown, run it as `" + multicaCLICommand() + " ...`.\n\n" +
+	want := "# Labrastro Agent Runtime\n\n" +
+		"When you need to interact with Labrastro, use the `multica` CLI: wherever a `multica ...` command is shown, run it as `" + multicaCLICommand() + " ...`.\n\n" +
 		"## Agent Identity\n\n" +
 		"**You are: Builder** (ID: `agent-1`)\n\n" +
 		"Always write tests first.\n\n" +
@@ -44,8 +44,8 @@ func TestMinimalBriefIsTheWholeBrief(t *testing.T) {
 func TestMinimalBriefWithoutInstructionsOrRepos(t *testing.T) {
 	t.Parallel()
 	ctx := TaskContextForEnv{IssueID: "issue-1", AgentID: "agent-1", AgentName: "Builder", MinimalBrief: true}
-	want := "# Multica Agent Runtime\n\n" +
-		"When you need to interact with Multica, use the `multica` CLI: wherever a `multica ...` command is shown, run it as `" + multicaCLICommand() + " ...`.\n\n"
+	want := "# Labrastro Agent Runtime\n\n" +
+		"When you need to interact with Labrastro, use the `multica` CLI: wherever a `multica ...` command is shown, run it as `" + multicaCLICommand() + " ...`.\n\n"
 	if got := buildMetaSkillContent("codex", ctx); got != want {
 		t.Errorf("minimal brief:\n got: %q\nwant: %q", got, want)
 	}

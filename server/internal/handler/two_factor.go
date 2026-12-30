@@ -129,7 +129,7 @@ const (
 	twoFactorSessionOnlyMessage = "two-step verification can only be managed from a signed-in session"
 	// twoFactorRequiredMessage is what a client that predates two-step
 	// verification shows, so it says how to get in.
-	twoFactorRequiredMessage     = "This account uses two-step verification. Update Multica, or sign in from your browser."
+	twoFactorRequiredMessage     = "This account uses two-step verification. Update Labrastro, or sign in from your browser."
 	twoFactorNotAvailableMessage = "two-step verification is not available on this server"
 	totpNotAvailableMessage      = "authenticator apps are not available on this server"
 	twoFactorLastMethodMessage   = "this is the only way left to pass the second step; turn two-step verification off instead"

@@ -106,12 +106,12 @@ func TestTOTPURL(t *testing.T) {
 	if parsed.Scheme != "otpauth" || parsed.Host != "totp" {
 		t.Fatalf("url = %s, want an otpauth://totp/ URI", parsed)
 	}
-	if parsed.Path != "/Multica:person+tag@example.com" {
+	if parsed.Path != "/Labrastro:person+tag@example.com" {
 		t.Errorf("label = %q", parsed.Path)
 	}
 	q := parsed.Query()
 	want := map[string]string{
-		"secret": rfc6238Secret, "issuer": "Multica", "algorithm": "SHA1", "digits": "6", "period": "30",
+		"secret": rfc6238Secret, "issuer": "Labrastro", "algorithm": "SHA1", "digits": "6", "period": "30",
 	}
 	for key, value := range want {
 		if q.Get(key) != value {

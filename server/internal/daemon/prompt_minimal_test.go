@@ -19,7 +19,7 @@ func TestMinimalPromptCommentTurn(t *testing.T) {
 		TriggerAuthorType:     "member",
 		TriggerCommentContent: "Fix the login page.\n\nKeep the old route working.",
 	}
-	want := "A user commented on Multica issue MUL-1:\n\n" +
+	want := "A user commented on Labrastro issue MUL-1:\n\n" +
 		"> Fix the login page.\n>\n> Keep the old route working.\n\n" +
 		"Read the issue with `multica issue get issue-1 --compact --output json`.\n"
 	if got := BuildPrompt(task, "codex", WithMinimalBrief()); got != want {
@@ -41,7 +41,7 @@ func TestMinimalPromptCarriesEveryCoveredComment(t *testing.T) {
 			{ID: "comment-1", AuthorType: "member", AuthorName: "Sam", Content: "Rename the flag."},
 		},
 	}
-	want := "Another agent (Reviewer) commented on Multica issue issue-1:\n\n" +
+	want := "Another agent (Reviewer) commented on Labrastro issue issue-1:\n\n" +
 		"> Also update the docs.\n\n" +
 		"Earlier comments this run also covers, oldest first:\n\n" +
 		"A user:\n\n" +
@@ -58,7 +58,7 @@ func TestMinimalPromptAssignmentTurn(t *testing.T) {
 	t.Parallel()
 	const record = `{"id":"issue-1","identifier":"MUL-1","title":"Fix the login page"}`
 	task := Task{IssueID: "issue-1", IssueIdentifier: "MUL-1", FirstTurnIssue: json.RawMessage(record)}
-	want := "You are assigned Multica issue MUL-1.\n\n" +
+	want := "You are assigned Labrastro issue MUL-1.\n\n" +
 		"The issue, as `multica issue get` prints it:\n\n```json\n" + record + "\n```\n"
 	if got := BuildPrompt(task, "codex", WithMinimalBrief()); got != want {
 		t.Errorf("minimal assignment turn with a record:\n got: %q\nwant: %q", got, want)
@@ -66,7 +66,7 @@ func TestMinimalPromptAssignmentTurn(t *testing.T) {
 
 	task.FirstTurnIssue = nil
 	task.HandoffNote = "Only the backend part."
-	want = "You are assigned Multica issue MUL-1.\n\n" +
+	want = "You are assigned Labrastro issue MUL-1.\n\n" +
 		"Handoff note from the assigner:\n\n> Only the backend part.\n\n" +
 		"Read the issue with `multica issue get issue-1 --compact --output json`.\n"
 	if got := BuildPrompt(task, "codex", WithMinimalBrief()); got != want {

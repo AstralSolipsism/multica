@@ -54,7 +54,7 @@ func buildMinimalIssuePrompt(task Task, opts promptOpts) string {
 		if task.PriorSessionID != "" && !task.PriorSessionResumeUnavailable && task.TriggerCommentEditedAt != "" {
 			verb = "edited a comment on"
 		}
-		fmt.Fprintf(&b, "%s %s Multica issue %s:\n\n", minimalPromptAuthor(task.TriggerAuthorType, task.TriggerAuthorName), verb, issue)
+		fmt.Fprintf(&b, "%s %s Labrastro issue %s:\n\n", minimalPromptAuthor(task.TriggerAuthorType, task.TriggerAuthorName), verb, issue)
 		writeMinimalPromptQuote(&b, task.TriggerCommentContent)
 		if len(task.CoalescedComments) > 0 {
 			b.WriteString("Earlier comments this run also covers, oldest first:\n\n")
@@ -64,7 +64,7 @@ func buildMinimalIssuePrompt(task Task, opts promptOpts) string {
 			}
 		}
 	} else {
-		fmt.Fprintf(&b, "You are assigned Multica issue %s.\n\n", issue)
+		fmt.Fprintf(&b, "You are assigned Labrastro issue %s.\n\n", issue)
 		if note := strings.TrimSpace(task.HandoffNote); note != "" {
 			b.WriteString("Handoff note from the assigner:\n\n")
 			writeMinimalPromptQuote(&b, note)

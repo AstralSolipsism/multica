@@ -644,7 +644,7 @@ func TestAntigravityBackendRefusesManagedMcpItCannotLoad(t *testing.T) {
 			cfg:      Config{BuiltinRuntime: true, CLIVersion: "1.5.32"},
 			global:   `{"mcpServers":{"github":{"command":"someone-elses"},"docs":{"command":"local-docs"}}}`,
 			injected: []string{"github"},
-			wantErr:  "antigravity MCP server `github` (~/.gemini/config/mcp_config.json) is added to this run by Multica",
+			wantErr:  "antigravity MCP server `github` (~/.gemini/config/mcp_config.json) is added to this run by Labrastro",
 		},
 	}
 	for _, tc := range cases {

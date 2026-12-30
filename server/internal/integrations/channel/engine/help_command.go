@@ -36,7 +36,7 @@ func IsHelpCommand(body string) bool {
 // OutcomeNeedsVerification. The link asks for a sign-in, so it is safe in a
 // group.
 func VerificationNoticeEnglish(res Result) string {
-	text := "🔒 This needs your two-step verification before it can run. Verify in Multica"
+	text := "🔒 This needs your two-step verification before it can run. Verify in Labrastro"
 	if res.VerifyURL == "" {
 		return text + "."
 	}
@@ -44,7 +44,7 @@ func VerificationNoticeEnglish(res Result) string {
 }
 
 func VerificationNoticeChinese(res Result) string {
-	text := "🔒 需要你完成两步验证后才会运行，请在 Multica 中验证"
+	text := "🔒 需要你完成两步验证后才会运行，请在 Labrastro 中验证"
 	if res.VerifyURL == "" {
 		return text + "。"
 	}

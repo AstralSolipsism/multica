@@ -39,14 +39,14 @@ func TestTwoFactorNoticeEmailsSayWhatHappened(t *testing.T) {
 		subject string
 		want    string
 	}{
-		{TwoFactorEnabled, "Two-step verification is on for your Multica account", "Keep your recovery codes somewhere safe"},
-		{TwoFactorDisabled, "Two-step verification was turned off for your Multica account", "no longer asks for a second step"},
-		{TwoFactorRecoveryCodesRenewed, "Your Multica recovery codes were replaced", "The previous codes no longer work."},
-		{TwoFactorRecoveryCodeUsed, "A recovery code was used on your Multica account", "You have 4 recovery codes left."},
-		{TwoFactorPasskeyAdded, "A passkey was added to your Multica account", "A new passkey can now be used as the second step"},
-		{TwoFactorPasskeyRemoved, "A passkey was removed from your Multica account", "It can no longer be used to sign in."},
-		{TwoFactorAuthenticatorAdded, "An authenticator app was added to your Multica account", "Codes from an authenticator app can now be used"},
-		{TwoFactorAuthenticatorRemoved, "The authenticator app was removed from your Multica account", "no longer work."},
+		{TwoFactorEnabled, "Two-step verification is on for your Labrastro account", "Keep your recovery codes somewhere safe"},
+		{TwoFactorDisabled, "Two-step verification was turned off for your Labrastro account", "no longer asks for a second step"},
+		{TwoFactorRecoveryCodesRenewed, "Your Labrastro recovery codes were replaced", "The previous codes no longer work."},
+		{TwoFactorRecoveryCodeUsed, "A recovery code was used on your Labrastro account", "You have 4 recovery codes left."},
+		{TwoFactorPasskeyAdded, "A passkey was added to your Labrastro account", "A new passkey can now be used as the second step"},
+		{TwoFactorPasskeyRemoved, "A passkey was removed from your Labrastro account", "It can no longer be used to sign in."},
+		{TwoFactorAuthenticatorAdded, "An authenticator app was added to your Labrastro account", "Codes from an authenticator app can now be used"},
+		{TwoFactorAuthenticatorRemoved, "The authenticator app was removed from your Labrastro account", "no longer work."},
 	} {
 		subject, body := buildTwoFactorNoticeEmail(TwoFactorNoticeEmail{
 			To: "alex@example.com", Event: tc.event, At: at, RecoveryCodesLeft: 4,
@@ -108,10 +108,10 @@ func TestTwoFactorEmailsFollowTheUsersLanguage(t *testing.T) {
 	for _, tc := range []struct {
 		lang, codeSubject, enabledSubject string
 	}{
-		{"zh-Hans", "开启两步验证的验证码", "你的 Multica 账号已开启两步验证"},
-		{"zh-Hant", "開啟兩步驟驗證的驗證碼", "你的 Multica 帳號已開啟兩步驟驗證"},
-		{"ja", "Your code to turn on two-step verification", "Two-step verification is on for your Multica account"},
-		{"", "Your code to turn on two-step verification", "Two-step verification is on for your Multica account"},
+		{"zh-Hans", "开启两步验证的验证码", "你的 Labrastro 账号已开启两步验证"},
+		{"zh-Hant", "開啟兩步驟驗證的驗證碼", "你的 Labrastro 帳號已開啟兩步驟驗證"},
+		{"ja", "Your code to turn on two-step verification", "Two-step verification is on for your Labrastro account"},
+		{"", "Your code to turn on two-step verification", "Two-step verification is on for your Labrastro account"},
 	} {
 		codeSubject, _ := buildTwoFactorSetupCodeEmail(TwoFactorCodeEmail{To: "a@example.com", Code: "111111", Language: tc.lang})
 		enabledSubject, _ := buildTwoFactorNoticeEmail(TwoFactorNoticeEmail{To: "a@example.com", Language: tc.lang, Event: TwoFactorEnabled})
@@ -151,7 +151,7 @@ func TestTwoFactorEmailsUseTheSenderOverride(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(sent) != 2 || sent[0].Code != "135790" || sent[1].Code != "" ||
-		sent[1].Subject != "Two-step verification was turned off for your Multica account" {
+		sent[1].Subject != "Two-step verification was turned off for your Labrastro account" {
 		t.Fatalf("sent = %+v", sent)
 	}
 }

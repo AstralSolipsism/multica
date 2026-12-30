@@ -133,7 +133,12 @@ func TestContractLifecycleStopsApprovedDeliveries(t *testing.T) {
 					t.Fatal(err)
 				}
 				defer tx.Rollback(ctx)
-				if _, err := service.TeardownRuntime(ctx, testHandler.Queries.WithTx(tx), mustUUIDFrom(t, runtime), service.RuntimeTeardownOptions{}); err != nil {
+				qtx := testHandler.Queries.WithTx(tx)
+				target, err := service.LockRuntimeTeardown(ctx, qtx, mustUUIDFrom(t, runtime))
+				if err != nil {
+					t.Fatal(err)
+				}
+				if _, err := service.TeardownRuntime(ctx, qtx, target, service.RuntimeTeardownOptions{}); err != nil {
 					t.Fatal(err)
 				}
 				if err := tx.Commit(ctx); err != nil {

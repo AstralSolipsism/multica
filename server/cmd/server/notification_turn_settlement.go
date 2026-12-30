@@ -533,7 +533,7 @@ func deliverReport(ctx context.Context, q *db.Queries, pub inbox.Publisher, work
 		}
 		if asked && !told[requester] {
 			told[requester] = true
-			createMemberInboxItem(ctx, q, pub, requester, workspaceID, author, issueID, issue.Status,
+			createMemberInboxItem(ctx, q, pub, requester, workspaceID, author, issueID, issue.Status, inboxIssuePriority(ctx, q, issueID),
 				"new_comment", "info", issue.Title, comment.Content, details,
 				loadUserPrefs(ctx, q, workspaceID, []string{requester}))
 		}
