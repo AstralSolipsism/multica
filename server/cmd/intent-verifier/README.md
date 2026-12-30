@@ -4,6 +4,8 @@ Build with `go build ./cmd/intent-verifier` from `server/`. Run the binary in th
 
 Set `MULTICA_INTENT_SOCKET` to an absolute Unix socket path on each side. Use a fresh directory owned by the service account with mode `0700`. Mount this directory read-only in the API with matching UID access. Keep it outside agent workspaces and product sandboxes. Access to the directory authorizes tool use and determines which verifier the API trusts.
 
+The verifier binds the socket with mode `0600`. After a crash it reclaims a stale socket only when the connection is refused. A live listener, symlink or ordinary file prevents startup. Allow 15 seconds for shutdown so the verifier can clean up active containers.
+
 Configure the following **only on the verifier**.
 
 - Install Java 17 and set `VDMJ_JAR` to the absolute path of the pinned VDMJ 4.7.0 jar. Models with interleavings also use Node 24 and Quint 0.35.1 on PATH.

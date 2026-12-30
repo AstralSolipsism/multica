@@ -43,7 +43,7 @@ func SocketPath() (string, error) {
 		return "", unavailable
 	}
 	dir, err := os.Stat(filepath.Dir(socket))
-	if err != nil || dir.Mode().Perm()&0077 != 0 {
+	if err != nil || !dir.IsDir() || dir.Mode().Perm()&0077 != 0 {
 		return "", unavailable
 	}
 	return socket, nil
@@ -53,6 +53,10 @@ func exchange(ctx context.Context, path string, body []byte) ([]byte, error) {
 	socket, err := SocketPath()
 	if err != nil {
 		return nil, err
+	}
+	info, err := os.Lstat(socket)
+	if err != nil || info.Mode()&os.ModeSocket == 0 {
+		return nil, unavailable
 	}
 	transport := http.Transport{
 		DisableKeepAlives: true,

@@ -3,6 +3,7 @@ package handler
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"net"
 	"net/http"
 	"os"
@@ -158,6 +159,7 @@ func intentDeliveryFixture(t *testing.T) (baselineWikiFixture, string) {
 }
 
 func TestIntentDeliveryAfterCommit(t *testing.T) {
+	t.Setenv(replay.SocketEnv, "")
 	f, pr := intentDeliveryFixture(t)
 	body := "## [BR-1] One\nPolicy" + localActivation(t)
 	f.fullWrite("session", "rules", 3, body)
@@ -177,6 +179,23 @@ func TestIntentDeliveryAfterCommit(t *testing.T) {
 	response := testutil.Call(t, testHandler.wikiAgent(testHandler.readIntent), f.request("member", "GET", "/baseline/intent-checks/"+first, nil, map[string]string{"checkId": first})).Want(200)
 	if !strings.Contains(response.Body.String(), `"validity":["stale_patch","stale_contract"]`) {
 		t.Fatal(response.Body)
+	}
+
+	// The recovery probe must not hold the project write lock.
+	probed := make(chan error, 1)
+	serveIntentVerifier(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, err := testPool.Exec(r.Context(), "SELECT id FROM project WHERE id=$1 FOR UPDATE NOWAIT", f.project)
+		probed <- err
+		w.WriteHeader(http.StatusServiceUnavailable)
+	}))
+	testHandler.checkReviewSnapshot(t.Context(), parseUUID(testWorkspaceID), parseUUID(pr))
+	select {
+	case err := <-probed:
+		if err != nil {
+			t.Fatal(err)
+		}
+	default:
+		t.Fatal("no recovery probe")
 	}
 }
 
@@ -560,14 +579,73 @@ func TestIntentRejectClientEvidence(t *testing.T) {
 	}
 }
 
-func TestIntentFailedReplayRetry(t *testing.T) {
+func intentReplayFixture(t *testing.T, project, output string) (dir, head, tree string) {
+	t.Helper()
 	if _, err := os.Stat("/bin/sh"); err != nil {
 		t.Skip("requires a POSIX shell")
 	}
+	dir = t.TempDir()
+	repo := filepath.Join(dir, testWorkspaceID, project, replay.Digest([]byte("owner/repo")))
+	if err := os.MkdirAll(filepath.Dir(repo), 0755); err != nil {
+		t.Fatal(err)
+	}
+	git := func(args ...string) string {
+		t.Helper()
+		cmd := exec.CommandContext(t.Context(), "git", args...)
+		cmd.Dir = dir
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatal(err, string(out))
+		}
+		return strings.TrimSpace(string(out))
+	}
+	git("init", "--separate-git-dir", repo)
+	if err := os.WriteFile(filepath.Join(dir, "server"), []byte("test"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	git("add", "server")
+	tree = git("write-tree")
+	head = git("-c", "user.name=Test", "-c", "user.email=test@example.com", "commit-tree", tree, "-m", "test")
+	script := `#!/bin/sh
+echo "$1" >> "$MULTICA_INTENT_MIRRORS/actions"
+[ "$1" = run ] || exit 0
+` + output
+	if err := os.WriteFile(filepath.Join(dir, "podman"), []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
+	t.Setenv("VDMJ_JAR", "")
+	serveIntentVerifier(t, replay.Verifier())
+	t.Setenv("MULTICA_INTENT_MIRRORS", dir)
+	t.Setenv("MULTICA_INTENT_IMAGE", "fixture@sha256:"+strings.Repeat("f", 64))
+	return dir, head, tree
+}
+
+func TestIntentArchiveCommit(t *testing.T) {
+	in, _, readings := intentSample(t)
+	output := intentJSON(replay.Capture{Readings: readings, Used: replay.Resources{DB: 1}})
+	_, head, tree := intentReplayFixture(t, testWorkspaceID, "echo '"+string(output)+"'")
+	rt, err := replay.Probe(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	attempt := replay.Attempt{Runtime: rt, Token: "test"}
+	collect := func(sha string) (replay.Capture, error) {
+		return attempt.Collect(t.Context(), testWorkspaceID, testWorkspaceID, replay.Patch{Repository: "owner/repo", Commit: sha}, in.Manifest)
+	}
+	if _, err := collect(tree); err == nil || err.Error() != "unexpected_archive_commit" {
+		t.Fatal("tree accepted as commit", err)
+	}
+	if got, err := collect(head); err != nil || got.Commit != head || !reflect.DeepEqual(got.Readings, readings) {
+		t.Fatal(got, err)
+	}
+}
+
+func TestIntentFailedReplayRetry(t *testing.T) {
 	body := activationSection(t)
-	for _, tc := range []struct{ name, script string }{
-		{"nonzero", `echo '{"used":{"cpu_ms":5,"memory_mib":10,"db_runs":1}}'; exit 1`},
-		{"invalid output", `echo '{"used":{"cpu_ms":0,"memory_mib":0,"db_runs":0}}'`},
+	for _, tc := range []struct{ name, script, failure string }{
+		{"nonzero", `echo '{"used":{"cpu_ms":5,"memory_mib":10,"db_runs":1}}'; exit 1`, "isolated_replay_failed"},
+		{"invalid output", `echo '{"used":{"cpu_ms":0,"memory_mib":0,"db_runs":0}}'`, "invalid_fixture_output"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			a := newWikiAgentFixture(t)
@@ -576,39 +654,7 @@ func TestIntentFailedReplayRetry(t *testing.T) {
 			a.start()
 			issue := dbfx.Issue(t, "Replay", testutil.Cols{"project_id": a.project})
 			dbfx.Insert(t, "project_resource", testutil.Cols{"project_id": a.project, "workspace_id": testWorkspaceID, "resource_type": "github_repo", "resource_ref": `{"url":"https://github.com/owner/repo"}`, "position": 0})
-			dir := t.TempDir()
-			repo := filepath.Join(dir, testWorkspaceID, a.project, replay.Digest([]byte("owner/repo")))
-			if err := os.MkdirAll(filepath.Dir(repo), 0755); err != nil {
-				t.Fatal(err)
-			}
-			git := func(args ...string) string {
-				t.Helper()
-				cmd := exec.CommandContext(t.Context(), "git", args...)
-				cmd.Dir = dir
-				out, err := cmd.CombinedOutput()
-				if err != nil {
-					t.Fatal(err, string(out))
-				}
-				return strings.TrimSpace(string(out))
-			}
-			git("init", "--separate-git-dir", repo)
-			if err := os.WriteFile(filepath.Join(dir, "server"), []byte("test"), 0644); err != nil {
-				t.Fatal(err)
-			}
-			git("add", "server")
-			head := git("-c", "user.name=Test", "-c", "user.email=test@example.com", "commit-tree", git("write-tree"), "-m", "test")
-			script := `#!/bin/sh
-echo "$1" >> "$MULTICA_INTENT_MIRRORS/actions"
-[ "$1" = run ] || exit 0
-` + tc.script
-			if err := os.WriteFile(filepath.Join(dir, "podman"), []byte(script), 0700); err != nil {
-				t.Fatal(err)
-			}
-			t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
-			t.Setenv("VDMJ_JAR", "")
-			serveIntentVerifier(t, replay.Verifier())
-			t.Setenv("MULTICA_INTENT_MIRRORS", dir)
-			t.Setenv("MULTICA_INTENT_IMAGE", "fixture@sha256:"+strings.Repeat("f", 64))
+			dir, head, _ := intentReplayFixture(t, a.project, tc.script)
 			legacyRequest := replay.Resources{Wall: 1, CPU: 1, Memory: 1, DB: 8}
 			req := map[string]any{"schema": "intent.v1", "request_id": "first", "page_slug": "rules", "section": "BR-4", "revision_number": 1, "lanes": []string{"implementation"}, "candidate_markdown": body, "patch_ref": map[string]string{"issue_id": issue, "commit_sha": head}, "requested": legacyRequest}
 			a.call("agent", "POST", "/intent-checks", req).Want(202)
@@ -632,7 +678,7 @@ echo "$1" >> "$MULTICA_INTENT_MIRRORS/actions"
 			if len(out.Results) != 1 || len(out.Results[0].Observations) != 0 || len(out.Results[0].Findings) != 1 || out.Results[0].Findings[0].Status != "unverified" {
 				t.Fatal(out.Results)
 			}
-			if tools := out.Results[0].Tools; tools["collection_usage"] != "unavailable" || tools["wall_ms"] == nil || tools["collection_error"] == nil {
+			if tools := out.Results[0].Tools; tools["collection_usage"] != "unavailable" || tools["wall_ms"] == nil || tools["collection_error"] != tc.failure {
 				t.Fatal(tools)
 			}
 		})
@@ -652,7 +698,7 @@ func TestIntentToolRecovery(t *testing.T) {
 		t.Skip("set VDMJ_JAR to test recovery with the pinned model tool")
 	}
 	serveIntentVerifier(t, replay.Verifier())
-	body := localActivation(t)
+	body := strings.Replace(localActivation(t), `"traces":`, `"quint":null,"traces":`, 1)
 	t.Setenv("VDMJ_JAR", "")
 	f, pr := intentDeliveryFixture(t)
 	f.fullWrite("session", "rules", 3, "## [BR-1] One\n"+body)
@@ -951,5 +997,68 @@ func TestIntentMultipleRequests(t *testing.T) {
 		AND r.findings @> '[{"status":"in_scope_pass"}]' AND r.tools ? 'wall_ms'
 		AND r.tools->'model'->'used' ?& array['cpu_ms','memory_mib']`, a.project); n != len(ids) {
 		t.Fatalf("got %d completed checks with diagnostics for %d requests", n, len(ids))
+	}
+}
+
+func TestIntentReceipts(t *testing.T) {
+	for _, tc := range []struct{ name, reason string }{
+		{"valid", ""}, {"null quint", ""},
+		{"spec_sha256", "invalid_model_receipt"}, {"event_sha256", "invalid_model_receipt"},
+		{"vdmj", "invalid_model_receipt"}, {"quint", "invalid_model_receipt"},
+		{"commit", "invalid_collection_receipt"}, {"missing step", "incomplete_fixture_readings"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			in, evals, readings := intentSample(t)
+			tools := map[string]string{"spec_sha256": in.Spec, "event_sha256": in.Events, "vdmj": "4.7.0", "quint": "0.35.1"}
+			patch := replay.Patch{Commit: strings.Repeat("a", 40)}
+			capture := replay.Capture{Commit: patch.Commit, Readings: readings, Used: replay.Resources{DB: 1}}
+			switch tc.name {
+			case "commit":
+				capture.Commit = strings.Repeat("b", 40)
+			case "missing step":
+				capture.Readings.Observations = readings.Observations[1:]
+			case "null quint":
+				in.Scenario.Quint = json.RawMessage("null")
+				delete(tools, "quint")
+			case "spec_sha256", "event_sha256":
+				tools[tc.name] = "unrelated"
+			case "vdmj", "quint":
+				delete(tools, tc.name)
+			}
+			v := replay.Verifier()
+			serveIntentVerifier(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/runtime" {
+					v.ServeHTTP(w, r)
+					return
+				}
+				raw, _ := io.ReadAll(r.Body)
+				w.Header().Set("Intent-Request", replay.Digest(raw))
+				if r.URL.Path == "/collect" {
+					json.NewEncoder(w).Encode(capture)
+					return
+				}
+				json.NewEncoder(w).Encode(map[string]any{"evaluations": evals, "controls": map[string]bool{"passed": true}, "tools": tools})
+			}))
+			row := db.ProjectIntentCheck{Input: intentJSON(in), Contract: []byte("{}"), Patch: intentJSON(patch)}
+			rec := testHandler.executeIntent(t.Context(), row)
+			var got []replay.Finding
+			if err := json.Unmarshal(rec.Findings, &got); err != nil {
+				t.Fatal(err)
+			}
+			if tc.reason != "" {
+				if len(got) != 1 || got[0].Status != "unverified" || got[0].Reason != tc.reason {
+					t.Fatal(got)
+				}
+				return
+			}
+			if len(got) != len(in.Scenario.Traces) {
+				t.Fatal(got)
+			}
+			for _, f := range got {
+				if f.Status != "in_scope_pass" {
+					t.Fatal(f)
+				}
+			}
+		})
 	}
 }

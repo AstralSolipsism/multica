@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -221,21 +222,30 @@ func (h *Handler) requestIntent(w http.ResponseWriter, r *http.Request, a *wikiA
 		params.IssueID = req.Patch.Issue
 		params.Patch = intentJSON(patch)
 	}
-	check, created, err := h.saveIntent(ctx, a.q, params, in, intentContract{Origin: origin, Obligations: []clauses.Clause{}})
+	check, dispatch, err := h.saveIntent(ctx, a.q, params, in, intentContract{Origin: origin, Obligations: []clauses.Clause{}})
 	if err != nil {
 		return err
 	}
 	if err = a.tx.Commit(ctx); err != nil {
 		return err
 	}
-	if created {
-		h.startIntent(check)
+	if dispatch {
+		check, err = h.startIntent(ctx, check, intentProbe(ctx))
+		if err != nil {
+			return err
+		}
 	}
 	writeJSON(w, 202, intentReceipt(check, false))
 	return nil
 }
 
-func intentRecovered(ctx context.Context, last db.ProjectIntentResult) (bool, error) {
+// Share a lazy recovery probe across a delivery batch. Each dispatched
+// attempt still pins its own runtime before collecting any evidence.
+func intentProbe(ctx context.Context) func() (replay.Runtime, error) {
+	return sync.OnceValues(func() (replay.Runtime, error) { return replay.Probe(ctx) })
+}
+
+func intentRecovered(last db.ProjectIntentResult, probe func() (replay.Runtime, error)) (bool, error) {
 	var info struct {
 		Runtime         replay.Runtime `json:"runtime"`
 		Unavailable     bool           `json:"runtime_unavailable"`
@@ -255,7 +265,7 @@ func intentRecovered(ctx context.Context, last db.ProjectIntentResult) (bool, er
 	if !info.Unavailable && info.Environment == "" && !failed {
 		return false, nil
 	}
-	rt, err := replay.Probe(ctx)
+	rt, err := probe()
 	if err != nil {
 		return false, nil
 	}
@@ -313,14 +323,8 @@ func (h *Handler) saveIntent(ctx context.Context, q *db.Queries, p db.CreateInte
 			return old, false, nil
 		}
 	case "finished":
-		results, err := q.IntentResults(ctx, db.IntentResultsParams{WorkspaceID: p.WorkspaceID, ProjectID: p.ProjectID, CheckID: old.ID})
-		if err != nil || len(results) == 0 {
-			return old, false, err
-		}
-		recovered, err := intentRecovered(ctx, results[len(results)-1])
-		if err != nil || !recovered {
-			return old, false, err
-		}
+		// Defer recovery until after the project lock has been released.
+		return old, true, nil
 	default:
 		// This includes immutable pending and denied requests from older versions.
 		return old, false, nil
@@ -439,7 +443,7 @@ func (h *Handler) scheduleIntent(ctx context.Context, ws pgtype.UUID, pr db.List
 		return err
 	}
 	snapshot := clauses.SnapshotDigest(items)
-	var queued []db.ProjectIntentCheck
+	var pending []db.ProjectIntentCheck
 	for _, item := range items {
 		in, declared := freezeIntent(item.Body)
 		if !declared {
@@ -452,21 +456,24 @@ func (h *Handler) scheduleIntent(ctx context.Context, ws pgtype.UUID, pr db.List
 		}
 		origin := intentOrigin{Project: project, Page: v.PageID, Slug: v.Slug, Section: item.SectionAnchor, Revision: v.RevisionID, Number: v.RevisionNumber, Clause: v.ClauseID, Version: version, Semantic: v.SemanticVersionID}
 		p := db.CreateIntentCheckParams{WorkspaceID: ws, ProjectID: pr.ProjectID, Scene: "delivery", Audience: "project", ClauseID: v.ClauseID, IssueID: pr.IssueID, Patch: intentJSON(intentPatch(pr))}
-		row, created, err := h.saveIntent(ctx, s.q, p, in, intentContract{Origin: origin, Snapshot: snapshot, Obligations: items})
+		row, dispatch, err := h.saveIntent(ctx, s.q, p, in, intentContract{Origin: origin, Snapshot: snapshot, Obligations: items})
 		if err != nil {
 			return err
 		}
-		if created {
-			queued = append(queued, row)
+		if dispatch {
+			pending = append(pending, row)
 		}
 	}
 	if err = s.tx.Commit(ctx); err != nil {
 		return err
 	}
-	for _, row := range queued {
-		h.startIntent(row)
+	probe := intentProbe(ctx)
+	for _, row := range pending {
+		if _, startErr := h.startIntent(ctx, row, probe); startErr != nil {
+			err = errors.Join(err, startErr)
+		}
 	}
-	return nil
+	return err
 }
 
 func (h *Handler) intentValidity(ctx context.Context, s *engineeringState, row db.ProjectIntentCheck) ([]string, error) {
@@ -690,15 +697,33 @@ func intentPhase(ctx context.Context, q *db.Queries, row db.ProjectIntentCheck, 
 	return q.SetIntentPhase(ctx, db.SetIntentPhaseParams{WorkspaceID: row.WorkspaceID, ProjectID: row.ProjectID, ID: row.ID, Phase: next, Previous: row.Phase, UpdatedAt: row.UpdatedAt})
 }
 
-func (h *Handler) startIntent(row db.ProjectIntentCheck) {
-	if row.Phase != "queued" {
-		return
+func (h *Handler) startIntent(ctx context.Context, row db.ProjectIntentCheck, probe func() (replay.Runtime, error)) (db.ProjectIntentCheck, error) {
+	if row.Phase == "finished" {
+		results, err := h.Queries.IntentResults(ctx, db.IntentResultsParams{WorkspaceID: row.WorkspaceID, ProjectID: row.ProjectID, CheckID: row.ID})
+		if err != nil || len(results) == 0 {
+			return row, err
+		}
+		recovered, err := intentRecovered(results[len(results)-1], probe)
+		if err != nil || !recovered {
+			return row, err
+		}
+		// Another request may have retried during the probe. Only the
+		// original finished version can transition back to queued.
+		queued, err := intentPhase(ctx, h.Queries, row, "queued")
+		if errors.Is(err, pgx.ErrNoRows) {
+			return h.Queries.GetIntentCheck(ctx, db.GetIntentCheckParams{WorkspaceID: row.WorkspaceID, ProjectID: row.ProjectID, ID: row.ID})
+		}
+		if err != nil {
+			return row, err
+		}
+		row = queued
 	}
 	go func() {
 		if err := h.runIntent(context.Background(), row); err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			slog.Warn("intent execution unavailable", "check_id", row.ID, "err", err)
 		}
 	}()
+	return row, nil
 }
 
 // Only the winning queued -> running transition may dispatch work. No project
@@ -870,7 +895,8 @@ func (h *Handler) executeIntent(ctx context.Context, row db.ProjectIntentCheck) 
 		VDMJ   string `json:"vdmj"`
 		Quint  string `json:"quint"`
 	}
-	if json.Unmarshal(model.Tools, &provenance) != nil || provenance.Spec != in.Spec || provenance.Events != in.Events || provenance.VDMJ == "" || len(in.Scenario.Quint) > 0 && provenance.Quint == "" {
+	requiresQuint := len(in.Scenario.Quint) > 0 && !rawJSONNull(in.Scenario.Quint)
+	if json.Unmarshal(model.Tools, &provenance) != nil || provenance.Spec != in.Spec || provenance.Events != in.Events || provenance.VDMJ == "" || requiresQuint && provenance.Quint == "" {
 		rec.Findings = intentJSON(replay.Unverified(in.Lanes, "invalid_model_receipt"))
 		return rec
 	}

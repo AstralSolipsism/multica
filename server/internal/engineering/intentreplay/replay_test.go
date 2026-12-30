@@ -1,9 +1,15 @@
 package intentreplay
 
 import (
+	"bytes"
 	"encoding/json"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"slices"
 	"testing"
+
+	"github.com/google/uuid"
 )
 
 func TestRejectLateObservation(t *testing.T) {
@@ -75,10 +81,72 @@ func TestSpecObservation(t *testing.T) {
 	check("in_scope_pass", "mismatch")
 	ev.Accepted = new(true)
 	check("in_scope_pass", "in_scope_pass")
+	got := Compare(in, []Evaluation{ev}, Readings{Failure: "archive_unavailable"}, true)
+	if len(got) != 2 || got[0].Status != "in_scope_pass" || got[1].Status != "unverified" || got[1].Reason != "archive_unavailable" {
+		t.Fatal(got)
+	}
 	ev.Steps[1].Expected = []int{}
 	check("unverified", "unverified")
 	in.Scenario.Adapter = ""
 	if Collection(Patch{}, in.Manifest, "test") != "" {
 		t.Fatal("unknown adapter fell back to activation")
+	}
+}
+
+func TestSocketPath(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	path := filepath.Join(dir, "v")
+	t.Setenv(SocketEnv, path)
+	if err := os.Chmod(dir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := SocketPath(); err == nil {
+		t.Fatal("accepted shared directory")
+	}
+	if err := os.Chmod(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := SocketPath(); err != nil || got != path {
+		t.Fatal(got, err)
+	}
+	t.Setenv(SocketEnv, "v")
+	if _, err := SocketPath(); err == nil {
+		t.Fatal("accepted relative socket")
+	}
+}
+
+func TestVerifierRejectsInvalidAttempts(t *testing.T) {
+	v := Verifier()
+	post := func(path string, body []byte) *httptest.ResponseRecorder {
+		w := httptest.NewRecorder()
+		v.ServeHTTP(w, httptest.NewRequest("POST", path, bytes.NewReader(body)))
+		return w
+	}
+	var rt Runtime
+	if err := json.Unmarshal(post("/runtime", nil).Body.Bytes(), &rt); err != nil {
+		t.Fatal(err)
+	}
+	stale := rt
+	stale.ID = uuid.NewString()
+	id := uuid.NewString()
+	for _, tc := range []struct {
+		attempt            Attempt
+		workspace, project string
+		status             int
+	}{
+		{Attempt{stale, "token"}, id, id, 409},
+		{Attempt{rt, ""}, id, id, 409},
+		{Attempt{rt, "token"}, "../escape", id, 400},
+		{Attempt{rt, "token"}, id, "../escape", 400},
+	} {
+		input, _ := json.Marshal(collectionRequest{Workspace: tc.workspace, Project: tc.project})
+		body, err := json.Marshal(invocation{tc.attempt, input})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if w := post("/collect", body); w.Code != tc.status {
+			t.Fatalf("%s returned %d, want %d", body, w.Code, tc.status)
+		}
 	}
 }
