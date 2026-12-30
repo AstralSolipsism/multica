@@ -1,7 +1,6 @@
 import { useState } from "react";
 import { useInfiniteQuery, useQueries, useQuery } from "@tanstack/react-query";
 import { ApiError } from "@multica/core/api";
-import { useConfirmIntent } from "@multica/core/projects/mutations";
 import {
   intentChecksOptions, intentModelOptions, intentReportOptions,
   type IntentScope, type IntentTarget, type IntentReceipt, type IntentReport,
@@ -24,23 +23,13 @@ function Unavailable({ error, retry }: { error: Error; retry: () => void }) {
   </div>;
 }
 
-function Receipt({ scope, item, canConfirm }: { scope: IntentScope; item: IntentReceipt; canConfirm: boolean }) {
+function Receipt({ item }: { item: IntentReceipt }) {
   const { t } = useT("engineering");
-  const confirm = useConfirmIntent(scope, item.check_id);
-  const pending = item.phase === "pending_confirmation";
+  const historical = item.phase === "pending_confirmation" || item.phase === "denied";
   return <div className="space-y-2 rounded-lg border p-3 text-caption">
     <p className="font-medium">{t($ => $.intent[item.scene])} · {t($ => $.intent[item.phase])} · {item.check_id}</p>
-    <p>{item.reason} {item.recovery_action}</p>
-    {pending && <>
-      <p>{t($ => $.intent.once)}</p>
-      {item.budget && <p className="font-mono">{display(item.budget.scope)} · {display(item.budget.requested)} · {item.budget.exceeded.join(", ")}</p>}
-      {item.can_confirm && canConfirm && <div className="flex gap-2">
-        {(["approve", "deny"] as const).map(action =>
-          <Button key={action} variant="outline" size="sm" disabled={confirm.isPending || confirm.isSuccess}
-            onClick={() => confirm.mutate({ action, input_sha256: item.input_sha256 })}>{t($ => $.intent[action])}</Button>)}
-      </div>}
-      {confirm.error && <Unavailable error={confirm.error} retry={() => confirm.reset()} />}
-    </>}
+    {historical ? <p>{item.scene === "delivery" ? t($ => $.intent.newDelivery) : t($ => $.intent.newRequest)}</p>
+      : (item.reason || item.recovery_action) && <p>{item.reason} {item.recovery_action}</p>}
   </div>;
 }
 
@@ -69,8 +58,8 @@ function Findings({ report }: { report: IntentReport }) {
   </section>)}</>;
 }
 
-function Report({ scope, id, target, reuse, bound }: {
-  scope: IntentScope; id: string; target: IntentTarget; reuse: boolean; bound: boolean;
+function Report({ scope, id, target, reuse }: {
+  scope: IntentScope; id: string; target: IntentTarget; reuse: boolean;
 }) {
   const { t } = useT("engineering");
   const q = useQuery(intentReportOptions(scope, id));
@@ -80,8 +69,7 @@ function Report({ scope, id, target, reuse, bound }: {
   if (contract.origin.page_slug !== target.page_slug || contract.origin.section !== target.section)
     return <p>{t($ => $.intent.unavailable)}</p>;
   return <>
-    <Receipt scope={scope} item={receipt} canConfirm={!validity.length &&
-      (receipt.scene === "delivery" || (bound && receipt.scene === "investigation"))} />
+    <Receipt item={receipt} />
     <div className="text-caption">
       {contract.origin.page_slug}#{contract.origin.section} · {[
         t($ => $.wiki.versionPill, { number: contract.origin.revision_number }), contract.schema, contract.policy,
@@ -99,26 +87,20 @@ function Report({ scope, id, target, reuse, bound }: {
   </>;
 }
 
-function actionable(item: IntentReceipt) {
-  return item.phase === "pending_confirmation" && item.can_confirm;
-}
-
 export function useReceipts(scope: IntentScope, target: IntentTarget | undefined, ids: string[] | undefined,
-  investigate: boolean, open: boolean) {
-  const queries = target && (open || (investigate && !scope.turn)) ? [intentModelOptions(scope, target)] : [];
+  open: boolean) {
+  const queries = target && open ? [intentModelOptions(scope, target)] : [];
   const [model] = useQueries({ queries });
   const clause = model?.isSuccess ? model.data.origin.clause_id : undefined;
   const checks = useInfiniteQuery({
     ...intentChecksOptions(scope, scope.turn ? { task_id: scope.turn } : { clause_id: clause }),
     enabled: !!target && (!!scope.turn || !!clause),
   });
-  const items = checks.isSuccess ? checks.data.pages.flatMap(page => page.items).filter(item => {
-    if (item.scene === "delivery") return !scope.turn;
-    return item.scene === "investigation" && investigate && (actionable(item) || ids?.includes(item.check_id));
-  }) : [];
-  const pending = items.find(actionable);
+  const items = checks.isSuccess ? checks.data.pages.flatMap(page => page.items).filter(item =>
+    scope.turn ? item.scene === "investigation" && ids?.includes(item.check_id) : item.scene === "delivery"
+  ) : [];
   const finished = scope.turn ? items.filter(item => item.phase === "finished").map(item => item.check_id) : [];
-  return { model, clause, checks, items, pending, finished, ids, investigate };
+  return { model, clause, checks, items, finished };
 }
 
 export function Evidence({ scope, target, evidence, reuse }: {
@@ -127,14 +109,14 @@ export function Evidence({ scope, target, evidence, reuse }: {
   const { t } = useT("engineering");
   const [delivery, showDelivery] = useState(false);
   const [selected, select] = useState("");
-  const { model, clause, ids } = evidence;
+  const { model, clause } = evidence;
   const deliveries = useInfiniteQuery({
     ...intentChecksOptions(scope, { clause_id: clause }), enabled: delivery && !!clause,
   });
   const list = delivery ? deliveries : evidence.checks;
   const items = !delivery ? evidence.items : deliveries.isSuccess
     ? deliveries.data.pages.flatMap(page => page.items).filter(item => item.scene === "delivery") : [];
-  const active = items.find(r => r.check_id === selected) ?? items.find(actionable) ?? items[0];
+  const active = items.find(r => r.check_id === selected) ?? items[0];
   return <div className="space-y-3">
     {scope.turn && <div className="flex gap-2">
       {(["investigation", "delivery"] as const).map(scene => <Button key={scene} size="xs" variant="outline"
@@ -155,9 +137,6 @@ export function Evidence({ scope, target, evidence, reuse }: {
         aria-pressed={r === active} onClick={() => select(r.check_id)}>{t($ => $.intent[r.phase])} · {r.check_id.slice(0, 8)}</Button>)}
       {list.hasNextPage && <Button size="xs" variant="ghost" onClick={() => void list.fetchNextPage()}>{t($ => $.actions.expand)}</Button>}
     </div>
-    {/* An uncited confirmation grants access to the redacted receipt only. */}
-    {active && (active.scene === "investigation" && !ids?.includes(active.check_id)
-      ? <Receipt key={active.check_id} scope={scope} item={active} canConfirm />
-      : <Report key={active.check_id} scope={scope} id={active.check_id} target={target} reuse={reuse} bound={evidence.investigate} />)}
+    {active && <Report key={active.check_id} scope={scope} id={active.check_id} target={target} reuse={reuse} />}
   </div>;
 }

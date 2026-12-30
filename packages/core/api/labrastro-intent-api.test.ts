@@ -69,16 +69,11 @@ it("keeps sparse and future findings readable but rejects a report for another c
   await expect(read()).rejects.toMatchObject(invalid);
 });
 
-it("confirms only the selected check and input together", async () => {
-  const queued = { ...receipt, phase: "queued", can_confirm: false };
-  const fetch = responses(queued, { ...queued, check_id: "other" }, { ...queued, input_sha256: "other" });
-  const input = { action: "approve", input_sha256: "digest" } as const;
-  const confirm = () => client.confirmIntentCheck("ws", "project", "check", input);
-  await expect(confirm()).resolves.toMatchObject(queued);
-  const [url, options] = fetch.mock.calls[0]!;
-  expect(url.endsWith("/intent-checks/check/confirm")).toBe(true);
-  expect(new Headers(options.headers).get("X-Workspace-ID")).toBe("ws");
-  expect(JSON.parse(options.body)).toEqual(input);
-  await expect(confirm()).rejects.toMatchObject(invalid);
-  await expect(confirm()).rejects.toMatchObject(invalid);
+it("reads old receipts without enabling retired actions", async () => {
+  const fetch = responses({ items: [receipt] });
+  const page = await client.listIntentChecks("ws", "project", {}, signal);
+  expect(page.items[0]).toMatchObject({ phase: "pending_confirmation", check_id: "check" });
+  expect(page.items[0]).not.toHaveProperty("can_confirm");
+  expect(client).not.toHaveProperty("confirmIntentCheck");
+  expect(new Headers(fetch.mock.calls[0]![1].headers).get("X-Workspace-ID")).toBe("ws");
 });
