@@ -688,6 +688,8 @@
     "hint": "Solo se publicarán las conclusiones que selecciones."
   },
   "testEvidence": {
+    "report": "Informe original",
+    "version": "Versión de la cláusula",
     "reference": "Referencia",
     "review_attested": "Confirmación de revisión",
     "ci": "Comprobación de CI",

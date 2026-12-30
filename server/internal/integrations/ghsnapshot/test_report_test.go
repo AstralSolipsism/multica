@@ -15,11 +15,17 @@ import (
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
 )
 
+const collectorJob = "suite"
+const collectorWorkflow = ".github/workflows/ci.yml"
+
+var testSource = reportSource{Workflow: collectorWorkflow, Artifact: "cases", Format: "go", Files: []string{"scripts/test-go-evidence.go", ".github/workflows/actions.lock"}, Prefixes: []string{"x_test.go::"}}
+
 func TestCollectorProvenance(t *testing.T) {
 	sha := strings.Repeat("a", 40)
 	var pr restPullRequest
+	pr.Base.Repo.DefaultBranch = "main"
 	pr.Head.SHA, pr.Base.SHA, pr.Base.Ref, pr.MergeCommit = "h", "b", "main", sha
-	check := restCheckRun{ID: 7, Status: "completed", Conclusion: "success"}
+	check := restCheckRun{Name: collectorJob, ID: 7, Status: "completed", Conclusion: "success"}
 	check.CheckSuite.ID = 3
 	var buf bytes.Buffer
 	z := zip.NewWriter(&buf)
@@ -27,7 +33,7 @@ func TestCollectorProvenance(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	fmt.Fprintf(f, `{"pr":"2","run_id":"9","attempt":"1","commit_sha":%q,"head_sha":"h","base_sha":"b","environment":{"GOVERSION":"go","GOOS":"linux","GOARCH":"amd64"},"cases":[{"test":"x.go::TestX","case_id":"p::TestX"}]}`, sha)
+	fmt.Fprintf(f, `{"pr":"2","run_id":"9","attempt":"1","commit_sha":%q,"head_sha":"h","base_sha":"b","environment":{"toolchain":"go","target":"linux/amd64"},"cases":[{"test":"x_test.go::TestX","case_id":"p::TestX"}]}`, sha)
 	if err := z.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -41,6 +47,8 @@ func TestCollectorProvenance(t *testing.T) {
 		{"other check", "unverified_workflow"},
 		{"missing run", "unverified_workflow"},
 		{"wrong attempt", "unverified_workflow"},
+		{"sibling retried", ""},
+		{"other upload", "report_unavailable"},
 		{"wrong base parent", "unverified_checkout"},
 		{"collector changed", "untrusted_collector"},
 	} {
@@ -64,7 +72,7 @@ func TestCollectorProvenance(t *testing.T) {
 				checkID = 8
 			case "missing run":
 				runID = 0
-			case "wrong attempt":
+			case "wrong attempt", "sibling retried":
 				attempt++
 			case "wrong base parent":
 				parent = "old"
@@ -81,11 +89,21 @@ func TestCollectorProvenance(t *testing.T) {
 						w.WriteHeader(jobStatus)
 						return
 					}
-					fmt.Fprintf(w, `{"run_id":%d,"run_attempt":1,"check_run_url":"https://api.github.com/repos/o/r/check-runs/%d"}`, runID, checkID)
+					fmt.Fprintf(w, `{"name":"suite","steps":[{"name":"Publish test evidence","conclusion":"success","started_at":"2026-01-01T00:00:00Z","completed_at":"2026-01-01T00:00:10Z"}],"run_id":%d,"run_attempt":1,"check_run_url":"https://api.github.com/repos/o/r/check-runs/%d"}`, runID, checkID)
 				case "/actions/runs/9":
 					fmt.Fprintf(w, `{"id":9,"run_attempt":%d,"head_sha":"h","event":"pull_request","check_suite_id":3,"path":%q,"pull_requests":[]}`, attempt, collectorWorkflow)
+				case "/actions/runs/9/jobs":
+					latest := 10
+					if tc.name == "sibling retried" {
+						latest = 7
+					}
+					fmt.Fprintf(w, `{"total_count":1,"jobs":[{"id":%d,"name":"suite"}]}`, latest)
 				case "/actions/runs/9/artifacts":
-					fmt.Fprint(w, `{"total_count":1,"artifacts":[{"id":42,"name":"labrastro-go-9-1"}]}`)
+					created := "2026-01-01T00:00:02Z"
+					if tc.name == "other upload" {
+						created = "2026-01-01T00:20:00Z"
+					}
+					fmt.Fprintf(w, `{"total_count":1,"artifacts":[{"id":42,"name":"cases-9-1","created_at":%q}]}`, created)
 				case "/actions/artifacts/42/zip":
 					w.Write(buf.Bytes())
 				case "/git/commits/" + sha:
@@ -101,7 +119,7 @@ func TestCollectorProvenance(t *testing.T) {
 				}
 			})
 			defer srv.Close()
-			got, err := newTestClient(t, srv.URL).testReport(t.Context(), 1, "/repos/o/r", 2, pull, check)
+			got, err := newTestClient(t, srv.URL).testReport(t.Context(), 1, "/repos/o/r", 2, pull, check, testSource)
 			if tc.want == "rate_limit" {
 				if _, ok := err.(*RateLimitError); !ok {
 					t.Fatalf("expected installation backoff, got %v", err)
@@ -133,13 +151,21 @@ func TestSnapshotAttemptPins(t *testing.T) {
 	}
 	store := func(check CheckContext, want applyOutcome) clauses.TestRun {
 		t.Helper()
-		snap := &PRSnapshot{HeadSHA: "h", BaseSHA: base, Contexts: []CheckContext{check}}
+		// An independent job with a higher check ID must not prevent
+		// this job from freezing, retrying, or publishing its own scope.
+		sibling := CheckContext{Name: "independent", Status: "queued", report: &clauses.TestRun{
+			RunIdentity: clauses.RunIdentity{RunID: 10, Attempt: 1, CheckID: 101, Commit: "merge"}, Reason: "check_not_passed",
+		}}
+		snap := &PRSnapshot{HeadSHA: "h", BaseSHA: base, Contexts: []CheckContext{check, sibling}}
 		if got, err := m.applySnapshot(ctx, pr.ID, snap); err != nil || got != want {
 			t.Fatalf("apply %v, want %v, err %v", got, want, err)
 		}
 		rows, err := q.ListGitHubPRCheckRunsForCompare(ctx, pr.ID)
 		var result clauses.TestRun
-		if err != nil || len(rows) != 1 || json.Unmarshal([]byte(rows[0].Execution), &result) != nil {
+		if len(rows) == 2 && rows[0].Name != collectorJob {
+			rows[0], rows[1] = rows[1], rows[0]
+		}
+		if err != nil || len(rows) != 2 || json.Unmarshal([]byte(rows[0].Execution), &result) != nil {
 			t.Fatal(rows, err)
 		}
 		return result
@@ -152,7 +178,7 @@ func TestSnapshotAttemptPins(t *testing.T) {
 			check.Conclusion = "success"
 		}
 		if reason == "" {
-			run.Cases = []clauses.TestCase{{Test: "x.go::TestX"}}
+			run.Cases = []clauses.TestCase{{Test: "x_test.go::TestX"}}
 		}
 		return store(check, want)
 	}
@@ -183,7 +209,8 @@ func TestSnapshotAttemptPins(t *testing.T) {
 	defer srv.Close()
 	var pull restPullRequest
 	pull.Base.Ref = "main"
-	failed, err := newTestClient(t, srv.URL).testReport(ctx, 1, "/repos/o/r", 2, pull, restCheckRun{ID: ready.CheckID, Status: "completed", Conclusion: "success"})
+	pull.Base.Repo.DefaultBranch = "main"
+	failed, err := newTestClient(t, srv.URL).testReport(ctx, 1, "/repos/o/r", 2, pull, restCheckRun{ID: ready.CheckID, Status: "completed", Conclusion: "success"}, testSource)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -239,11 +266,17 @@ func TestSnapshotReportScope(t *testing.T) {
 	srv := snapshotServerWithPermissions(t, map[string]string{"actions": "read", "contents": "read", "checks": "read", "statuses": "read", "pull_requests": "read"}, func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/repos/o/r/pulls/5":
-			fmt.Fprint(w, `{"base":{"sha":"target","ref":"main"},"head":{"sha":"sha1"},"mergeable":true,"mergeable_state":"clean"}`)
+			fmt.Fprint(w, `{"base":{"sha":"target","ref":"main","repo":{"default_branch":"main"}},"head":{"sha":"sha1"},"mergeable":true,"mergeable_state":"clean"}`)
 		case "/repos/o/r/commits/sha1/check-runs":
 			fmt.Fprintf(w, `{"total_count":1,"check_runs":[{"id":7,"head_sha":"sha1","name":%q,"app":{"slug":%q},"status":"completed","conclusion":"success"}]}`, collectorJob, actionsAppSlug)
 		case "/repos/o/r/commits/sha1/status":
 			fmt.Fprint(w, `{"total_count":0,"statuses":[]}`)
+		case "/repos/o/r/contents/.github/test-evidence.json":
+			if r.URL.Query().Get("ref") != "target" {
+				t.Error("configuration from patch")
+			}
+			content, _ := json.Marshal(map[string]reportSource{collectorJob: testSource})
+			json.NewEncoder(w).Encode(map[string]any{"type": "file", "content": content})
 		case "/repos/o/r/actions/jobs/7":
 			calls++
 			w.WriteHeader(403)
@@ -265,5 +298,19 @@ func TestSnapshotReportScope(t *testing.T) {
 		if ok, err := m.pinReports(t.Context(), nil, id, id, nil, snap); err != nil || !ok || snap.Contexts[0].execution != "" {
 			t.Fatal(err, snap)
 		}
+	}
+}
+
+func TestNextestCases(t *testing.T) {
+	cases, err := nextestCases([]byte(`<testsuites>
+ <testsuite name="shop::orders">
+  <testcase name="invoice::window" classname="shop::orders" timestamp="2026-01-02T03:04:05Z" time="0.125"/>
+  <testcase name="refund::window" classname="shop::orders"><skipped/></testcase>
+ </testsuite>
+ <testsuite name="shop"><testcase name="invoice::window" classname="shop"><failure/></testcase></testsuite>
+ </testsuites>`))
+	if err != nil || len(cases) != 3 || cases[0].Test != "shop::orders/invoice::window" || cases[0].Result != "pass" ||
+		cases[0].Finished.Sub(cases[0].Started).Milliseconds() != 125 || cases[1].Result != "skip" || cases[2].Test != "shop/invoice::window" || cases[2].Result != "fail" {
+		t.Fatal(err, cases)
 	}
 }

@@ -35,6 +35,16 @@ const attributed = reference.extend({
   verdict_id: z.string(), stage_kind: reviewVerdictSchema.shape.stage_kind, accepted: z.boolean(),
 });
 
+const execution = z.object({
+  run_id: z.number(), attempt: z.number(), check_run_id: z.number(), commit_sha: z.string(),
+  environment: z.record(z.string(), z.string()), report_ref: z.string(), frozen_at: z.string(),
+  case_id: z.string(), started_at: z.string(), finished_at: z.string(), result: z.string(),
+  scope: z.object({
+    target_clause_version_id: z.string(), semantic_version_id: z.string(),
+    contract_snapshot_sha256: z.string(), head_sha: z.string(), base_sha: z.string(),
+  }),
+});
+
 export const testPatchSchema = z.object({
   pull_request_id: z.string(), number: z.number(), head_sha: z.string(), base_sha: z.string(),
   contract_snapshot_sha256: z.string().optional(),
@@ -45,9 +55,11 @@ export const testPatchSchema = z.object({
     attributed.extend({ source: z.literal("reference") }),
     attributed.extend({ source: z.literal("review_attested"), actor_id: z.string(), actor_type: z.string() }),
     z.object({
-      source: z.literal("ci"), accepted: z.boolean(), clause_id: z.string(), component_fqn: z.string(), test: z.string(),
-      name: z.string(), status: z.string(), conclusion: z.string(), snapshot_fetched_at: z.string(),
-      details_url: z.string().optional(), ordinal: z.number(), c4_revision_id: z.string().optional(),
+      source: z.literal("ci"), accepted: z.boolean(), clause_id: z.string().optional(), clause_ref: z.string().optional(),
+      component_fqn: z.string().optional(), test: z.string().optional(), required_job: z.string().optional(),
+      reason: z.string().optional(), recovery_action: z.string().optional(), execution: execution.optional().catch(undefined),
+      name: z.string().optional(), status: z.string().optional(), conclusion: z.string().optional(), snapshot_fetched_at: z.string().optional(),
+      details_url: z.string().optional(), ordinal: z.number().optional(), c4_revision_id: z.string().optional(),
     }),
     z.object({ source: z.literal("unknown"), accepted: z.literal(false) }),
   ]).catch({ source: "unknown", accepted: false })).default([]),

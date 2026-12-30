@@ -204,3 +204,55 @@ without changing identities, and continue the task without waiting on it.
 
 See [GitHub's branch protection reference](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/about-protected-branches)
 and [Playwright's service lifecycle](https://playwright.dev/docs/test-webserver).
+
+## Per-case evidence for linked pull requests
+
+Keep the required CI jobs and the C4 test bindings. The GitHub App needs
+Actions and Contents read access in addition to the usual PR check permissions.
+Enroll each producer in `.github/test-evidence.json` on the default branch.
+Use the exact displayed job name, including matrix values. For example, a
+repository using nextest can add this entry to the configuration object.
+
+```json
+{
+  "native": {
+    "workflow": ".github/workflows/ci.yml",
+    "artifact": "native-cases",
+    "format": "nextest",
+    "target": "x86_64-unknown-linux-gnu",
+    "files": [".config/nextest.toml"],
+    "prefixes": ["shop::orders/"]
+  }
+}
+```
+
+- List all local collector inputs in `files`, including scripts and action
+  locks. The workflow and these files must match the base revision. Use an
+  isolated runner that keeps the report, uploader and credentials outside
+  the test process's control. Check the actual checkout against the Actions
+  merge SHA and record its two parents. Changes to the trust path take
+  effect on subsequent PRs after review and merge.
+- Each selector matches one full entry or a prefix ending in `/`. Every
+  matching job is required. Use disjoint selectors for shards and repeat a
+  selector for required environments. An optional `target` must match the
+  recorded target. Keep C4 entries stable and fully qualified.
+- For Go, collect the same uncached `go test -json` stream that decides the
+  job. See `backend-tests` and `scripts/test-go-evidence.go`. The entry is
+  `path/to/file_test.go::TestName/subtest`, the case ID is
+  `module/package::TestName/subtest`. The regular group excludes only the
+  package successfully executed in isolation.
+- For Rust, keep nextest's JUnit XML as `junit.xml`. Use the suite's binary
+  ID and full test name, e.g. `shop::orders/invoice::window`. If only console
+  output exists, configure `[profile.default.junit]` with `path = "junit.xml"`
+  and run `cargo nextest run --locked` for the existing binary tests once.
+  Keep separate doctest coverage where applicable. Include `cases.json`
+  with string fields `run_id`, `attempt`, `pr`, `commit_sha`, `base_sha`,
+  `head_sha` and an `environment` object containing the actual `toolchain`
+  and `target`. Rust cases come exclusively from the XML.
+- Use an immutable upload step named `Publish test evidence` in that job.
+  Upload the files at the archive root under a unique artifact name
+  `<artifact>-<github.run_id>-<github.run_attempt>`. Fail on missing files
+  and conflicting uploads. Sync the linked PR while checks are queued or
+  running. A first sync after completion cannot establish prior scope.
+  Inspect `test_evidence[].execution` for the frozen scope and report link,
+  or `reason` and `recovery_action` for a gap.

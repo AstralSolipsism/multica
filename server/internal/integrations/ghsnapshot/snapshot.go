@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -78,7 +80,10 @@ const (
 type restPullRequest struct {
 	MergeCommit string `json:"merge_commit_sha"`
 	Base        struct {
-		Ref string `json:"ref"`
+		Ref  string `json:"ref"`
+		Repo struct {
+			DefaultBranch string `json:"default_branch"`
+		} `json:"repo"`
 		SHA string `json:"sha"`
 	} `json:"base"`
 	UpdatedAt time.Time `json:"updated_at"`
@@ -168,6 +173,25 @@ func fetchPRSnapshot(ctx context.Context, c *Client, installationID int64, owner
 	if err != nil {
 		return nil, err
 	}
+	var sources map[string]reportSource
+	var routes map[string][]string
+	var sourceGap string
+	if q != nil && slices.ContainsFunc(runs, func(run restCheckRun) bool { return run.App.Slug == actionsAppSlug }) {
+		ids, err := q.EngineeringPRIssues(ctx, db.EngineeringPRIssuesParams{InstallationID: installationID, RepoOwner: owner, RepoName: repo, PrNumber: number})
+		if err == nil && len(ids) > 0 {
+			sources, err = c.reportSources(ctx, installationID, base, *pr)
+			if _, limited := err.(*RateLimitError); limited {
+				return nil, err
+			}
+			if err == restStatusError(http.StatusForbidden) || err == restStatusError(http.StatusUnauthorized) {
+				sourceGap = "contents_read_unavailable"
+			}
+			routes = make(map[string][]string, len(sources))
+			for name, source := range sources {
+				routes[name] = source.Prefixes
+			}
+		}
+	}
 	for _, run := range runs {
 		if _, drop := superseded[run.CheckSuite.ID]; drop {
 			continue
@@ -182,15 +206,16 @@ func fetchPRSnapshot(ctx context.Context, c *Client, installationID int64, owner
 			status, conclusion = "queued", ""
 		}
 		check := CheckContext{Name: run.Name, Status: status, Conclusion: conclusion, DetailsURL: run.DetailsURL}
-		if run.Name == collectorJob && run.App.Slug == actionsAppSlug && q != nil {
-			// Optional evidence must never suppress the ordinary check card.
-			ids, err := q.EngineeringPRIssues(ctx, db.EngineeringPRIssuesParams{InstallationID: installationID, RepoOwner: owner, RepoName: repo, PrNumber: number})
-			if err == nil && len(ids) > 0 {
-				check.report, err = c.testReport(ctx, installationID, base, number, *pr, run)
-				if err != nil {
-					return nil, err
-				}
+		if source, ok := sources[run.Name]; ok && run.App.Slug == actionsAppSlug {
+			check.report, err = c.testReport(ctx, installationID, base, number, *pr, run, source)
+			if err != nil {
+				return nil, err
 			}
+			check.report.Jobs = routes
+		} else if sourceGap != "" && run.App.Slug == actionsAppSlug {
+			// Store the installation-level gap once. There is no verified job.
+			check.report = &clauses.TestRun{Reason: sourceGap}
+			sourceGap = ""
 		}
 		snap.Contexts = append(snap.Contexts, check)
 	}
@@ -214,7 +239,7 @@ func fetchPRSnapshot(ctx context.Context, c *Client, installationID int64, owner
 	if latest.Head.SHA != snap.HeadSHA {
 		return nil, errors.New("ghsnapshot: pull request head changed during fetch")
 	}
-	if latest.Base.SHA != pr.Base.SHA || latest.Base.Ref != pr.Base.Ref {
+	if latest.Base.SHA != pr.Base.SHA || latest.Base.Ref != pr.Base.Ref || latest.Base.Repo.DefaultBranch != pr.Base.Repo.DefaultBranch || latest.MergeCommit != pr.MergeCommit {
 		for i := range snap.Contexts {
 			snap.Contexts[i].report = nil
 		}

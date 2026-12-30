@@ -688,6 +688,8 @@
     "hint": "Seules les conclusions sélectionnées seront publiées."
   },
   "testEvidence": {
+    "report": "Rapport original",
+    "version": "Version de la clause",
     "reference": "Référence",
     "review_attested": "Confirmation de revue",
     "ci": "Vérification CI",

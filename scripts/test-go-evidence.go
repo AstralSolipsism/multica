@@ -1,4 +1,4 @@
-// Record the top-level cases of a Go package. Input is the concatenation
+// Record the cases of a Go package. Input is the concatenation
 // of go env, go list and uncached go test JSON streams, never test log text.
 package main
 
@@ -19,25 +19,33 @@ func main() {
 	in := json.NewDecoder(os.Stdin)
 	var env map[string]string
 	var pkg struct {
-		ImportPath                string
+		ImportPath, Dir           string
 		TestGoFiles, XTestGoFiles []string
 	}
 	must(in.Decode(&env))
 	must(in.Decode(&pkg))
-	const dir = "server/internal/engineering/clauses/"
+	root, err := os.Getwd()
+	must(err)
+	dir, err := filepath.Rel(root, pkg.Dir)
+	must(err)
+	if !filepath.IsLocal(dir) {
+		log.Fatal("package outside checkout")
+	}
+	env["toolchain"] = env["GOVERSION"]
+	env["target"] = env["GOOS"] + "/" + env["GOARCH"]
 	files := map[string]string{}
 	for _, file := range append(pkg.TestGoFiles, pkg.XTestGoFiles...) {
 		if filepath.Base(file) != file {
 			log.Fatal("invalid file")
 		}
-		src, err := parser.ParseFile(token.NewFileSet(), dir+file, nil, parser.SkipObjectResolution)
+		src, err := parser.ParseFile(token.NewFileSet(), filepath.Join(dir, file), nil, parser.SkipObjectResolution)
 		must(err)
 		for _, decl := range src.Decls {
 			if f, ok := decl.(*ast.FuncDecl); ok && f.Recv == nil && strings.HasPrefix(f.Name.Name, "Test") {
 				if _, exists := files[f.Name.Name]; exists {
 					log.Fatal("ambiguous declaration")
 				}
-				files[f.Name.Name] = dir + file + "::" + f.Name.Name
+				files[f.Name.Name] = filepath.ToSlash(filepath.Join(dir, file))
 			}
 		}
 	}
@@ -53,7 +61,7 @@ func main() {
 			break
 		}
 		must(err)
-		if e.Package != pkg.ImportPath || e.Test == "" || strings.Contains(e.Test, "/") {
+		if e.Package != pkg.ImportPath || e.Test == "" {
 			continue
 		}
 		switch e.Action {
@@ -63,10 +71,14 @@ func main() {
 			}
 			starts[e.Test] = e.Time
 		case "pass", "fail", "skip":
-			if files[e.Test] == "" || starts[e.Test].IsZero() {
+			top, _, _ := strings.Cut(e.Test, "/")
+			if files[top] == "" {
+				continue
+			}
+			if starts[e.Test].IsZero() {
 				log.Fatal("unmapped case")
 			}
-			cases = append(cases, map[string]any{"test": files[e.Test], "case_id": e.Package + "::" + e.Test, "started_at": starts[e.Test], "finished_at": e.Time, "result": e.Action})
+			cases = append(cases, map[string]any{"test": files[top] + "::" + e.Test, "case_id": e.Package + "::" + e.Test, "started_at": starts[e.Test], "finished_at": e.Time, "result": e.Action})
 		}
 	}
 	must(json.NewEncoder(os.Stdout).Encode(map[string]any{

@@ -87,6 +87,10 @@ if [ "$only" = all ] || [ "$only" = regular ]; then
   packages=$(go list ./...)
   regular_packages=()
   for package in $packages; do
+    # The isolated PR step already ran this package with the race detector.
+    if [ "$only" = regular ] && [ "$package" = "${TESTED_GO_PACKAGE:-}" ]; then
+      continue
+    fi
     case "$package" in
       */cmd/migrate|*/pkg/agent|*/pkg/agent/*) ;;
       */internal/messagedelivery|*/internal/messagedelivery/*) ;;

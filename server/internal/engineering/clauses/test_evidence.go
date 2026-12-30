@@ -1,7 +1,9 @@
 package clauses
 
 import (
+	"reflect"
 	"slices"
+	"strings"
 	"time"
 )
 
@@ -96,9 +98,12 @@ type TestCase struct {
 
 type TestRun struct {
 	RunIdentity
-	Pins   []TestPin  `json:"pins"`
-	Cases  []TestCase `json:"cases"`
-	Reason string     `json:"reason,omitempty"`
+	// The complete routing table from the trusted base also names jobs
+	// absent from this snapshot. Each matching environment is required.
+	Jobs   map[string][]string `json:"jobs,omitempty"`
+	Pins   []TestPin           `json:"pins"`
+	Cases  []TestCase          `json:"cases"`
+	Reason string              `json:"reason,omitempty"`
 }
 
 type TestExecution struct {
@@ -120,11 +125,12 @@ type CheckRun struct {
 }
 
 type TestEvidence struct {
-	Execution *TestExecution `json:"execution,omitempty"`
-	Reason    string         `json:"reason,omitempty"`
-	Recovery  string         `json:"recovery_action,omitempty"`
-	Source    string         `json:"source"`
-	Accepted  bool           `json:"accepted"`
+	RequiredJob string         `json:"required_job,omitempty"`
+	Execution   *TestExecution `json:"execution,omitempty"`
+	Reason      string         `json:"reason,omitempty"`
+	Recovery    string         `json:"recovery_action,omitempty"`
+	Source      string         `json:"source"`
+	Accepted    bool           `json:"accepted"`
 	*Evidence
 	*Reviewer
 	VerdictID string `json:"verdict_id,omitempty"`
@@ -179,35 +185,100 @@ func (r PatchReviews) TestsPassed(p Patch, current bool) (bool, []TestEvidence) 
 		covered = covered && len(c.Gaps) == 0
 		evidence = append(evidence, c.Gaps...)
 		for _, item := range c.Items {
-			e := TestEvidence{Source: "ci", ClauseID: c.ID, TestItem: &item}
 			if ambiguous[item.Test] {
-				e.Reason = "ambiguous_test"
-				e.Recovery = "Declare each shared full test entry in metadata.testBindings."
-			} else {
+				covered = false
+				evidence = append(evidence, TestEvidence{Source: "ci", ClauseID: c.ID, TestItem: &item, Reason: "ambiguous_test", Recovery: "Declare each shared full test entry in metadata.testBindings."})
+				continue
+			}
+			for _, job := range p.testJobs(item.Test) {
+				e := TestEvidence{Source: "ci", ClauseID: c.ID, TestItem: &item, RequiredJob: job}
 				e.Reason = p.checkCase(&e, p.Pin(c, item), current)
+				e.Accepted = e.Reason == ""
+				if !e.Accepted {
+					e.Recovery = testRecovery(e.Reason)
+				}
+				evidence = append(evidence, e)
+				covered = covered && e.Accepted
 			}
-			e.Accepted = e.Reason == ""
-			if !e.Accepted && e.Recovery == "" {
-				e.Recovery = "Sync the trusted test report or rerun this case on the current comparison and contract."
-			}
-			evidence = append(evidence, e)
-			covered = covered && e.Accepted
 		}
 	}
 	return current && !r.MissingTestResult() && (attested || required && covered), evidence
 }
 
+func testRecovery(reason string) string {
+	switch reason {
+	case "missing_execution", "report_unavailable", "invalid_report":
+		return "Configure .github/test-evidence.json on the default branch and upload the existing job's Go cases or nextest JUnit with run metadata. Sync again."
+	case "actions_read_unavailable", "contents_read_unavailable", "report_access_denied":
+		return "Grant the GitHub App Actions and Contents read access and sync again."
+	case "unverified_workflow", "unverified_checkout", "untrusted_collector":
+		return "Use the approved workflow and collector on the current PR merge commit."
+	case "ambiguous_case", "ambiguous_run":
+		return "Disambiguate the full case or job in the trusted report configuration."
+	default:
+		return "Sync the scope before running this case on the current comparison and contract."
+	}
+}
+
+func (p Patch) testJobs(test string) []string {
+	for _, c := range p.Checks {
+		if c.StatusContext || c.Report == nil || len(c.Report.Jobs) == 0 {
+			continue
+		}
+		var jobs []string
+		for job, prefixes := range c.Report.Jobs {
+			if slices.ContainsFunc(prefixes, func(prefix string) bool {
+				return test == prefix || strings.HasSuffix(prefix, "/") && strings.HasPrefix(test, prefix)
+			}) {
+				jobs = append(jobs, job)
+			}
+		}
+		if len(jobs) > 0 {
+			slices.Sort(jobs)
+			return jobs
+		}
+		break
+	}
+	return []string{""}
+}
+
+// Only another attempt of the same workflow run and responsibility
+// supersedes a candidate. Never rank unrelated checks by database id.
 func (p Patch) checkCase(e *TestEvidence, pin TestPin, current bool) string {
+	conflict := false
 	for i := range p.Checks {
 		run := &p.Checks[i]
-		if run.StatusContext || run.Report == nil {
+		r := run.Report
+		if run.StatusContext || r == nil {
+			continue
+		}
+		if r.CheckID == 0 && r.Reason != "" {
+			return r.Reason
+		}
+		// Unrouted historical checks retain their original single-job scope.
+		if e.RequiredJob == "" && len(r.Jobs) > 0 || e.RequiredJob != "" && run.Name != e.RequiredJob {
 			continue
 		}
 		if e.CheckRun != nil {
-			e.CheckRun = nil
-			return "ambiguous_run"
+			old := e.Report
+			if old.RunID != r.RunID || e.Name != run.Name {
+				e.CheckRun = nil
+				return "ambiguous_run"
+			}
+			if old.Attempt > r.Attempt {
+				continue
+			}
+			if old.Attempt == r.Attempt {
+				conflict = conflict || !reflect.DeepEqual(old, r) || run.Status != e.Status || run.Conclusion != e.Conclusion
+				continue
+			}
 		}
 		e.CheckRun = run
+		conflict = false
+	}
+	if conflict {
+		e.CheckRun = nil
+		return "ambiguous_run"
 	}
 	if e.CheckRun == nil {
 		return "missing_execution"
@@ -222,11 +293,11 @@ func (p Patch) checkCase(e *TestEvidence, pin TestPin, current bool) string {
 	if e.Status != "completed" || e.Conclusion != "success" {
 		return "check_not_passed"
 	}
-	if r.RunID <= 0 || r.Attempt <= 0 || r.CheckID <= 0 || r.Commit == "" || r.ReportRef == "" || len(r.Environment) == 0 || r.FrozenAt.IsZero() {
+	if r.RunID <= 0 || r.Attempt <= 0 || r.CheckID <= 0 || r.Commit == "" || r.ReportRef == "" || len(r.Environment) == 0 {
 		return "missing_execution"
 	}
 	index := slices.IndexFunc(r.Pins, func(old TestPin) bool { return old.Matches(pin) })
-	if index < 0 || pin.Digest == "" || pin.Semantic == "" || pin.Model == "" {
+	if r.FrozenAt.IsZero() || index < 0 || pin.Digest == "" || pin.Semantic == "" || pin.Model == "" {
 		return "missing_or_stale_scope"
 	}
 	for _, test := range r.Cases {
@@ -243,7 +314,7 @@ func (p Patch) checkCase(e *TestEvidence, pin TestPin, current bool) string {
 		return "case_not_run"
 	}
 	c := e.Execution.TestCase
-	if c.CaseID == "" || c.Started.Before(r.FrozenAt) || c.Finished.Before(c.Started) {
+	if c.CaseID == "" || !c.Started.After(r.FrozenAt) || c.Finished.Before(c.Started) {
 		return "invalid_execution"
 	}
 	if c.Result != "pass" {
