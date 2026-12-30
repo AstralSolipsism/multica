@@ -156,7 +156,7 @@ func projectActivation(s Scenario) ([]sequence, error) {
 }
 
 func environment() string {
-	return Hash([]string{os.Getenv("MULTICA_INTENT_IMAGE"), Digest(overlay), Digest([]byte(runScript))})
+	return Hash([]string{os.Getenv("MULTICA_INTENT_IMAGE"), Digest(overlay), Digest([]byte(runScript)), toolchain([]string{"git", "podman"})})
 }
 
 func Collection(p Patch, m Manifest, environment string) string {

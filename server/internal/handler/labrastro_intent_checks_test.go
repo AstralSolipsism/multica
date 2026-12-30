@@ -499,6 +499,22 @@ func TestIntentInvestigationPatch(t *testing.T) {
 	}
 }
 
+func TestIntentProbeRejectsSymlink(t *testing.T) {
+	serveIntentVerifier(t, replay.Verifier())
+	if _, err := replay.Probe(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	socket := os.Getenv(replay.SocketEnv)
+	link := socket + ".link"
+	if err := os.Symlink(socket, link); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(replay.SocketEnv, link)
+	if _, err := replay.Probe(t.Context()); err == nil {
+		t.Fatal("connected via symlink")
+	}
+}
+
 func TestIntentEvidenceShape(t *testing.T) {
 	in, _ := freezeIntent(localActivation(t))
 	row := db.ProjectIntentCheck{Input: intentJSON(in), Contract: []byte("{}")}
@@ -1000,6 +1016,24 @@ func TestIntentMultipleRequests(t *testing.T) {
 	}
 }
 
+func serveIntentReceipts(t *testing.T, evals []replay.Evaluation, tools map[string]string, capture replay.Capture) {
+	t.Helper()
+	v := replay.Verifier()
+	serveIntentVerifier(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/runtime" {
+			v.ServeHTTP(w, r)
+			return
+		}
+		raw, _ := io.ReadAll(r.Body)
+		w.Header().Set("Intent-Request", replay.Digest(raw))
+		if r.URL.Path == "/collect" {
+			json.NewEncoder(w).Encode(capture)
+			return
+		}
+		json.NewEncoder(w).Encode(map[string]any{"evaluations": evals, "controls": map[string]bool{"passed": true}, "tools": tools})
+	}))
+}
+
 func TestIntentReceipts(t *testing.T) {
 	for _, tc := range []struct{ name, reason string }{
 		{"valid", ""}, {"null quint", ""},
@@ -1025,20 +1059,7 @@ func TestIntentReceipts(t *testing.T) {
 			case "vdmj", "quint":
 				delete(tools, tc.name)
 			}
-			v := replay.Verifier()
-			serveIntentVerifier(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				if r.URL.Path == "/runtime" {
-					v.ServeHTTP(w, r)
-					return
-				}
-				raw, _ := io.ReadAll(r.Body)
-				w.Header().Set("Intent-Request", replay.Digest(raw))
-				if r.URL.Path == "/collect" {
-					json.NewEncoder(w).Encode(capture)
-					return
-				}
-				json.NewEncoder(w).Encode(map[string]any{"evaluations": evals, "controls": map[string]bool{"passed": true}, "tools": tools})
-			}))
+			serveIntentReceipts(t, evals, tools, capture)
 			row := db.ProjectIntentCheck{Input: intentJSON(in), Contract: []byte("{}"), Patch: intentJSON(patch)}
 			rec := testHandler.executeIntent(t.Context(), row)
 			var got []replay.Finding
@@ -1058,6 +1079,77 @@ func TestIntentReceipts(t *testing.T) {
 				if f.Status != "in_scope_pass" {
 					t.Fatal(f)
 				}
+			}
+		})
+	}
+}
+
+func TestIntentReceiptRecovery(t *testing.T) {
+	sample, evals, readings := intentSample(t)
+	for _, tc := range []struct {
+		name, body string
+		dual       bool
+	}{
+		{"design", strings.ReplaceAll(localActivation(t), `"APB"`, `"schedule-4"`), false},
+		{"dual", sample.Markdown, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f, pr := intentDeliveryFixture(t)
+			in, _ := freezeIntent(strings.Replace(tc.body, `,"onApproval"`, "", 1))
+			start := func(spec string) {
+				tools := map[string]string{"spec_sha256": spec, "event_sha256": in.Events, "vdmj": "4.7.0"}
+				if tc.dual {
+					tools["quint"] = "0.35.1"
+				}
+				serveIntentReceipts(t, evals, tools, replay.Capture{Commit: strings.Repeat("a", 40), Readings: readings, Used: replay.Resources{DB: 1}})
+			}
+			repeat := func(attempt int) {
+				t.Helper()
+				testHandler.checkReviewSnapshot(t.Context(), parseUUID(testWorkspaceID), parseUUID(pr))
+				waitIntent(t, f.project, attempt)
+				if dbfx.Count(t, "SELECT count(*) FROM project_intent_check WHERE project_id=$1 AND phase='finished'", f.project) != 1 {
+					t.Fatal("duplicate dispatch")
+				}
+			}
+			t.Setenv("VDMJ_JAR", "")
+			start("wrong")
+			f.fullWrite("session", "rules", 3, "## [BR-1] One\nPolicy"+in.Markdown)
+			waitIntent(t, f.project, 1)
+			repeat(1)
+			start(in.Spec)
+			repeat(2)
+			start(in.Spec)
+			repeat(2)
+
+			// Change just the evaluator installation, keeping the verifier and collection fixed.
+			dir := t.TempDir()
+			jar := filepath.Join(dir, "vdmj.jar")
+			if err := os.WriteFile(jar, nil, 0600); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("VDMJ_JAR", jar)
+			repeat(3)
+			repeat(3)
+
+			// Only the dual fixture opted into sampling.
+			if err := os.WriteFile(filepath.Join(dir, "quint"), []byte("#!/bin/sh\nexit 1\n"), 0700); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
+			attempts := 3
+			if tc.dual {
+				attempts++
+			}
+			repeat(attempts)
+			if dbfx.Count(t, `SELECT count(*) FROM project_intent_result WHERE project_id=$1 AND attempt=1
+				AND evaluations @> '{"reason":"invalid_model_receipt","evaluations":[],"controls":null}'
+				AND findings @> '[{"status":"unverified","reason":"invalid_model_receipt"}]'`, f.project) != 1 {
+				t.Fatal("invalid receipt retained successful evidence")
+			}
+			if dbfx.Count(t, `SELECT count(*) FROM project_intent_result WHERE project_id=$1 AND attempt > 1
+				AND findings @> '[{"lane":"design","status":"in_scope_pass"}]'
+				AND (NOT $2 OR (reused_result_id IS NOT NULL AND findings @> '[{"lane":"implementation","status":"in_scope_pass"}]'))`, f.project, tc.dual) != attempts-1 {
+				t.Fatal("expected new verdicts with no recollection")
 			}
 		})
 	}

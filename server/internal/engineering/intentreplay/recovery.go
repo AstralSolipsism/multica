@@ -5,11 +5,10 @@ import (
 	"os/exec"
 )
 
-// Fingerprint the installed tools on the execution host. A changed
-// installation can recover a failed request without changing its identity.
-func toolchain() string {
-	paths := []string{os.Getenv("VDMJ_JAR")}
-	for _, name := range []string{"java", "node", "quint", "git", "podman"} {
+// Keep optional sampling and observation tools out of the base evaluator
+// fingerprint. Installing either must not invalidate a VDM-only result.
+func toolchain(commands []string, paths ...string) string {
+	for _, name := range commands {
 		path, _ := exec.LookPath(name)
 		paths = append(paths, path)
 	}

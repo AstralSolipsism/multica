@@ -21,6 +21,7 @@ type Runtime struct {
 	ID          string `json:"runtime_id"`
 	Environment string `json:"environment_sha256"`
 	Tools       string `json:"toolchain_sha256"`
+	Quint       string `json:"quint_toolchain_sha256"`
 }
 
 type Attempt struct {
@@ -89,7 +90,7 @@ func Probe(ctx context.Context) (Runtime, error) {
 	defer cancel()
 	var rt Runtime
 	raw, err := exchange(ctx, "runtime", nil)
-	if err != nil || !strict(raw, &rt) || rt.ID == "" || rt.Environment == "" || rt.Tools == "" {
+	if err != nil || !strict(raw, &rt) || rt.ID == "" || rt.Environment == "" || rt.Tools == "" || rt.Quint == "" {
 		return Runtime{}, unavailable
 	}
 	return rt, nil

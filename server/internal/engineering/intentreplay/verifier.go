@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"os"
 	"time"
 
 	"github.com/google/uuid"
@@ -21,7 +22,11 @@ func Verifier() http.Handler {
 			w.WriteHeader(http.StatusBadRequest)
 			return
 		}
-		rt := Runtime{id, environment(), toolchain()}
+		rt := Runtime{
+			ID: id, Environment: environment(),
+			Tools: toolchain([]string{"java"}, os.Getenv("VDMJ_JAR")),
+			Quint: toolchain([]string{"node", "quint"}),
+		}
 		w.Header().Set("Intent-Request", Digest(raw))
 		if r.URL.Path == "/runtime" {
 			json.NewEncoder(w).Encode(rt)

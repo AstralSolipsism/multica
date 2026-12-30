@@ -49,3 +49,20 @@ func TestListenPreservesFile(t *testing.T) {
 		t.Fatal("removed non-socket", err)
 	}
 }
+
+func TestListenPreservesDatagramSocket(t *testing.T) {
+	// A stream dial fails with a protocol error even though the socket is live.
+	path := filepath.Join(t.TempDir(), "v")
+	conn, err := net.ListenPacket("unixgram", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	if listener, err := listen(path); err == nil {
+		listener.Close()
+		t.Fatal("replaced a live datagram socket")
+	}
+	if _, err := os.Lstat(path); err != nil {
+		t.Fatal(err)
+	}
+}

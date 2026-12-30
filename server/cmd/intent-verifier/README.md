@@ -9,7 +9,7 @@ The verifier binds the socket with mode `0600`. After a crash it reclaims a stal
 Configure the following **only on the verifier**.
 
 - Install Java 17 and set `VDMJ_JAR` to the absolute path of the pinned VDMJ 4.7.0 jar. Models with interleavings also use Node 24 and Quint 0.35.1 on PATH.
-- For BR-4 replay, install Git and Podman. Set `MULTICA_INTENT_MIRRORS` to the absolute root of the pre-provisioned bare mirrors. Each mirror lives at `<workspace UUID>/<project UUID>/<lowercase hex SHA-256 of owner/repo>` under that root.
+- For BR-4 replay, install Git and Podman on a cgroup v2 host with the CPU, memory and PIDs controllers delegated to the execution account. Set `MULTICA_INTENT_MIRRORS` to the absolute root of the pre-provisioned bare mirrors. Each mirror lives at `<workspace UUID>/<project UUID>/<lowercase hex SHA-256 of owner/repo>` under that root.
 - Set `MULTICA_INTENT_IMAGE` to a locally installed image pinned by digest. It must supply the Go toolchain and offline module cache for the pinned commit, PostgreSQL server tools, a shell, tar and coreutils for UID 65534. Replay uses a disposable tmpfs and no network.
 
-When the runtime is unreachable, checks record `unverified`. Restore the socket and tools, then repeat the investigation or delivery event. Restart the verifier after repairing mirrors or replacing an image. Read-only requests never launch verification.
+When the runtime is unreachable, checks record `unverified`. Restore the socket and tools, then repeat the investigation or delivery event. Restart the verifier after repairing mirrors or a faulty installation. A restart alone retries failed attempts on the next event. A changed evaluator triggers a new verdict using existing observations when the collection inputs still match. Read-only requests never launch verification.

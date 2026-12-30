@@ -247,10 +247,11 @@ func intentProbe(ctx context.Context) func() (replay.Runtime, error) {
 
 func intentRecovered(last db.ProjectIntentResult, probe func() (replay.Runtime, error)) (bool, error) {
 	var info struct {
-		Runtime         replay.Runtime `json:"runtime"`
-		Unavailable     bool           `json:"runtime_unavailable"`
-		CollectionError string         `json:"collection_error"`
-		Environment     string         `json:"environment_sha256"`
+		Runtime         replay.Runtime   `json:"runtime"`
+		Unavailable     bool             `json:"runtime_unavailable"`
+		Quint           *json.RawMessage `json:"quint"`
+		CollectionError string           `json:"collection_error"`
+		Environment     string           `json:"environment_sha256"`
 	}
 	if err := json.Unmarshal(last.Tools, &info); err != nil {
 		return false, err
@@ -262,7 +263,7 @@ func intentRecovered(last db.ProjectIntentResult, probe func() (replay.Runtime, 
 		return false, err
 	}
 	failed := evidence.Reason != "" || info.CollectionError != ""
-	if !info.Unavailable && info.Environment == "" && !failed {
+	if info.Runtime.Tools == "" && !info.Unavailable && info.Environment == "" && !failed {
 		return false, nil
 	}
 	rt, err := probe()
@@ -272,7 +273,12 @@ func intentRecovered(last db.ProjectIntentResult, probe func() (replay.Runtime, 
 	if info.Unavailable || info.Environment != "" && rt.Environment != info.Environment {
 		return true, nil
 	}
-	return failed && (rt.Tools != info.Runtime.Tools || rt.ID != info.Runtime.ID), nil
+	if rt.Tools != info.Runtime.Tools || info.Quint != nil && rt.Quint != info.Runtime.Quint {
+		return true, nil
+	}
+	// A replacement instance can repair a failed attempt. Its identity
+	// alone has no bearing on valid evidence.
+	return failed && rt.ID != info.Runtime.ID, nil
 }
 
 // The project lock serializes idempotency checks with binding changes.
@@ -790,6 +796,18 @@ func (e intentEvidence) encode() []byte {
 	return intentJSON(e)
 }
 
+func validIntentModelReceipt(in replay.Input, tools json.RawMessage) bool {
+	var provenance struct {
+		Spec   string `json:"spec_sha256"`
+		Events string `json:"event_sha256"`
+		VDMJ   string `json:"vdmj"`
+		Quint  string `json:"quint"`
+	}
+	requiresQuint := len(in.Scenario.Quint) > 0 && !rawJSONNull(in.Scenario.Quint)
+	return json.Unmarshal(tools, &provenance) == nil && provenance.Spec == in.Spec &&
+		provenance.Events == in.Events && provenance.VDMJ != "" && (!requiresQuint || provenance.Quint != "")
+}
+
 func (h *Handler) executeIntent(ctx context.Context, row db.ProjectIntentCheck) (rec db.AppendIntentResultParams) {
 	var in replay.Input
 	var patch replay.Patch
@@ -879,25 +897,16 @@ func (h *Handler) executeIntent(ctx context.Context, row db.ProjectIntentCheck) 
 		Tools json.RawMessage `json:"tools"`
 	}
 	if err != nil || json.Unmarshal(raw, &model) != nil {
-		tools["runtime_unavailable"] = true
-		rec.Findings = intentJSON(replay.Unverified(in.Lanes, "evaluation_failed"))
-		return rec
+		model.intentEvidence = intentEvidence{Reason: "evaluation_failed"}
+	} else {
+		tools["model"] = model.Tools
+		if model.Reason == "" && !validIntentModelReceipt(in, model.Tools) {
+			model.intentEvidence = intentEvidence{Reason: "invalid_model_receipt"}
+		}
 	}
 	rec.Evaluations = model.intentEvidence.encode()
-	tools["model"] = model.Tools
 	if model.Reason != "" {
 		rec.Findings = intentJSON(replay.Unverified(in.Lanes, model.Reason))
-		return rec
-	}
-	var provenance struct {
-		Spec   string `json:"spec_sha256"`
-		Events string `json:"event_sha256"`
-		VDMJ   string `json:"vdmj"`
-		Quint  string `json:"quint"`
-	}
-	requiresQuint := len(in.Scenario.Quint) > 0 && !rawJSONNull(in.Scenario.Quint)
-	if json.Unmarshal(model.Tools, &provenance) != nil || provenance.Spec != in.Spec || provenance.Events != in.Events || provenance.VDMJ == "" || requiresQuint && provenance.Quint == "" {
-		rec.Findings = intentJSON(replay.Unverified(in.Lanes, "invalid_model_receipt"))
 		return rec
 	}
 	var controls struct {
