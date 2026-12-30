@@ -20,6 +20,7 @@ import (
 // statuses are flattened into this shape, so
 // downstream storage and aggregation are uniform.
 type CheckContext struct {
+	checkID   int64
 	report    *clauses.TestRun
 	execution string
 	Name      string
@@ -185,6 +186,8 @@ func fetchPRSnapshot(ctx context.Context, c *Client, installationID int64, owner
 			}
 			if err == restStatusError(http.StatusForbidden) || err == restStatusError(http.StatusUnauthorized) {
 				sourceGap = "contents_read_unavailable"
+			} else if status, ok := err.(restStatusError); err != nil && (!ok || status >= http.StatusInternalServerError) {
+				sourceGap = "report_unavailable"
 			}
 			routes = make(map[string][]string, len(sources))
 			for name, source := range sources {
@@ -205,17 +208,24 @@ func fetchPRSnapshot(ctx context.Context, c *Client, installationID int64, owner
 			// refresh queue and the persisted running-check counts.
 			status, conclusion = "queued", ""
 		}
-		check := CheckContext{Name: run.Name, Status: status, Conclusion: conclusion, DetailsURL: run.DetailsURL}
+		check := CheckContext{checkID: run.ID, Name: run.Name, Status: status, Conclusion: conclusion, DetailsURL: run.DetailsURL}
 		if source, ok := sources[run.Name]; ok && run.App.Slug == actionsAppSlug {
 			check.report, err = c.testReport(ctx, installationID, base, number, *pr, run, source)
 			if err != nil {
 				return nil, err
 			}
-			check.report.Jobs = routes
+			if check.report != nil {
+				check.report.Jobs = routes
+			}
 		} else if sourceGap != "" && run.App.Slug == actionsAppSlug {
-			// Store the installation-level gap once. There is no verified job.
 			check.report = &clauses.TestRun{Reason: sourceGap}
-			sourceGap = ""
+			if sourceGap == "report_unavailable" {
+				// Retry each check against its own previously frozen scope.
+				check.report.CheckID = run.ID
+			} else {
+				// Store the installation-level permission gap once.
+				sourceGap = ""
+			}
 		}
 		snap.Contexts = append(snap.Contexts, check)
 	}

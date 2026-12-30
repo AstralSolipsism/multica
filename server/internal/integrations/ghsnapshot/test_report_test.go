@@ -296,6 +296,11 @@ func TestSnapshotReportScope(t *testing.T) {
 	}{
 		{"unlinked", nil, ""},
 		{"linked", reportScope{id}, "report_access_denied"},
+		{"other workflow", reportScope{id}, ""},
+		{"other event", reportScope{id}, ""},
+		{"missing workflow", reportScope{id}, "unverified_workflow"},
+		{"temporary outage", reportScope{id}, "report_unavailable"},
+		{"no config", reportScope{id}, ""},
 		{"invalid config", reportScope{id}, ""},
 		{"no contents", reportScope{id}, "contents_read_unavailable"},
 	} {
@@ -309,7 +314,7 @@ func TestSnapshotReportScope(t *testing.T) {
 				case "/repos/o/r/pulls/5":
 					fmt.Fprint(w, `{"base":{"sha":"target","ref":"main","repo":{"default_branch":"main"}},"head":{"sha":"sha1"},"mergeable":true,"mergeable_state":"clean"}`)
 				case "/repos/o/r/commits/sha1/check-runs":
-					fmt.Fprintf(w, `{"total_count":1,"check_runs":[{"id":7,"head_sha":"sha1","name":%q,"app":{"slug":%q},"status":"completed","conclusion":"success"}]}`, collectorJob, actionsAppSlug)
+					fmt.Fprintf(w, `{"total_count":1,"check_runs":[{"id":7,"head_sha":"sha1","check_suite":{"id":3},"name":%q,"app":{"slug":%q},"status":"completed","conclusion":"success"}]}`, collectorJob, actionsAppSlug)
 				case "/repos/o/r/commits/sha1/status":
 					fmt.Fprint(w, `{"total_count":0,"statuses":[]}`)
 				case "/repos/o/r/contents/.github/test-evidence.json":
@@ -317,16 +322,37 @@ func TestSnapshotReportScope(t *testing.T) {
 						t.Error("unexpected configuration request", r.URL)
 					}
 					source := testSource
-					if tc.name == "invalid config" {
+					switch tc.name {
+					case "temporary outage":
+						w.WriteHeader(http.StatusServiceUnavailable)
+						return
+					case "no config":
+						w.WriteHeader(http.StatusNotFound)
+						return
+					case "invalid config":
 						source.Format = "unsupported"
 					}
 					content, _ := json.Marshal(map[string]reportSource{collectorJob: source})
 					json.NewEncoder(w).Encode(map[string]any{"type": "file", "content": content})
 				case "/repos/o/r/actions/jobs/7":
-					if tc.name != "linked" {
-						t.Error("unexpected job request", r.URL)
+					if tc.name == "linked" {
+						w.WriteHeader(http.StatusForbidden)
+						return
 					}
-					w.WriteHeader(403)
+					fmt.Fprint(w, `{"name":"suite","run_id":9,"run_attempt":1,"check_run_url":"https://api.github.com/repos/o/r/check-runs/7"}`)
+				case "/repos/o/r/actions/runs/9":
+					path, event := collectorWorkflow, "pull_request"
+					switch tc.name {
+					case "other workflow":
+						path = ".github/workflows/other.yml"
+					case "other event":
+						event = "push"
+					case "missing workflow":
+						path = ""
+					default:
+						t.Error("unexpected run request")
+					}
+					fmt.Fprintf(w, `{"id":9,"run_attempt":1,"head_sha":"sha1","check_suite_id":3,"path":%q,"event":%q}`, path, event)
 				default:
 					t.Errorf("unexpected %s", r.URL.Path)
 				}
@@ -346,7 +372,49 @@ func TestSnapshotReportScope(t *testing.T) {
 			if ok, err := m.pinReports(t.Context(), nil, id, id, nil, snap); err != nil || !ok || snap.Contexts[0].execution != "" {
 				t.Fatal(err, snap)
 			}
+			if tc.name == "temporary outage" || tc.name == "other workflow" {
+				checkStoredScope(t, snap)
+			}
 		})
+	}
+}
+
+func checkStoredScope(t *testing.T, snap *PRSnapshot) {
+	t.Helper()
+	var id pgtype.UUID
+	m := Manager{TestPins: func(context.Context, *db.Queries, pgtype.UUID, pgtype.UUID) ([]clauses.TestPin, error) {
+		return []clauses.TestPin{{Digest: "current"}}, nil
+	}}
+	apply := func(previous string) {
+		t.Helper()
+		rows := []db.ListGitHubPRCheckRunsForCompareRow{{Name: collectorJob, HeadSha: snap.HeadSHA, Execution: previous}}
+		if ok, err := m.pinReports(t.Context(), nil, id, id, rows, snap); err != nil || !ok {
+			t.Fatal(ok, err)
+		}
+	}
+	if snap.Contexts[0].report == nil {
+		// Resolving check 7 as unrelated must not make check 6 look stale.
+		snap.Contexts = append(snap.Contexts, CheckContext{Name: collectorJob, Status: "completed", report: &clauses.TestRun{
+			RunIdentity: clauses.RunIdentity{RunID: 8, Attempt: 1, CheckID: 6}, Reason: "check_not_passed",
+		}})
+		apply(`{"check_run_id":7,"reason":"unverified_workflow"}`)
+		if snap.Contexts[0].execution != "" || snap.Contexts[1].execution == "" {
+			t.Fatal(snap.Contexts)
+		}
+		return
+	}
+	// During a configuration outage, a different check cannot supply a pin.
+	apply(`{"check_run_id":6,"run_id":9,"attempt":1,"commit_sha":"merge"}`)
+	if snap.Contexts[0].execution != "" {
+		t.Fatal("registered an unknown check", snap.Contexts)
+	}
+	apply(`{"check_run_id":7,"run_id":9,"attempt":1,"commit_sha":"merge","frozen_at":"2026-01-01T00:00:00Z",
+		"pins":[{"contract_snapshot_sha256":"original"}],"report_ref":"artifact","cases":[{"result":"pass"}]}`)
+	var saved clauses.TestRun
+	if err := json.Unmarshal([]byte(snap.Contexts[0].execution), &saved); err != nil || saved.RunID != 9 || saved.Attempt != 1 ||
+		saved.Reason != "report_unavailable" || saved.ReportRef != "" || len(saved.Cases) != 0 || saved.FrozenAt.IsZero() ||
+		len(saved.Pins) != 1 || saved.Pins[0].Digest != "original" {
+		t.Fatal(saved, err)
 	}
 }
 

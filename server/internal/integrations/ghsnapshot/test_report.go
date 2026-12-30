@@ -123,8 +123,13 @@ func (c *Client) testReport(ctx context.Context, installation int64, repo string
 	}
 	if run.ID != job.RunID || run.Attempt < job.Attempt || run.CheckSuiteID <= 0 ||
 		run.CheckSuiteID != check.CheckSuite.ID || run.HeadSHA != pr.Head.SHA ||
-		run.Event != "pull_request" || run.Path != source.Workflow {
+		run.Event == "" || run.Path == "" {
 		return r, nil
+	}
+	// Only a verified run can rule out a namesake from another workflow
+	// or trigger. Unknown origins must still prevent a positive verdict.
+	if run.Event != "pull_request" || run.Path != source.Workflow {
+		return nil, nil
 	}
 	r.RunID, r.Attempt = run.ID, job.Attempt
 	// A partial rerun may leave an independent sibling on its

@@ -696,7 +696,14 @@ func (m *Manager) pinReports(ctx context.Context, q *db.Queries, ws, pr pgtype.U
 			// A failed check can remain beside its successor. Discard the
 			// snapshot only if the same job has lost the newer result.
 			if next.CheckID > 0 && olderReport(&next, &old) && !slices.ContainsFunc(snap.Contexts, func(other CheckContext) bool {
-				return other.Name == c.Name && other.report != nil && !olderReport(other.report, &old)
+				if other.Name != c.Name {
+					return false
+				}
+				if other.report == nil {
+					// A previously unresolved check may now be known to be unrelated.
+					return other.checkID == old.CheckID
+				}
+				return !olderReport(other.report, &old)
 			}) {
 				return false, nil
 			}
@@ -719,6 +726,11 @@ func (m *Manager) pinReports(ctx context.Context, q *db.Queries, ws, pr pgtype.U
 				next.FrozenAt, next.Pins = old.FrozenAt, old.Pins
 				seen = true
 			}
+		}
+		// Without configuration, only a known check can retain evidence.
+		// Do not register every Actions job as a candidate during an outage.
+		if !seen && next.Reason == "report_unavailable" && len(next.Jobs) == 0 {
+			continue
 		}
 		capture := !seen && c.Status != "completed" && next.RunID > 0 && next.Commit != ""
 		if capture {
