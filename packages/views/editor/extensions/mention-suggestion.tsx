@@ -1336,25 +1336,33 @@ function MentionRow({
         onMouseMove={onHover}
         onClick={onSelect}
       >
-        <span className="flex size-5 shrink-0 items-center justify-center">
-          <FileText className="size-3.5 text-muted-foreground" />
-        </span>
-        <span
-          data-slot="mention-label"
-          className="min-w-0 flex-1 truncate font-medium text-foreground"
-        >
-          <MentionHighlight text={item.label} query={query} />
-        </span>
-        <span className="ml-auto inline-flex shrink-0 items-center gap-1 text-micro text-muted-foreground">
-          {item.privateDoc && (
-            <Lock
-              role="img"
-              aria-label={t(($) => $.mention.private_doc)}
-              className="size-3 shrink-0 text-faint-foreground"
-            />
-          )}
-          {t(($) => $.mention.doc_badge)}
-        </span>
+        {item.type === "wiki" ? (
+          <WikiMentionRow description={item.description}>
+            <MentionHighlight text={item.label} query={query} />
+          </WikiMentionRow>
+        ) : (
+          <>
+            <span className="flex size-5 shrink-0 items-center justify-center">
+              <FileText className="size-3.5 text-muted-foreground" />
+            </span>
+            <span
+              data-slot="mention-label"
+              className="min-w-0 flex-1 truncate font-medium text-foreground"
+            >
+              <MentionHighlight text={item.label} query={query} />
+            </span>
+            <span className="ml-auto inline-flex shrink-0 items-center gap-1 text-micro text-muted-foreground">
+              {item.privateDoc && (
+                <Lock
+                  role="img"
+                  aria-label={t(($) => $.mention.private_doc)}
+                  className="size-3 shrink-0 text-faint-foreground"
+                />
+              )}
+              {t(($) => $.mention.doc_badge)}
+            </span>
+          </>
+        )}
       </button>
     );
   }

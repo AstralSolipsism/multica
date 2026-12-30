@@ -167,9 +167,9 @@ vi.mock("sonner", () => ({
   toast: { success: toastSuccess, error: toastError, warning: vi.fn() },
 }));
 
-// The Lark pickers' own behavior is covered by packages/views/lark/*.test.tsx;
+// The Lark pickers' own behavior is covered by packages/views/message-delivery/lark/*.test.tsx;
 // here they render their manual-entry fallback (the pre-discovery server path).
-vi.mock("../../lark", () => ({
+vi.mock("../lark", () => ({
   LarkChatPicker: (props: { fallback: React.ReactNode }) => <>{props.fallback}</>,
   LarkAnchorPicker: (props: { fallback: React.ReactNode }) => <>{props.fallback}</>,
 }));

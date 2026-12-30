@@ -33,7 +33,7 @@ import { ProjectInsights } from "./project-insights";
 import { ProjectPropertiesPanel } from "./project-properties";
 import { ProjectActivityPage } from "./project-activity";
 import { ProjectOverviewBody, ProjectOverviewHeader, ProjectTabs } from "./project-overview";
-import { saveWorkbenchTab } from "./workbench-storage";
+import { saveWorkbenchExpanded, saveWorkbenchTab } from "./workbench-storage";
 
 const ProjectWorkbench = lazy(() =>
   import("./project-workbench").then((m) => ({ default: m.ProjectWorkbench })),
@@ -230,6 +230,7 @@ export function ProjectDetailSkeleton({
 export function ProjectDetail({ projectId }: { projectId: string }) {
   const { t } = useT("projects");
   const { t: tCommon } = useT("common");
+  const { t: tChat } = useT("chat");
   const wsId = useWorkspaceId();
   const { data: workspaceList = [] } = useQuery(workspaceListOptions());
   const workbenchEnabled = isProjectWorkbenchEnabled(
@@ -334,7 +335,7 @@ export function ProjectDetail({ projectId }: { projectId: string }) {
     !project?.chat_session_owner_id ||
     (Boolean(userId) && project.chat_session_owner_id === userId);
   const canOpenWorkbench =
-    workbenchEnabled && !guest && breakpointReady && hasProjectChat && isProjectChatOwner;
+    workbenchEnabled && !guest && breakpointReady && isProjectChatOwner && (hasProjectChat || !project?.archived_at);
 
   // Only a direct link can override a workbench. Its split pane remembers
   // its own selection independently of the full-page project tabs.
@@ -375,6 +376,15 @@ export function ProjectDetail({ projectId }: { projectId: string }) {
     },
     [projectId, rememberTab, router],
   );
+  const engineering = useProjectEngineeringShell({ project, projectId, rawTab, onTabChange: handleTabChange, canOpenWorkbench });
+  const tab = engineering.tab;
+  const handleReturnToWorkbench = useCallback(() => {
+    saveWorkbenchExpanded(projectId, false);
+    const params = cleanProjectTabParams(router.searchParams, "chat");
+    params.delete("tab");
+    const qs = params.toString();
+    router.replace(qs ? `${router.pathname}?${qs}` : router.pathname);
+  }, [projectId, router]);
   const handleOpenWorkbenchActivity = useCallback(() => {
     const currentTab = router.searchParams.get("tab");
     if (currentTab === "activity") return;
@@ -540,20 +550,8 @@ export function ProjectDetail({ projectId }: { projectId: string }) {
     </div>
   );
 
-  const hasProjectChat =
-    Boolean(project.lead_agent_id) && Boolean(project.chat_session_id);
-  const isProjectChatOwner =
-    !project.chat_session_owner_id ||
-    (Boolean(userId) && project.chat_session_owner_id === userId);
-  // Without a chat of their own, a person picks a Lead Agent inside the
-  // workbench. An archived project cannot start one.
-  const canUseProjectChat = isProjectChatOwner && (hasProjectChat || !archived);
-
-  const showWorkbench =
-    workbenchEnabled &&
-    !guest &&
-    breakpointReady &&
-    canUseProjectChat;
+  const showFullPage = tab === "wiki" || tab === "star_map";
+  const showWorkbench = canOpenWorkbench && !showFullPage;
 
   const projectMenu = (
     <>
@@ -662,6 +660,21 @@ export function ProjectDetail({ projectId }: { projectId: string }) {
 
   const projectHeaderTrailing = (
     <div className="flex items-center gap-1.5">
+      {engineering.headerTrailing}
+      {canOpenWorkbench && showFullPage && (
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          data-testid="project-activity-back-to-chat"
+          aria-label={tChat(($) => $.page.title)}
+          onClick={handleReturnToWorkbench}
+          className="h-7 gap-1.5 px-2 text-caption sm:px-2.5"
+        >
+          <MessageSquare className="size-3.5 text-muted-foreground" />
+          <span>{tChat(($) => $.page.title)}</span>
+        </Button>
+      )}
       {workbenchEnabled && guest && (
         <Tooltip>
           <TooltipTrigger
@@ -737,6 +750,7 @@ export function ProjectDetail({ projectId }: { projectId: string }) {
           ))}
         </>
       ) : (
+        <EngineeringIssuesContext.Provider value={engineering.issueConfig}>
         <IssueSurface
           overrideStore={linkedStore}
           scope={issueScope}
@@ -751,7 +765,8 @@ export function ProjectDetail({ projectId }: { projectId: string }) {
                 hideCreate={archived}
                 afterTitle={projectTabs}
                 baseMenu={projectMenu}
-                trailing={sidebarToggle}
+                tipAnchorScopeIssues={controller.surfaceIssues}
+                trailing={projectHeaderTrailing}
               />
               {archived && (
                 <div className={cn("shrink-0 pt-2", PAGE_GUTTER)}>
@@ -761,6 +776,7 @@ export function ProjectDetail({ projectId }: { projectId: string }) {
             </>
           )}
         />
+        </EngineeringIssuesContext.Provider>
       )}
     </div>
   );
@@ -785,6 +801,7 @@ export function ProjectDetail({ projectId }: { projectId: string }) {
     <Suspense fallback={<ProjectDetailSkeleton sidebar={false} />}>
       <ProjectWorkbench
         key={project.id}
+        engineering={engineering}
         linkedStore={linkedStore}
         openConversation={!!target || tabParam === "chat"}
         initialTasks={!target && tabParam !== "chat" && (linkedIssues || tabParam === "issues")}
@@ -822,8 +839,8 @@ export function ProjectDetail({ projectId }: { projectId: string }) {
       <ResizablePanel id="content" minSize="50%">
         {detailContent}
       </ResizablePanel>
-      <ResizableHandle />
-      <ResizablePanel
+      {showDesktopSidebar && <ResizableHandle />}
+      {showDesktopSidebar && <ResizablePanel
         id="sidebar"
         {...rightSidebarPanelMotionProps}
         defaultSize={sidebarDefaultOpen ? 320 : 0}
@@ -837,7 +854,7 @@ export function ProjectDetail({ projectId }: { projectId: string }) {
         <AnimatedRightSidebar open={desktopSidebarOpen} contentRef={sidebarContentRef}>
           {sidebarContent}
         </AnimatedRightSidebar>
-      </ResizablePanel>
+      </ResizablePanel>}
     </ResizablePanelGroup>
   );
 

@@ -118,7 +118,7 @@ function duplicateGuideConflict(body?: unknown, assigneeId = "u-1") {
       issue: {
         id: "issue-existing",
         identifier: "NEW-1",
-        title: "Connect a runtime to start with Mika",
+        title: "Connect a runtime to start with Mizuki",
         assignee_type: "member",
         assignee_id: assigneeId,
       },

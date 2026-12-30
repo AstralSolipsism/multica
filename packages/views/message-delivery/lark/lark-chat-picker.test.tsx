@@ -7,7 +7,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ApiError } from "@multica/core/api";
 import type { LarkChatsPage } from "@multica/core/types";
 import type { ReactElement } from "react";
-import { renderWithI18n } from "../test/i18n";
+import { renderWithI18n } from "../../test/i18n";
 
 import { LarkChatPicker, type LarkChatSelection } from "./index";
 import { useState } from "react";

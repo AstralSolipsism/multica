@@ -27,7 +27,6 @@ export default function Layout({ children }: { children: React.ReactNode }) {
             <WebNotificationBridge />
             <FloatingChat />
             <DashboardDesktopHandoffCard />
-            <StarPrompt />
             <WhatsNewDeck />
             <LayoutTour />
             <ProjectsFeatureIntroModal />

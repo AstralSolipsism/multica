@@ -1268,6 +1268,7 @@ export function useChatConversationCore(options: UseChatConversationCoreOptions)
           result = await api.sendChatMessage(targetSessionId, finalContent, attachmentIds, attempt.submissionId, {
             queue: sendOptions?.queue,
             preserveOrder: sendOptions?.preserveOrder,
+            quotedMessage: sendOptions?.quotedMessage,
             workspace: { workspaceId: wsId },
           });
         } catch (err) {

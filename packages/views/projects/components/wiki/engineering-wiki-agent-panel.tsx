@@ -58,7 +58,7 @@ function Settings({ wsId, data, configure }: { wsId: string; data: WikiAgent; co
   const { t } = useT("engineering");
   const { t: projects } = useT("projects");
   const ago = useTimeAgo();
-  const options = useWorkbenchLeadAgents(wsId);
+  const { options } = useWorkbenchLeadAgents(wsId, null);
   const [editing, setEditing] = useState(!data.wiki_agent_id);
   const [agent, setAgent] = useState(data.wiki_agent_id);
   const [scope, setScope] = useState(data.fact_sync_scope.join(", "));

@@ -61,7 +61,7 @@ describe("desktop main entry", () => {
     await loadEntry();
 
     expect(ctx.calls).toEqual([
-      "setName:Multica",
+      "setName:Labrastro",
       "requestSingleInstanceLock",
       "quit",
     ]);
@@ -71,7 +71,7 @@ describe("desktop main entry", () => {
   it("loads the main app once it holds the single-instance lock", async () => {
     await loadEntry();
 
-    expect(ctx.calls).toEqual(["setName:Multica", "requestSingleInstanceLock"]);
+    expect(ctx.calls).toEqual(["setName:Labrastro", "requestSingleInstanceLock"]);
     expect(ctx.mainAppLoaded).toBe(true);
   });
 

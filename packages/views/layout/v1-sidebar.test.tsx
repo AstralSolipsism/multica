@@ -788,7 +788,7 @@ describe("V1Sidebar (Plan 1: dynamic/static separation + independent Issues sect
     const topNavLinks = Array.from(
       container.querySelectorAll('[data-slot="v1-top-global-nav"] [data-mc="nav-item"]'),
     ).map((el) => el.textContent?.trim());
-    expect(topNavLinks).toEqual(["Inbox", "Chat", "Docs", "Automation"]);
+    expect(topNavLinks).toEqual(["Inbox", "Chat", "Docs", "Automation", "Inspiration", "Asset Workshop"]);
 
     // Sections inside scroll nav: Agents, Projects, Issues — NO Workbench section anywhere
     const scrollSections = Array.from(container.querySelectorAll("nav section")).map((el) =>
@@ -902,7 +902,7 @@ describe("V1Sidebar (Plan 1: dynamic/static separation + independent Issues sect
         Array.from(container.querySelectorAll('[data-slot="v1-top-global-nav"] a')).map((el) =>
           el.textContent?.trim(),
         ),
-      ).toEqual(["Inbox", "Chat"]),
+      ).toEqual(["Inbox", "Chat", "Inspiration"]),
     );
 
     // Hide Issues section via switch
@@ -947,7 +947,7 @@ describe("V1Sidebar (Plan 1: dynamic/static separation + independent Issues sect
         Array.from(container.querySelectorAll('[data-slot="v1-top-global-nav"] a')).map((el) =>
           el.textContent?.trim(),
         ),
-      ).toEqual(["Inbox", "Chat", "Docs", "Automation"]),
+      ).toEqual(["Inbox", "Chat", "Docs", "Automation", "Inspiration"]),
     );
     expect(
       Array.from(container.querySelectorAll("nav section")).map((el) =>
@@ -1012,6 +1012,7 @@ describe("V1Sidebar (Plan 1: dynamic/static separation + independent Issues sect
       ["Chat", "/acme/chat"],
       ["Docs", "/acme/docs"],
       ["Automation", "/acme/autopilots"],
+      ["Inspiration", "/acme/inspiration"],
     ]);
     expect(
       Array.from(container.querySelectorAll("nav section")).map((el) => el.getAttribute("aria-label")),
@@ -1203,6 +1204,14 @@ describe("V1Sidebar (Plan 1: dynamic/static separation + independent Issues sect
     expect(screen.getByText("Browse all agents (1)")).toBeInTheDocument();
     expect(await screen.findByText("No projects in sidebar yet")).toBeInTheDocument();
     expect(screen.getByText("Browse all projects (1)")).toBeInTheDocument();
+  });
+
+  it.each([true, false])("highlights the inspiration subtree and keeps the workshop external (open=%s)", (open) => {
+    navState.pathname = "/acme/inspiration/wiki";
+    const { container } = renderV1Sidebar(open);
+    const nav = within(container.querySelector<HTMLElement>('[data-slot="v1-sidebar"] > :not([inert])')!);
+    expect(nav.getByRole("link", { name: "Inspiration" })).toHaveAttribute("aria-current", "page");
+    expect(nav.getByRole("button", { name: "Asset Workshop" })).not.toHaveAttribute("aria-current");
   });
 
   it("mirrors 3 core issue icons in collapsed 52px rail when expanded, collapsing to 1 icon without working badges when Issues is collapsed", async () => {

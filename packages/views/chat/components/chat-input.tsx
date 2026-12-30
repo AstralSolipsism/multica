@@ -44,6 +44,8 @@ import { ShortcutKeycaps } from "../../common/shortcut-keycaps";
 import type { MentionItem } from "../../editor/extensions/mention-suggestion";
 import { escapeMarkdownLabel } from "../../editor/utils/escape-markdown-label";
 import type { AgentSkillRef, Attachment, ChatQuotedMessage, ChatSendOptions, Project } from "@multica/core/types";
+import { useChatSendAttempt } from "./labrastro-chat-send-attempt";
+import { fillChatReplyDraft } from "./labrastro-chat-reply-draft";
 import { ProjectPicker } from "../../projects/components/project-picker";
 import { ClearablePillButton } from "../../common/pill-button";
 import { StorageLimitNotice } from "../../billing/storage-limit-notice";
@@ -376,6 +378,7 @@ export function ChatInput({
   // Embedded surfaces (Agent Builder) still pass `editorKeyOverride` to isolate
   // their own composer.
   const draftKey = draftKeyOverride ?? activeSessionId ?? DRAFT_NEW_SESSION;
+  const sendAttempt = useChatSendAttempt(draftKey, selectedAgentId, projectId);
   const resolvedChatSessionId =
     chatSessionId !== undefined
       ? chatSessionId || undefined
@@ -972,6 +975,7 @@ export function ChatInput({
       const sent = attachedPage
         ? `[${escapeMarkdownLabel(attachedPage.privateDoc ? tEditor(($) => $.mention.private_doc) : attachedPage.label)}](mention://${attachedPage.type}/${attachedPage.id})\n\n${content}`
         : content;
+      const submission = sendAttempt.begin({ draftKey: keyAtSend, content, sent, attachmentIds: uniqueActiveIds });
       const sendArgs = [
         sent,
         uniqueActiveIds.length > 0 ? uniqueActiveIds : undefined,

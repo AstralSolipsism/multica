@@ -34,6 +34,7 @@ import type {
 import { daemonStatusAlive } from "../shared/daemon-types";
 import { ensureManagedCli, managedCliPath } from "./cli-bootstrap";
 import { decideVersionAction } from "./version-decision";
+import { resolveWorkspacesRootInfoFromEnv, setWorkspacesRootViaCli } from "./daemon-workspaces-root";
 import { createDaemonQuitHandler, needsNewApproval, type QuitActivity } from "./daemon-quit";
 import { quitConfirmationOptions, quitFailureOptions } from "./daemon-quit-dialogs";
 import { getEffectiveDialogLocale } from "./dialog-locale";

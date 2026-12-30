@@ -165,7 +165,7 @@ vi.mock("../../issues/surface/issue-surface", () => ({
     renderHeader?: (ctx: { controller: unknown }) => React.ReactNode;
   }) => {
     mocks.issueSurfaceModes = modes;
-    return <>{renderHeader?.({ controller: {} })}</>;
+    return <ViewStoreProvider store={getIssueSurfaceViewStore(issueScopeKey({ type: "project", projectId: PROJECT.id }))}>{renderHeader?.({ controller: {} })}</ViewStoreProvider>;
   },
 }));
 vi.mock("../../issue-views/view-header", () => ({
@@ -372,7 +372,8 @@ describe("Lead project engineering", () => {
     const view = IssueViewSchema.parse({ id: "artwork" });
     qc.setQueryData(issueViewListOptions("workspace-1", scope).queryKey, [view]);
     const saved = getIssueSurfaceViewStore(savedViewItemId(view.id));
-    await renderWorkbench("tab=issues");
+    saveWorkbenchTab(PROJECT.id, "issues");
+    await renderWorkbench();
     expect(screen.queryByRole("button", { name: "Remove Milestone filter" })).toBeNull();
     expect(screen.getByTestId("project-workbench-issues-filter-btn")).not.toHaveTextContent("0");
     fireEvent.click(screen.getByTestId("project-workbench-expand-btn"));

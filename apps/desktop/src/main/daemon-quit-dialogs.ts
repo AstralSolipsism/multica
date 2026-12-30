@@ -24,11 +24,11 @@ interface QuitLabels {
 
 const labels: Record<DialogLocale, QuitLabels> = {
   en: {
-    title: "Quit Multica",
-    question: "Quit Multica?",
+    title: "Quit Labrastro",
+    question: "Quit Labrastro?",
     quit: "Quit",
     skip: "Don’t ask when idle",
-    background: "Multica will keep working in the background on this device.",
+    background: "Labrastro will keep working in the background on this device.",
     stopIdle: "This device will stop accepting work.",
     interruptRuns: (count) => `Quitting will interrupt ${count} ${count === 1 ? "run" : "runs"} on this device.`,
     mayAffectWork: "Quitting may affect work in progress on this device.",
@@ -42,8 +42,8 @@ const labels: Record<DialogLocale, QuitLabels> = {
     ignoreAndQuit: "Ignore and quit",
   },
   "zh-Hans": {
-    title: "退出 Multica",
-    question: "退出 Multica？",
+    title: "退出 Labrastro",
+    question: "退出 Labrastro？",
     quit: "退出",
     skip: "空闲时不再询问",
     background: "退出后，本机仍会在后台继续工作。",
@@ -60,8 +60,8 @@ const labels: Record<DialogLocale, QuitLabels> = {
     ignoreAndQuit: "忽略并退出",
   },
   "zh-Hant": {
-    title: "結束 Multica",
-    question: "結束 Multica？",
+    title: "結束 Labrastro",
+    question: "結束 Labrastro？",
     quit: "結束",
     skip: "閒置時不再詢問",
     background: "結束後，本機仍會在背景繼續工作。",
@@ -78,8 +78,8 @@ const labels: Record<DialogLocale, QuitLabels> = {
     ignoreAndQuit: "忽略並結束",
   },
   ja: {
-    title: "Multica を終了",
-    question: "Multica を終了しますか？",
+    title: "Labrastro を終了",
+    question: "Labrastro を終了しますか？",
     quit: "終了",
     skip: "アイドル時は次回から確認しない",
     background: "終了後も、このデバイスではバックグラウンドで作業が続きます。",
@@ -96,8 +96,8 @@ const labels: Record<DialogLocale, QuitLabels> = {
     ignoreAndQuit: "無視して終了",
   },
   ko: {
-    title: "Multica 종료",
-    question: "Multica를 종료할까요?",
+    title: "Labrastro 종료",
+    question: "Labrastro를 종료할까요?",
     quit: "종료",
     skip: "유휴 상태일 때 다시 묻지 않기",
     background: "종료 후에도 이 기기는 백그라운드에서 계속 작업합니다.",
@@ -114,11 +114,11 @@ const labels: Record<DialogLocale, QuitLabels> = {
     ignoreAndQuit: "무시하고 종료",
   },
   fr: {
-    title: "Quitter Multica",
-    question: "Quitter Multica ?",
+    title: "Quitter Labrastro",
+    question: "Quitter Labrastro ?",
     quit: "Quitter",
     skip: "Ne plus demander en cas d’inactivité",
-    background: "Multica continuera de travailler en arrière-plan sur cet appareil.",
+    background: "Labrastro continuera de travailler en arrière-plan sur cet appareil.",
     stopIdle: "Cet appareil ne recevra plus de tâches.",
     interruptRuns: (count) =>
       `Quitter interrompra ${count} ${count === 1 ? "exécution" : "exécutions"} sur cet appareil.`,
@@ -133,11 +133,11 @@ const labels: Record<DialogLocale, QuitLabels> = {
     ignoreAndQuit: "Ignorer et quitter",
   },
   es: {
-    title: "Salir de Multica",
-    question: "¿Salir de Multica?",
+    title: "Salir de Labrastro",
+    question: "¿Salir de Labrastro?",
     quit: "Salir",
     skip: "No preguntar cuando no haya actividad",
-    background: "Multica seguirá trabajando en segundo plano en este dispositivo.",
+    background: "Labrastro seguirá trabajando en segundo plano en este dispositivo.",
     stopIdle: "Este dispositivo dejará de recibir tareas.",
     interruptRuns: (count) =>
       `Al salir, se ${count === 1 ? "interrumpirá 1 ejecución" : `interrumpirán ${count} ejecuciones`} en este dispositivo.`,
@@ -152,11 +152,11 @@ const labels: Record<DialogLocale, QuitLabels> = {
     ignoreAndQuit: "Ignorar y salir",
   },
   ru: {
-    title: "Выйти из Multica",
-    question: "Выйти из Multica?",
+    title: "Выйти из Labrastro",
+    question: "Выйти из Labrastro?",
     quit: "Выйти",
     skip: "Не спрашивать при простое",
-    background: "Multica продолжит работать в фоновом режиме на этом устройстве.",
+    background: "Labrastro продолжит работать в фоновом режиме на этом устройстве.",
     stopIdle: "Это устройство перестанет принимать задачи.",
     interruptRuns: (count) => `Выход прервёт активные запуски на этом устройстве: ${count}.`,
     mayAffectWork: "Выход может повлиять на текущую работу на этом устройстве.",
@@ -170,11 +170,11 @@ const labels: Record<DialogLocale, QuitLabels> = {
     ignoreAndQuit: "Игнорировать и выйти",
   },
   "pt-BR": {
-    title: "Sair do Multica",
-    question: "Sair do Multica?",
+    title: "Sair do Labrastro",
+    question: "Sair do Labrastro?",
     quit: "Sair",
     skip: "Não perguntar quando ocioso",
-    background: "O Multica continuará trabalhando em segundo plano neste dispositivo.",
+    background: "O Labrastro continuará trabalhando em segundo plano neste dispositivo.",
     stopIdle: "Este dispositivo deixará de receber tarefas.",
     interruptRuns: (count) =>
       `Sair interromperá ${count} ${count === 1 ? "execução" : "execuções"} neste dispositivo.`,

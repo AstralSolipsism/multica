@@ -419,13 +419,14 @@ function PinRow({
   const { t: tProjects } = useT("projects");
   const p = useWorkspacePaths();
   const isIssue = pin.item_type === "issue";
-  const agents = useIssueAgentState(wsId, isIssue ? pin.item_id : "");
-  const unread = useIssueUnread(wsId, isIssue ? pin.item_id : "");
-  const waitingWakeup = useIssueWaitingWakeup(wsId, isIssue && !agents ? pin.item_id : "");
+  const open = useSpacePanelOpen();
+  const agents = useIssueAgentState(wsId, open && isIssue ? pin.item_id : "");
+  const waitingWakeup = useIssueWaitingWakeup(wsId, open && isIssue && !agents ? pin.item_id : "");
+  const unread = useIssueUnread(wsId, isIssue ? pin.item_id : "", open);
+  const statusCatalog = useIssueStatuses(wsId, open);
+  const statusLabel = useStatusLabel(wsId, open);
+  const issueQuery = useQuery({ ...issueDetailOptions(wsId, pin.item_id), enabled: open && isIssue });
   const hasReply = useHasProjectReply(isIssue ? "" : pin.item_id);
-  const statusCatalog = useIssueStatuses(wsId);
-  const statusLabel = useStatusLabel(wsId);
-  const issueQuery = useQuery({ ...issueDetailOptions(wsId, pin.item_id), enabled: isIssue });
   const projectQuery = useQuery({
     ...projectDetailOptions(wsId, pin.item_id),
     enabled: open && pin.item_type === "project",

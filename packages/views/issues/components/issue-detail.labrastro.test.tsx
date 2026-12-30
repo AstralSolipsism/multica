@@ -127,6 +127,7 @@ export const mockTimeline: TimelineEntry[] = [
 
 vi.mock("@multica/ui/hooks/use-mobile", () => ({
   useIsMobile: () => S.mockViewport.isMobile,
+  useMobileBreakpoint: () => S.mockViewport.isMobile,
 }));
 
 // useWorkspaceId() derives from useCurrentWorkspace (relative import inside

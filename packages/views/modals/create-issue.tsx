@@ -130,6 +130,7 @@ import {
   CustomPropertyValueInput,
 } from "../issues/components/pickers/custom-property-picker";
 import { IssuePickerCommand } from "./issue-picker-modal";
+import { useLabrastroCreateIssueBlockers } from "./labrastro-create-issue-blockers";
 import { QuickAssigneeBar } from "./quick-assignee-bar";
 import { useT } from "../i18n";
 import {
@@ -435,6 +436,12 @@ export function CreateIssuePanel({
     setChildIssues(next);
     if (tab) setDraft({ childIssues: next });
   };
+  const blockers = useLabrastroCreateIssueBlockers({
+    anchorCommentId,
+    parentIssueId,
+    childIssueIds: childIssues.map((child) => child.id),
+  });
+  const { blockedByIds } = blockers;
 
   const { data: workspaceProperties = [] } = useQuery(propertyListOptions(wsId));
   const { data: parentIssue, isPlaceholderData: loadingParentDetail } = useQuery({
@@ -577,6 +584,7 @@ export function CreateIssuePanel({
     setPropertyErrorId(null);
     setUnavailablePropertyRemoved(false);
     setChildIssues([]);
+    blockers.reset();
     // Keep project, status and assignee in this batch; reset other fields for next issue.
     setDraft({
       title: "",
@@ -1469,6 +1477,7 @@ export function CreateIssuePanel({
               </TooltipHint>
             </div>
           ))}
+          {blockers.chips}
         </div>
         {/* Keep More reachable when the field strip scrolls. */}
         <DropdownMenu>
@@ -1617,6 +1626,7 @@ export function CreateIssuePanel({
         </p>
       )}
 
+      {blockers.picker}
       <Popover open={relation.open} onOpenChange={closeRelation}>
         <PopoverContent
           anchor={relation.exitAnchor ?? relationAnchor}

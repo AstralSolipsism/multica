@@ -68,7 +68,7 @@ mac:
   # signing cert — notarization is a strict superset.
   notarize: true
 dmg:
-  artifactName: multica-desktop-${version}-mac-${arch}.${ext}
+  artifactName: labrastro-desktop-${version}-mac-${arch}.${ext}
   # The 548 × 310 background sets the window size. Keep both icons
   # centered on the pixel art and let electron-builder pair the @2x PNG.
   background: build/dmg-background.png

@@ -41,6 +41,7 @@ import {
   usePanelDisclosureSettled,
   usePanelScrollRef,
 } from "../panel-nav";
+import { useSpacePanelOpen } from "../space-panel-open-context";
 import { V1_UNREAD_DOT_SLOT_CLASS } from "../rail-styles";
 import {
   sidebarIssueDragId,
@@ -781,9 +782,10 @@ const SidebarIssueRow = memo(function SidebarIssueRow({
   statusLabel: string;
   onKeyDown: (event: React.KeyboardEvent) => void;
 }) {
-  const agents = useIssueAgentState(wsId, issue.id);
-  const unread = useIssueUnread(wsId, issue.id);
-  const waitingWakeup = useIssueWaitingWakeup(wsId, agents ? "" : issue.id);
+  const open = useSpacePanelOpen();
+  const agents = useIssueAgentState(wsId, open ? issue.id : "");
+  const waitingWakeup = useIssueWaitingWakeup(wsId, open && !agents ? issue.id : "");
+  const unread = useIssueUnread(wsId, issue.id, open);
   const rowRef = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     if (!locating) return;

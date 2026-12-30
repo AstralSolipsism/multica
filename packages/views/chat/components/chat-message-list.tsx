@@ -16,7 +16,6 @@ import {
 } from "react";
 import { AnimatePresence } from "motion/react";
 import { toast } from "sonner";
-import { useQuery } from "@tanstack/react-query";
 import { ChatVirtualList, type ChatListHandle } from "./chat-virtual-list";
 import { cn } from "@multica/ui/lib/utils";
 import { AnimatedHeight } from "@multica/ui/components/ui/animated-height";
@@ -48,7 +47,6 @@ import {
 import { CopyCheckIcon } from "@multica/ui/components/common/copy-check-icon";
 import { useScrollFade } from "@multica/ui/hooks/use-scroll-fade";
 import { useReducedMotion } from "@multica/core/appearance";
-import { isTaskMessageTaskId, taskMessagesOptions } from "@multica/core/chat/queries";
 import { RichContent as BaseRichContent } from "../../rich-content";
 import { C4Surface } from "../../projects/components/wiki/engineering-baseline-c4-host";
 import { RichContentScrollRootProvider } from "../../rich-content/scroll-root";
@@ -95,8 +93,6 @@ import {
   REENGAGE_EDGE_PX,
   useStickToBottom,
 } from "./stick-to-bottom";
-import { useReadingAnchor } from "./use-reading-anchor";
-import { useChatMessageWindowIndex } from "./chat-message-window";
 import { useHistoryProcess, type HistoryProcess } from "./labrastro-history-process";
 import { JumpToLiveEndButton, useJumpToLiveEnd } from "./jump-to-live-end";
 import { formatElapsedMs, formatMessageTime } from "../lib/format";
@@ -284,7 +280,6 @@ function messageRowKey(message: ChatMessage): string {
 
 function LoadingHistory() {
   const { t } = useT("chat");
-  // Keep slot height constant so older-page loads never push visible rows (OL-272).
   return (
     <div className="pointer-events-none absolute inset-x-0 top-0 text-center text-caption text-muted-foreground">
       {t(($) => $.message_list.loading_older)}
@@ -1522,15 +1517,8 @@ function AssistantMessage({
   /** Trigger-aware retry action for failed assistant turns (U4 / MUL-11898). */
   retryAction?: FailureRetryAction;
 }) {
-  const canFetchTaskMessages = isTaskMessageTaskId(taskId);
-
-  // Use the shared taskMessagesOptions so this cache entry is the same one
-  // seeded by useRealtimeSync during task execution — zero refetch when the
-  // task finishes, since WS already populated it.
-  const { data: taskMessages, isLoading: taskMessagesLoading } = useQuery({
-    ...taskMessagesOptions(taskId ?? ""),
-    enabled: canFetchTaskMessages,
-  });
+  const { processOpen, taskMessages: cachedMessages, historyProcess } = useHistoryProcess(taskId, message);
+  const taskMessages = historyProcess && !processOpen ? undefined : cachedMessages;
 
   // Memoized on the cache array identity: mergeTaskMessagesBySeq preserves the
   // array reference when a duplicate event arrives, so this recomputes only
@@ -1645,13 +1633,9 @@ function AssistantMessage({
       )}
       {isNoResponse ? (
         <NoResponseNotice />
-      ) : message && timeline.length === 0 ? (
-        <div
-          data-chat-awaiting-history={(canFetchTaskMessages && !taskMessages) || undefined}
-          data-awaiting-size={taskMessagesLoading || undefined}
-          data-comment-content={sourceId}
-        >
-          <RichContent
+      ) : message && timeline.length === 0 && !historyProcess ? (
+        <div data-comment-content={sourceId}>
+          <MessageRichContent
             content={settledContent ?? message.content}
             attachments={message.attachments}
             density="compact"

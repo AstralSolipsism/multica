@@ -11,7 +11,7 @@ describe("daemon quit dialog copy", () => {
     [{ runs: 0, environments: false }, "This device will stop accepting work."],
   ])("states one consequence when stopping with %o", (activity, detail) => {
     expect(quitConfirmationOptions("en-US", activity, true, "darwin")).toMatchObject({
-      message: "Quit Multica?", detail, buttons: ["Cancel", "Quit"], defaultId: 0, cancelId: 0,
+      message: "Quit Labrastro?", detail, buttons: ["Cancel", "Quit"], defaultId: 0, cancelId: 0,
     });
   });
 
@@ -20,7 +20,7 @@ describe("daemon quit dialog copy", () => {
       { runs: 0, environments: false }, { runs: 2, environments: true }, { runs: null, environments: null },
     ]) {
       expect(quitConfirmationOptions("en", activity, false).detail)
-        .toBe("Multica will keep working in the background on this device.");
+        .toBe("Labrastro will keep working in the background on this device.");
     }
   });
 

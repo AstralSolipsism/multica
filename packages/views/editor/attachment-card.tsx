@@ -48,7 +48,7 @@ function AttachmentCardChrome({
   return (
     <div
       className={cn(
-        "relative flex items-center gap-2 rounded-lg border border-border bg-muted/50 px-2 py-1 transition-colors hover:bg-muted",
+        "relative flex cursor-default items-center gap-2 rounded-lg border border-border bg-muted/50 px-2 py-1 transition-colors hover:bg-muted",
         uploading && "overflow-hidden",
       )}
       onMouseDown={(e) => e.stopPropagation()}

@@ -617,6 +617,7 @@ vi.mock("@multica/ui/components/ui/dropdown-menu", () => ({
 }));
 
 vi.mock("./issue-picker-modal", () => ({
+  IssuePickerModal: () => null,
   IssuePickerCommand: ({ excludeIds, onSelect, onOpenChange }: {
     excludeIds: string[];
     onSelect: (issue: Pick<Issue, "id" | "identifier" | "priority">) => void;

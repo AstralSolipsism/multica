@@ -4,7 +4,7 @@ import { Check } from "@multica/ui/icons";
 import type { LarkMessageAnchor } from "@multica/core/types";
 import { Button } from "@multica/ui/components/ui/button";
 import { cn } from "@multica/ui/lib/utils";
-import { useLocale, useT } from "../i18n";
+import { useLocale, useT } from "../../i18n";
 import { anchorTimeMs, chatIdSuffix, larkDiscoveryErrorKey } from "./discovery";
 import { useLarkMessageAnchors, useLarkTargetCapabilities } from "./use-lark-discovery";
 import {

@@ -13,7 +13,6 @@ import { BuilderConversation } from "./builder-conversation";
 vi.mock("../../chat/components/chat-virtual-list", () => ({
   ChatVirtualList: ({
     data,
-    firstItemIndex = 0,
     itemContent,
   }: {
     data: { key: string }[];

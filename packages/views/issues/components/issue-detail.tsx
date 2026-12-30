@@ -1164,6 +1164,9 @@ interface IssueDetailProps {
    * the notification it selected itself, and keeps one marked unread there.
    */
   readsInbox?: boolean;
+  /** One-shot host request to replace and focus the top-level comment draft. */
+  commentDraftRequest?: { content: string; token: number } | null;
+  onCommentDraftRequestHandled?: () => void;
   /**
    * Route only: the file name of a `/deliverables/<name>` link. Opens the
    * newest upload of that deliverable once the timeline has loaded.
@@ -1407,7 +1410,7 @@ export function IssueDetailSkeleton({
 
 // IssueDetail
 
-export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = true, layoutId = ISSUE_DETAIL_LAYOUT_ID, highlightCommentId: linkedCommentId, highlightRequestToken: linkedRequestToken, highlightRequestPending = false, onHighlightLanded, highlightAppRequestId, leadingAction, variant = "page", trailingActions, readsInbox = true, openDeliverable, onDeliverableLinkDone }: IssueDetailProps) {
+export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = true, layoutId = ISSUE_DETAIL_LAYOUT_ID, highlightCommentId: linkedCommentId, highlightRequestToken: linkedRequestToken, highlightRequestPending = false, onHighlightLanded, highlightAppRequestId, leadingAction, variant = "page", trailingActions, readsInbox = true, commentDraftRequest, onCommentDraftRequestHandled, openDeliverable, onDeliverableLinkDone }: IssueDetailProps) {
   const isPeek = variant === "peek";
   const { t } = useT("issues");
   const { t: tCommon } = useT("common");
@@ -2132,6 +2135,7 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
     retryPendingComment, editPendingComment, discardPendingComment,
     editComment, deleteComment, toggleResolveComment, togglePinComment, toggleReaction: handleToggleReaction,
   } = useIssueTimeline(id, user?.id, activeDeliverableJump?.commentId, linkedCommentId);
+  const archiveCommentTime = useMemo(() => commentTimeLookup(timeline), [timeline]);
   const handleSubmitComment = useCallback<typeof submitComment>(
     (...args) => {
       preserveVisibleContextBeforeSend("comment");
@@ -3524,6 +3528,11 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
     // The description is already scrollable while the timeline is in
     // flight. A reader taking over now owns the viewport just as they do
     // during virtual row measurement and alignment.
+    if (unavailableComment && !timelineLoading && !commentTasksLoading) {
+      markUserCancelled();
+      toast.error(t(($) => $.comment.link_unavailable));
+      return;
+    }
     if (allItems.length === 0 || timelineLoading || commentTasksLoading) {
       return listenForUserScroll(container, markUserCancelled);
     }
@@ -3655,7 +3664,7 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
         interruptedLandingRef.current = highlightCommentId;
       }
     };
-  }, [highlightCommentId, highlightTargetId, highlightProcessRowId, highlightRequestToken, activeDeliverableJump, id, writeViewState, allItems, items, targetIdx, scrollContainerEl, highlightRootId, effectiveTimelineFilter, lastActivityGroupId, preservedTrailingActivityIds, expandedActivityIds, collapsedActivityIds, showOlderActivityIds, expandActivityBlock, expandedResolved, timelineView, toggleResolvedExpand, expandHandoffGroupFor, timelineSized, timelineLoading, commentTasksLoading, flashJumpTarget, completeAnchorRestore, releaseLandingOverscan, releaseLandingChrome]);
+  }, [unavailableComment, t, highlightCommentId, highlightTargetId, highlightProcessRowId, highlightRequestToken, activeDeliverableJump, id, writeViewState, allItems, items, targetIdx, scrollContainerEl, highlightRootId, effectiveTimelineFilter, lastActivityGroupId, preservedTrailingActivityIds, expandedActivityIds, collapsedActivityIds, showOlderActivityIds, expandActivityBlock, expandedResolved, timelineView, toggleResolvedExpand, expandHandoffGroupFor, timelineSized, timelineLoading, commentTasksLoading, flashJumpTarget, completeAnchorRestore, releaseLandingOverscan, releaseLandingChrome]);
 
   // Land on the comment in-page find stepped to, the way a deep link lands.
   useEffect(() => {
@@ -4402,27 +4411,46 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
     metadata: <MetadataSection metadata={issue.metadata ?? {}} />,
   };
 
+  // Recheck access and close stale binding editors after a transfer or completion.
+  const baselineRefs = (
+    <IssueBaselineRefsSection
+      key={`${id}:${issue.project_id}:${issueClosed}`}
+      projectId={issue.project_id}
+      issueId={id}
+      variant={variant}
+      closed={issueClosed}
+    />
+  );
   const sidebarContent = !sidebarMounted ? null : landingChromeHeld && (!desktopPage || !sidebarOpen) ? (
     <IssueSidebarSkeletonRows className="p-2" />
   ) : (
-    <IssueSidebarSectionsInOrder
-      key={id}
-      issueId={id}
-      sections={sidebarSections}
-      loading={{
-        properties: propertiesLoading,
-        // A list row does not name the issues this one blocks.
-        relations: issueQuery.isPlaceholderData,
-        deliverables: timelineLoading,
-      }}
-      available={ISSUE_SIDEBAR_SECTIONS.filter(
-        (section) =>
-          guest
-            ? GUEST_SIDEBAR_SECTIONS.has(section)
-            : (section !== "pull_requests" || githubSettings.prSidebar) && (section !== "plugins" || pluginsEnabled),
-      )}
-      footer={guest ? undefined : <IssueSidebarFooter issue={issue} />}
-    />
+    <>
+      <IssueSidebarSectionsInOrder
+        key={id}
+        issueId={id}
+        sections={sidebarSections}
+        loading={{
+          properties: propertiesLoading,
+          // A list row does not name the issues this one blocks.
+          relations: issueQuery.isPlaceholderData,
+          deliverables: timelineLoading,
+        }}
+        available={ISSUE_SIDEBAR_SECTIONS.filter(
+          (section) =>
+            guest
+              ? GUEST_SIDEBAR_SECTIONS.has(section)
+              : (section !== "pull_requests" || githubSettings.prSidebar) && (section !== "plugins" || pluginsEnabled),
+        )}
+        footer={guest ? undefined : <IssueSidebarFooter issue={issue} />}
+      />
+      {!isPeek && baselineRefs}
+      <YouShouldKnowArchiveSection
+        issueId={id}
+        identifier={issue.identifier}
+        onJumpToComment={jumpToMinimapTarget}
+        commentTime={archiveCommentTime}
+      />
+    </>
   );
 
   // Row renderer for the virtualized timeline.

@@ -147,6 +147,34 @@ afterEach(() => {
 });
 
 describe("IssueWindow", () => {
+  it("mounts the You-should-know provider around the issue detail (OL-194)", async () => {
+    state.ready = true;
+    state.workspaces = [{ id: "ws-1", slug: "acme" }];
+
+    render(<IssueWindow context={context} />);
+
+    expect(await screen.findByTestId("ysk-provider")).toContainElement(
+      await screen.findByTestId("issue-detail"),
+    );
+  });
+
+  it("opens the provider's side chats in the main window (OL-362)", async () => {
+    state.ready = true;
+    state.workspaces = [{ id: "ws-1", slug: "acme" }];
+    const openChatSessionInMainWindow = vi.fn(async () => ({ ok: true }));
+    (window as unknown as { desktopAPI: Record<string, unknown> }).desktopAPI = {
+      openChatSessionInMainWindow,
+    };
+
+    render(<IssueWindow context={context} />);
+    fireEvent.click(await screen.findByRole("button", { name: "open side chat" }));
+
+    expect(openChatSessionInMainWindow).toHaveBeenCalledExactlyOnceWith({
+      workspaceSlug: "acme",
+      sessionId: "session-1",
+    });
+  });
+
   it("keeps the drag strip while waiting for the workspace list", async () => {
     render(<IssueWindow context={context} />);
 

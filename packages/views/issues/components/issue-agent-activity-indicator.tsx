@@ -215,12 +215,13 @@ export const IssueAgentActivityIndicator = memo(
             size={size}
             opacity={opacity}
             max={3}
+            tipAnchor={tipAnchorDescriptor}
             className="shrink-0"
           />
         )}
         <ShimmerText
           active={isRunning}
-          className="truncate text-micro text-muted-foreground"
+          className="min-w-0 truncate text-micro text-muted-foreground"
         >
           {isRunning
             ? t(($) => $.agent_activity.status_running)

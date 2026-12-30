@@ -14,6 +14,7 @@ import {
   launchDesktopDeepLink,
   parseDesktopHandoffTarget,
 } from "@multica/core/desktop-handoff";
+import { usePendingHashNavigation } from "./labrastro-pending-hash";
 import { detectWebOS } from "./client-os";
 import {
   backToReturnPath,
@@ -121,12 +122,13 @@ function NavigationProviderInner({
   const adapter: NavigationAdapter = {
     push: (path: string) => {
       if (changesOnlyQuery(path)) window.history.pushState(null, "", path);
-      else router.push(path);
+      else push(path);
     },
     replace: (path: string) => {
       if (changesOnlyQuery(path)) window.history.replaceState(null, "", path);
-      else router.replace(path);
+      else replace(path);
     },
+    replaceCanonical,
     back: router.back,
     forward: router.forward,
     canGoBack: canGoBackInApp,

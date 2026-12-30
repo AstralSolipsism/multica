@@ -2560,6 +2560,7 @@ function V1CollapsedRailContent({
           </TooltipHint>
         ) : null}
 
+        {wsId && !guest && <LabrastroNavigation railItemClass={railItemClass} />}
         {!layoutLoading && readySections(orderedRailSections, hiddenSectionSet, {
           pinned: pins.isLoading,
           agents: agentsLoading || squadsLoading || sessionsLoading,

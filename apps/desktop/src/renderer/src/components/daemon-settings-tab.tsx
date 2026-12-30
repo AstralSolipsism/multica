@@ -256,23 +256,15 @@ export function DaemonSettingsTab() {
           </SettingsRow>
         )}
 
+        <DaemonWorkspacesRootRow status={status} />
+
         {/* Only a missing CLI needs attention. */}
         {cliInstalled === false && (
           <SettingsRow
             label={t(($) => $.desktop.daemon.cli_status)}
             description={t(($) => $.desktop.daemon.cli_missing)}
           >
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() =>
-                window.desktopAPI.openExternal(
-                  "https://github.com/multica-ai/multica#cli-installation",
-                )
-              }
-            >
-              {t(($) => $.desktop.daemon.installation_guide)}
-            </Button>
+            <DaemonCliInstallGuide />
           </SettingsRow>
         )}
       </SettingsCard>

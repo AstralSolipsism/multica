@@ -22,7 +22,12 @@ import { inboxUnreadSummaryOptions, snoozedInboxOptions } from "@multica/core/in
 import { useActiveIssueViewStore } from "@multica/core/issue-views/active-view-store";
 import { issueViewEverywhereOptions } from "@multica/core/issue-views/queries";
 import { recentProjectIds, recordProjectUse } from "@multica/core/projects";
-import { projectListOptions } from "@multica/core/projects/queries";
+import {
+  projectEngineeringConfigOptions,
+  projectListOptions,
+  projectWikiSearchOptions,
+  projectWikiTreeOptions,
+} from "@multica/core/projects/queries";
 import { docDetailOptions, docTreeOptions } from "@multica/core/docs";
 import { I18nProvider } from "@multica/core/i18n/react";
 import { issueDetailOptions, issueSubscribersOptions, issueTasksOptions, issueTimelineOptions } from "@multica/core/issues/queries";
@@ -408,6 +413,7 @@ describe("SearchCommand", () => {
     apiFns.set("searchIssues", vi.fn(() => Promise.resolve({ issues: [], total: 0 })));
     apiFns.set("searchProjects", vi.fn(() => Promise.resolve({ projects: [], total: 0 })));
     apiFns.set("searchDocs", vi.fn(() => Promise.resolve({ docs: [] })));
+    apiFns.set("searchChatSessions", vi.fn(() => Promise.resolve({ chats: [] })));
     workbench.enabled = false;
     mockPush.mockReset();
     mockPathname.current = "/ws-test/issues";

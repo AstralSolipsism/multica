@@ -30,8 +30,6 @@
 import {
   Download,
   Eye,
-  Image as ImageIcon,
-  Loader2,
   Link as LinkIcon,
 } from "@multica/ui/icons";
 import {
@@ -788,15 +786,10 @@ function ImageAttachmentView({
 
   // An image that has not loaded has no size of its own (the figure shrinks
   // to it), so its box is reserved up front: from its pixel size when known,
-  // otherwise as a fixed-ratio placeholder. Once anything has painted, the
-  // placeholder follows the image, unless the box is fixed (`boxed`).
-  const [loadedSrc, setLoadedSrc] = useState<string | null>(null);
-  const loaded = !!src && loadedSrc === src;
-  const [failedSrc, setFailedSrc] = useState<string | null>(null);
-  const failed = !!src && failedSrc === src;
-  const imgRef = useCallback((img: HTMLImageElement | null) => {
-    if (img?.complete && img.naturalWidth > 0) setLoadedSrc(src);
-  }, [src]);
+  // otherwise as a fixed-ratio placeholder. Once anything has painted the box
+  // follows the image. Failed images use the Labrastro compact fallback.
+  const image = useLabrastroImageState(src, uploading || sourcePending);
+  const { failed, loaded } = image;
 
   // Edge drag-resize state (editable surfaces only).
   const [dragState, setDragState] = useState<{ width: number; pct: number } | null>(null);
@@ -875,9 +868,10 @@ function ImageAttachmentView({
     window.addEventListener("pointercancel", onPointerCancel);
   };
 
-  const activeWidth = dragState?.width ?? displayWidth;
-  const sized = !!width && !!height;
-  const pending = boxed || ((!loaded || failed) && !sized && !activeWidth);
+  const activeWidth = failed ? undefined : (dragState?.width ?? displayWidth);
+  const clickable = !editable && !uploading && !failed;
+  const sized = !!width && !!height && !failed;
+  const pending = !failed && (boxed || (!loaded && !sized && !activeWidth));
   const sizeStyle: CSSProperties | undefined = (() => {
     const vars: Record<string, string> = {};
     if (sized) {
@@ -912,9 +906,10 @@ function ImageAttachmentView({
         data-sized={sized || undefined}
         data-display-sized={activeWidth ? "" : undefined}
         data-pending={pending || undefined}
-        data-boxed={boxed || undefined}
+        data-boxed={(!failed && boxed) || undefined}
         data-failed={failed || undefined}
-        data-loading={!loaded || undefined}
+        data-error={failed || undefined}
+        data-loading={!loaded && !failed ? true : undefined}
         style={sizeStyle}
         contentEditable={false}
         onClick={clickable ? onView : undefined}
@@ -942,22 +937,12 @@ function ImageAttachmentView({
           data-loaded={loaded || undefined}
           className={cn("image-content", uploading && "image-uploading")}
           draggable={false}
-          onLoad={() => {
-            setLoadedSrc(src);
-            setFailedSrc(null);
-          }}
+          onLoad={image.onLoad}
           onError={() => {
-            setLoadedSrc(src);
-            setFailedSrc(src);
+            image.onError();
             onError?.();
           }}
         />
-        {failed && (
-          <span className="image-failed">
-            <ImageIcon className="size-4 shrink-0" aria-hidden="true" />
-            <span className="image-failed-label">{t(($) => $.image.load_failed)}</span>
-          </span>
-        )}
         {uploading && (
           <>
             <span className="image-upload-pill" aria-live="polite">

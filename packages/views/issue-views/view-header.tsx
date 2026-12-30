@@ -631,6 +631,7 @@ export function IssueViewHeader({
           onConfirm={actions.remove}
         />
       </IssueHeaderRow>
+      {milestoneActive && !needsSetup && <FilterChipsBar dateFilter={dateFilter} onDateFilterChange={setDateFilter} viewBaseline={viewBaseline} />}
       <AnimatePresence initial={false}>
         {needsSetup && (
           <motion.div

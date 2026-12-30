@@ -5,7 +5,7 @@ import { cloneElement, useEffect, useId, useMemo, useRef, useState } from "react
 import { motion } from "motion/react";
 import { useReducedMotion } from "@multica/core/appearance";
 import { UI_INDICATOR_SPRING } from "@multica/ui/lib/motion";
-import { VIEW_MODE_CAPABILITIES, availableViewModes, visibleViewMode } from "@multica/core/issues/surface/view-mode";
+import { type ViewMode, VIEW_MODE_CAPABILITIES, availableViewModes, visibleViewMode } from "@multica/core/issues/surface/view-mode";
 import { VIEW_MODE_META, useViewModeLabels } from "./view-mode-meta";
 import {
   Activity,
@@ -2248,7 +2248,7 @@ export function IssueDisplayControls({
                         act.setViewMode(mode);
                         onLayoutSelect?.(mode);
                       }}
-                      title={t(($) => $.view[mode])}
+                      title={tooltipOf(mode)}
                       className="relative h-auto min-w-0 flex-col gap-1 rounded-md px-0.5 py-1.5 text-caption font-normal text-muted-foreground hover:bg-transparent hover:text-foreground aria-pressed:bg-transparent aria-pressed:text-foreground aria-pressed:hover:bg-transparent"
                     >
                       {active && (

@@ -182,7 +182,7 @@ export function RouteDataPrefetch({
           retry: false,
         });
       }
-      for (const key of guest ? GUEST_ROUTES : WARM_ON_IDLE) ROUTES[key](qc, wsId, userId);
+      for (const key of WARM_ON_IDLE) ROUTES[key](qc, wsId, userId);
     };
     if (typeof window.requestIdleCallback === "function") {
       const id = window.requestIdleCallback(warm, { timeout: 3000 });

@@ -5,7 +5,7 @@ import { ChevronDown, ChevronUp, RefreshCw, X } from "@multica/ui/icons";
 import { Alert, AlertDescription } from "@multica/ui/components/ui/alert";
 import { Avatar, AvatarFallback, AvatarImage } from "@multica/ui/components/ui/avatar";
 import { Button } from "@multica/ui/components/ui/button";
-import { useT } from "../i18n";
+import { useT } from "../../i18n";
 import { chatIdSuffix, type LarkDiscoveryErrorKey } from "./discovery";
 
 /** One selection made in a picker. `name` is a display snapshot only — the

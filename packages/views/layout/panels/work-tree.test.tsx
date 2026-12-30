@@ -36,7 +36,8 @@ import { toast } from "sonner";
 import { PanelBody } from "../panel-nav";
 import { ProjectsSection, useIssueInTree } from "./work-tree";
 
-const apiMock = vi.hoisted(() => ({ putIssueViewPreference: vi.fn(), updateIssue: vi.fn(), getIssue: vi.fn() }));
+const apiMock = vi.hoisted(() => ({ putIssueViewPreference: vi.fn(), listMembers: vi.fn(), updateIssue: vi.fn(), getIssue: vi.fn() }));
+const navigationMock = vi.hoisted(() => ({ push: vi.fn() }));
 vi.mock("@multica/core/api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@multica/core/api")>()),
   api: apiMock,

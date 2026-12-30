@@ -41,8 +41,8 @@ vi.mock("@multica/core/auth", () => ({
     }),
 }));
 
-vi.mock("@/platform/desktop-handoff", () => ({
-  buildCleanReturnPath: (routedPathname: string) => routedPathname,
+vi.mock("@/platform/desktop-handoff", async (importOriginal) => ({
+  ...await importOriginal<typeof import("@/platform/desktop-handoff")>(),
   tryUnauthenticatedDesktopHandoff: () => false,
   useAuthenticatedDesktopAutoHandoff: () => {},
 }));

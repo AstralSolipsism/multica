@@ -73,7 +73,13 @@ function hydrateRecentEntry(entry: RecentContextEntry, data: Issue | Project | u
     : projectToMentionItem(data as Project, "recent");
 }
 
-export function parseCurrentContextRoute(pathname: string, searchParams: URLSearchParams): { type: "issue" | "project" | "doc"; id: string } | null {
+export function parseCurrentContextRoute(
+  pathname: string,
+  searchParams: URLSearchParams,
+): { type: "issue" | "project" | "doc"; id: string } | LabrastroExtraContextRoute | null {
+  const extraRoute = parseLabrastroContextRoute(pathname, searchParams);
+  if (extraRoute) return extraRoute;
+
   const issueMatch = pathname.match(/^\/[^/]+\/issues\/([^/]+)$/);
   if (issueMatch?.[1]) return { type: "issue", id: decodeURIComponent(issueMatch[1]) };
 
@@ -133,6 +139,13 @@ export function useChatContextItems(wsId: string, loadRecent: boolean): MentionI
     enabled: loadRecent && (currentRoute?.type === "project" || currentRoute?.type === "wiki"),
   });
 
+  const extraCurrentItem = useLabrastroChatPageContext(
+    wsId,
+    currentRoute,
+    loadRecent,
+    currentProject?.title,
+  );
+
   // DocPage fetches the full document. Observe its cache without starting another read.
   const docOptions = docDetailOptions(wsId, currentRoute?.type === "doc" ? currentRoute.id : "");
   const doc = useQuery({ ...docOptions, enabled: false });
@@ -175,7 +188,10 @@ export function useChatContextItems(wsId: string, loadRecent: boolean): MentionI
   return useMemo(() => {
     const currentItems: MentionItem[] = [];
     if (currentIssue) currentItems.push(issueToMentionItem(currentIssue, "current"));
-    if (currentProject) currentItems.push(projectToMentionItem(currentProject, "current"));
+    if (extraCurrentItem) currentItems.push(extraCurrentItem);
+    else if (currentProject && currentRoute?.type === "project") {
+      currentItems.push(projectToMentionItem(currentProject, "current"));
+    }
     // Current items also appear in @ suggestions, so private docs carry the same flag there.
     if (currentDoc?.title.trim()) {
       currentItems.push({
@@ -194,6 +210,6 @@ export function useChatContextItems(wsId: string, loadRecent: boolean): MentionI
       .slice(0, MAX_RECENT_MENTION_ITEMS);
 
     return [...currentItems, ...recentItems];
-  }, [currentIssue, currentProject, currentDoc, recentQueries, visibleRecentEntries]);
+  }, [currentIssue, currentProject, currentRoute?.type, extraCurrentItem, currentDoc, recentQueries, visibleRecentEntries]);
 }
 

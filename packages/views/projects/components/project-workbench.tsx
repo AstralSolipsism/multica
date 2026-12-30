@@ -249,26 +249,30 @@ function WorkbenchIssuesToolbar({
         scopedIssues={context.issues}
         showAssigneeType
         hiddenFields={WORKBENCH_HIDDEN_FILTER_FIELDS}
-        trigger={
-          <button
-            type="button"
-            data-testid="project-workbench-issues-filter-btn"
-            className={cn(
-              "inline-flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border px-2.5 text-caption transition-colors cursor-pointer",
-              activeFilterCount > 0
-                ? "border-foreground/25 bg-surface-selected font-medium text-foreground"
-                : "border-border bg-surface text-muted-foreground hover:bg-surface-hover hover:text-foreground",
-            )}
-          >
-            <Filter className="size-3.5" />
-            <span>{t(($) => $.workbench.filter)}</span>
-            {activeFilterCount > 0 && (
-              <span className="rounded-full bg-foreground/10 px-1.5 text-micro tabular-nums text-foreground">
-                {activeFilterCount}
-              </span>
-            )}
-          </button>
-        }
+        compactChip={{ key: "milestone", className: "max-w-[35%]" }}
+        trigger={(hasMilestone) => {
+          const activeFilterCount = otherFilterCount + Number(hasMilestone);
+          return (
+            <button
+              type="button"
+              data-testid="project-workbench-issues-filter-btn"
+              className={cn(
+                "inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md border px-2.5 text-caption transition-colors cursor-pointer",
+                activeFilterCount > 0
+                  ? "border-foreground/25 bg-surface-selected font-medium text-foreground"
+                  : "border-border bg-surface text-muted-foreground hover:bg-surface-hover hover:text-foreground",
+              )}
+            >
+              <Filter className="size-3.5" />
+              <span className={hasMilestone ? "@max-[380px]/workbench-right:sr-only" : undefined}>{t(($) => $.workbench.filter)}</span>
+              {activeFilterCount > 0 && (
+                <span className="rounded-full bg-foreground/10 px-1.5 text-micro tabular-nums text-foreground">
+                  {activeFilterCount}
+                </span>
+              )}
+            </button>
+          );
+        }}
       />
 
       <IssueDisplayControls
@@ -442,7 +446,8 @@ export function ProjectWorkbench({
   const fullStore = activeView ? getIssueSurfaceViewStore(`view:${activeView}`) : linkedStore ?? savedStore;
   const layout = useStore(fullStore, (state) => state.viewMode);
   const [hasChoice, setHasChoice] = useState(() => hasWorkbenchChoice(project.id));
-  const taskLabel = (mode: ViewMode) => t(($) => $.workbench.layouts[mode]);
+  const { t: tDag } = useT("dag");
+  const taskLabel = (mode: ViewMode) => mode === "dag" ? tDag(($) => $.view.dag) : t(($) => $.workbench.layouts[mode]);
 
   // Per-project isolated compact list store: strictly List mode, Done & Cancelled start collapsed,
   // while display preferences (including No grouping) persist per project.
@@ -759,11 +764,26 @@ export function ProjectWorkbench({
     }
   }, [project.id, router]);
 
+  const setWorkbenchOverview = engineering?.setWorkbenchOverview;
+  const visibleOverview = expanded ? taskDrawer === "overview" : showRight && rightTab === "overview";
+  const selectIssues = useRef(handleSelectTab);
+  selectIssues.current = expanded ? () => closeTaskDrawer() : handleSelectTab;
+  useEffect(() => {
+    if (!setWorkbenchOverview || !visibleOverview) return;
+    setWorkbenchOverview({
+      store: expanded ? linkedStore ?? savedStore : workbenchIssueStore,
+      selectTab: (tab) => selectIssues.current(tab),
+      setSearch: setIssueSearch,
+    });
+    return () => setWorkbenchOverview(null);
+  }, [expanded, linkedStore, savedStore, setWorkbenchOverview, visibleOverview, workbenchIssueStore]);
+
   const expandedIssueKey = engineering?.expandedIssueKey;
   const prepareExpand = engineering?.prepareExpand;
   const handleExpandIssues = useCallback(() => {
     const wbState = workbenchIssueStore.getState();
-    if (!activeView) fullStore.setState({
+    prepareExpand?.(wbState.engineeringMilestone);
+    if (!activeView || (expandedIssueKey && !expandedIssueKey())) (linkedStore ?? savedStore).setState({
       ...extractFilterSnapshot(wbState),
       ...(!hasChoice && !linkedStore ? { viewMode: "board" as const } : {}),
     });
@@ -777,7 +797,7 @@ export function ProjectWorkbench({
     setChatActivityReturn(null);
     setOpening("pending");
     selectSurface(true);
-  }, [activeView, fullStore, hasChoice, linkedStore, selectSurface, workbenchIssueStore]);
+  }, [activeView, expandedIssueKey, fullStore, hasChoice, linkedStore, prepareExpand, savedStore, selectSurface, workbenchIssueStore]);
 
   const handleRestoreSplit = useCallback(() => {
     const fullState = fullStore.getState();
@@ -785,7 +805,7 @@ export function ProjectWorkbench({
     setNarrowRight(false);
     setTaskDrawer(null);
     setDrawerPeek(null);
-    if (!activeView && !linkedStore) {
+    if ((!activeView || expandedIssueKey?.()) && !linkedStore) {
       workbenchIssueStore.setState(extractFilterSnapshot(fullState));
       if (fullState.viewMode === "list") {
         workbenchIssueStore.getState().setListGrouping(fullState.listGrouping);
@@ -793,7 +813,7 @@ export function ProjectWorkbench({
     }
     setOpening(false);
     selectSurface(false);
-  }, [activeView, frame, fullStore, linkedStore, selectSurface, workbenchIssueStore]);
+  }, [activeView, expandedIssueKey, frame, fullStore, linkedStore, selectSurface, workbenchIssueStore]);
 
   const { defaultLayout, onLayoutChanged } = useDefaultLayout({
     id: PROJECT_WORKBENCH_LAYOUT_ID,
@@ -1111,7 +1131,8 @@ export function ProjectWorkbench({
                   <TooltipContent side="bottom">{t(($) => $.workbench.tab_overview)}</TooltipContent>
                 </Tooltip>
               }
-              trailing={searchChip}
+              tipAnchorScopeIssues={controller.surfaceIssues}
+              trailing={<>{searchChip}{showingTasks && engineering?.workbenchActions}{showingTasks && engineering?.headerTrailing}</>}
             />
             {isArchived && (
               <div className={cn("shrink-0 pt-2", PAGE_GUTTER)}>
@@ -1244,6 +1265,8 @@ export function ProjectWorkbench({
           </Tabs>
 
           <div className="flex shrink-0 items-center gap-1">
+            {!showingTasks && engineering?.workbenchActions}
+            {!showingTasks && engineering?.headerTrailing}
             {rightTab === "overview" && (
               <Tooltip>
                 <TooltipTrigger
@@ -1376,7 +1399,7 @@ export function ProjectWorkbench({
     </div>
   );
 
-  return (
+  const workbench = (
     <div ref={frame} data-testid="project-workbench" className="@container/workbench relative isolate flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-page-canvas">
       {/* Both modes size the identity from the chat pane. Only the action
           area grows across the workspace when the board opens. Below 901px
@@ -1602,7 +1625,9 @@ export function ProjectWorkbench({
                             onUpdate={onUpdate}
                             onStatusChange={onStatusChange}
                             onOpenWorkflow={onOpenWorkflow}
-                          />
+                          >
+                            {engineering?.overviewSection}
+                          </ProjectWorkbenchOverview>
                         </>
                       ) : (
                         <>

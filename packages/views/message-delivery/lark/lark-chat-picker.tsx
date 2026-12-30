@@ -6,7 +6,7 @@ import { Badge } from "@multica/ui/components/ui/badge";
 import { Button } from "@multica/ui/components/ui/button";
 import { Input } from "@multica/ui/components/ui/input";
 import { cn } from "@multica/ui/lib/utils";
-import { useT } from "../i18n";
+import { useT } from "../../i18n";
 import { larkDiscoveryErrorKey } from "./discovery";
 import { useLarkTargetCapabilities, useLarkTargetChats } from "./use-lark-discovery";
 import {

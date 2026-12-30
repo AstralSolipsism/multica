@@ -304,7 +304,7 @@ export function AccountMenu({
             </DropdownMenuSub>
             <DropdownMenuItem render={<AppLink href={`${p.settings()}?tab=shortcuts`} />}>
               <Keyboard />
-              <span>{t(($) => $.account.shortcuts)}</span>
+              <span className="trip-link">{t(($) => $.account.shortcuts)}</span>
             </DropdownMenuItem>
             {canToggleLayout && userId ? (
               <DropdownMenuItem
@@ -314,7 +314,7 @@ export function AccountMenu({
                 }}
               >
                 <LayoutTemplate />
-                <span>
+                <span className="trip-link">
                   {v1Enabled
                     ? t(($) => $.account.switch_to_classic_layout)
                     : t(($) => $.account.switch_to_new_layout)}
@@ -331,11 +331,11 @@ export function AccountMenu({
                 onFinish={() => setDestination(null)}
               />
             )}
-            <ExternalItem
+            {SHOW_MULTICA_HELP_LINKS && <ExternalItem
               href={`${DOCS_URL}${docsLocalePrefix(i18n.language)}`}
               icon={<BookOpen />}
               label={t(($) => $.help.docs)}
-            />
+            />}
             {/* The classic rail keeps What's new in its Help menu. */}
             {v1Enabled && whatsNew.available && (
               <DropdownMenuItem onClick={whatsNew.show}>
@@ -348,9 +348,11 @@ export function AccountMenu({
                 )}
               </DropdownMenuItem>
             )}
+            {SHOW_MULTICA_HELP_LINKS && <>
             <ExternalItem href={CHANGELOG_URL} icon={<History />} label={t(($) => $.help.changelog)} />
             <ExternalItem href={DISCORD_URL} icon={<DiscordIcon />} label={t(($) => $.help.discord)} />
-            {!isDesktopShell() && (
+            </>}
+            {showDownload && (
               <ExternalItem
                 href={DOWNLOAD_URL}
                 icon={<Download />}

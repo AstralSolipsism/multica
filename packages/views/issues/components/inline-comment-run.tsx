@@ -609,9 +609,11 @@ function InlineStep({ row, live, formatText }: { row: TraceRow; live: boolean; f
           : ""),
       )
     : "";
-  const summary = call
-    ? toolSummary || row.tool
-    : grouped ? toolSummary ? `${row.tool} · ${toolSummary}` : row.tool
+  const summary = previewCall && previewResolved
+    ? toolCallText(previewResolved, toolSummary, toolCallLabels)
+    : call
+      ? toolSummary || row.tool
+      : grouped ? toolSummary ? `${row.tool} · ${toolSummary}` : row.tool
     : row.kind === "text" || row.kind === "notice" ? traceEventSummary({ ...row.item, content: redactSecrets(formatText(row.item.content ?? "")) }) || t(($) => $.inline_run.message)
     : row.kind === "thinking" ? thinkingPreview(row.item.content, formatText) || t(($) => $.inline_run.thinking)
     : t(($) => $.inline_run.error);

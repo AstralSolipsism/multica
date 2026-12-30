@@ -140,9 +140,11 @@ function DashboardShellBody({
         <div className="flex min-w-0 flex-1 flex-col">
           <AppShellCard v1={v1Enabled}>
             <NavigationProgress />
-            <WorkspaceTrialNotices />
-            <HeldRunsNotice />
-            {children}
+            <YouShouldKnowProvider>
+              <WorkspaceTrialNotices />
+              <HeldRunsNotice />
+              {children}
+            </YouShouldKnowProvider>
             <ModalRegistry />
             {SHOW_SOURCE_BACKFILL ? <SourceBackfillModal /> : null}
             {extra}
@@ -174,6 +176,7 @@ function DashboardShellFrame({
           : "md:bg-app-shell md:[--sidebar-wrapper-fill:var(--app-shell)]",
       )}
     >
+      <ReleaseWarnings workspaceId={workspace?.id} />
       <ProjectActivityProvider>
         <DashboardShellBody extra={extra} v1Enabled={v1Enabled} workspaceV1={workspaceV1}>
           {children}

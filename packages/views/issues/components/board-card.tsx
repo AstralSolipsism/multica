@@ -63,6 +63,10 @@ export const BoardCardContent = memo(function BoardCardContent({
   childProgress?: ChildProgress;
   /** null while resolving an assigned project; undefined when no chip applies. */
   project?: Project | null;
+  // YSK row-level tip anchor (OL-193). Only the real board card opts in —
+  // the DragOverlay copy (board-view / swimlane-view) must not register a
+  // second row anchor for the same issue while it follows the pointer.
+  tipAnchor?: boolean;
 }) {
   const { t } = useT("issues");
   const locale = useLocale();
@@ -235,7 +239,7 @@ export const BoardCardContent = memo(function BoardCardContent({
         </div>
         <div className="flex shrink-0 items-center gap-2 empty:hidden">
           {!showMetaRow && progress}
-          <IssueAgentActivityIndicator className="relative z-10" issueId={issue.id} />
+          <IssueAgentActivityIndicator className="relative z-10" issueId={issue.id} tipAnchor={tipAnchor} />
         </div>
       </div>
 

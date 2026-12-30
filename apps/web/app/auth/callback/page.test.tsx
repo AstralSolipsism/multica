@@ -988,7 +988,7 @@ describe("CallbackPage", () => {
             "multica://auth/callback?token=two-factor-desktop-jwt&nonce=desktop-nonce-999",
           );
         });
-        expect(await screen.findByRole("button", { name: "Open Multica Desktop" })).toBeInTheDocument();
+        expect(await screen.findByRole("button", { name: "Open Labrastro Desktop" })).toBeInTheDocument();
         expect(mockCompleteTwoFactor).not.toHaveBeenCalled();
       });
     });

@@ -101,6 +101,7 @@ export interface RootModel {
   pages: Scored<NavPage>[];
   settings: Scored<PaletteSettingHit>[];
   objects: ObjectHits;
+  wiki: WikiSearchModel;
   server: ServerSearch;
   partitioned: ReturnType<typeof partitionAggregatedSearchResults>;
   liveIssueScore: number;

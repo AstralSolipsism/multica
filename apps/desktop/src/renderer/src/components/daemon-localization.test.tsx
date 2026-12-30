@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { I18nProvider } from "@multica/core/i18n/react";
 import { RESOURCES } from "@multica/views/locales";
 import type { DaemonStatus } from "../../../shared/daemon-types";
@@ -21,6 +21,8 @@ vi.mock("../platform/daemon-reauth", () => ({
 vi.mock("./daemon-activity", () => ({
   useLocalDaemonActivity: () => ({ runtimeCount: 0, affectedTasks: [] }),
 }));
+
+afterEach(() => { vi.unstubAllGlobals(); });
 
 let emitLogLine: (line: string) => void = () => {};
 
@@ -92,6 +94,7 @@ describe("Desktop daemon localization with real zh-Hans resources", () => {
   });
 
   it("surfaces a missing CLI without opening Advanced", async () => {
+    vi.stubGlobal("desktopAPI", { appInfo: { os: "linux" } });
     installDaemonAPI({ state: "stopped" });
     vi.mocked(window.daemonAPI.isCliInstalled).mockResolvedValue(false);
     renderInSimplifiedChinese(<DaemonSettingsTab />);

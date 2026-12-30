@@ -856,15 +856,15 @@ describe("Attachment — lazy images and reserved box (MUL-8182)", () => {
   );
   const newClient = () => new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
 
-  it.each(["load", "error"] as const)("keeps one fixed box for an unknown-size image through %s (MUL-12226)", (event) => {
+  it.each(["load", "error"] as const)("handles an unknown-size image box on %s (MUL-12226)", (event) => {
     renderWithQuery(<Attachment attachment={{ kind: "record", attachment: makeRecord() }} />);
     const img = document.querySelector("img")!;
     expect(figureOf().hasAttribute("data-boxed")).toBe(true);
     expect(figureOf().hasAttribute("data-pending")).toBe(true);
     fireEvent[event](img);
     expect(figureOf().hasAttribute("data-loading")).toBe(false);
-    expect(figureOf().hasAttribute("data-boxed")).toBe(true);
-    expect(figureOf().hasAttribute("data-pending")).toBe(true);
+    expect(figureOf().hasAttribute("data-boxed")).toBe(event === "load");
+    expect(figureOf().hasAttribute("data-pending")).toBe(event === "load");
   });
 
   it("keeps the fixed box when the record with the size arrives later, as in a streamed reply (MUL-12226)", () => {
@@ -885,7 +885,7 @@ describe("Attachment — lazy images and reserved box (MUL-8182)", () => {
     expect(figureOf().hasAttribute("data-sized")).toBe(true);
   });
 
-  it("keeps the fixed box at a chosen width through load, error and a late record (MUL-12226)", () => {
+  it("keeps the fixed box at a chosen width through load and a late record until failure (MUL-12226)", () => {
     const att = makeRecord({ width: 900, height: 1600 });
     const input = { kind: "url", url: att.url, filename: "", displayWidth: 400, forceKind: "image" } as const;
     const expectBox = () => {
@@ -903,15 +903,16 @@ describe("Attachment — lazy images and reserved box (MUL-8182)", () => {
     rerender(wrap(client, { ...input }));
     expectBox();
     fireEvent.error(document.querySelector("img")!);
-    expectBox();
+    expect(figureOf().hasAttribute("data-error")).toBe(true);
+    expect(figureOf().style.getPropertyValue("--image-display-width")).toBe("");
   });
 
-  it("replaces the browser's broken image with a label in the reserved box", () => {
+  it("replaces the browser's broken image with a compact error label", () => {
     renderWithQuery(<Attachment attachment={{ kind: "record", attachment: makeRecord({ width: 900, height: 1600 }) }} />);
     expect(screen.queryByText("Couldn't load image")).toBeNull();
     fireEvent.error(document.querySelector("img")!);
-    expect(screen.getByText("Couldn't load image")).toBeTruthy();
-    expect(figureOf().hasAttribute("data-sized")).toBe(true);
+    expect(figureOf().hasAttribute("data-error")).toBe(true);
+    expect(figureOf().hasAttribute("data-sized")).toBe(false);
   });
 
   it("lets an editor image take its own shape once loaded", () => {

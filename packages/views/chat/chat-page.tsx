@@ -491,7 +491,12 @@ export function ChatPage() {
         appliedFocusRequest={composerFocus.appliedFocusRequest}
         onFocusRequestApplied={composerFocus.onFocusRequestApplied}
         onComposerDraftLoaded={composerFocus.onDraftLoaded}
-        emptyState={
+        emptyState={c.currentSession?.tip_source ? (
+          <TipSideChatStarters
+            onPick={(prompt) => c.handleSend(prompt)}
+            disabled={c.isSessionArchived || c.isAgentArchived || c.isAgentAccessRevoked || !c.isAgentRuntimeBound || c.noAgent}
+          />
+        ) : (
           <div
             key={c.activeSessionId ?? "new"}
             className={cn("flex min-h-0 flex-1 flex-col overflow-hidden", emptyEnterClass)}

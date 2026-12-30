@@ -107,18 +107,13 @@ describe("RouteDataPrefetch", () => {
     ]);
   });
 
-  it("warms the common list pages once the workspace is idle", () => {
+  it("does not fetch unrelated page data while the workspace is idle", () => {
     renderLinks();
     expect(prefetched).toHaveLength(0);
 
     vi.advanceTimersByTime(3000);
 
-    const warmed = keys();
-    expect(warmed.some((key) => key.includes("issue-view-prefs"))).toBe(false);
-    expect(warmed.length).toBeGreaterThan(0);
-    expect(new Set(warmed).size).toBeGreaterThanOrEqual(5);
-    // The assignee picker ranks from local picks; nothing warms server counts.
-    expect(warmed.some((key) => key.includes("assignee-frequency"))).toBe(false);
+    expect(prefetched).toHaveLength(0);
   });
 
   it("stays idle without a resolved workspace", () => {

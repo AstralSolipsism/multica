@@ -129,7 +129,7 @@ vi.mock("@multica/views/chat/floating-chat", () => ({
 vi.mock("@/platform/chat-session-handoff", () => ({
   DesktopChatSessionBridge: () => <div data-testid="chat-session-bridge" />,
 }));
-vi.mock("@multica/views/whats-new", () => ({ WhatsNewDeck: () => null }));
+vi.mock("@multica/views/whats-new", () => ({ WhatsNewDeck: () => <div data-testid="whats-new-deck" /> }));
 vi.mock("@multica/views/layout-tour", () => ({ LayoutTour: () => null }));
 vi.mock("@multica/views/projects/components/projects-feature-intro-modal", () => ({
   ProjectsFeatureIntroModal: () => null,

@@ -18,7 +18,7 @@ import { Box, ChevronUp, LocateFixed, Pause, Play, RotateCcw, X } from "@multica
 import { copyText } from "@multica/ui/lib/clipboard";
 import { cn } from "@multica/ui/lib/utils";
 import { ShortcutKeycaps } from "../common/shortcut-keycaps";
-import { useT } from "../i18n";
+import { useLocale, useT } from "../i18n";
 import {
   INLINE_BLOB_GC_MS, recoverFailedPreview, retryAttachmentPreview, useResignedInlineMedia,
 } from "./hooks/use-inline-media-url";
@@ -105,6 +105,7 @@ function useGlbArrayBuffer({
 export default function LabrastroGlbViewer(props: LabrastroGlbViewerProps) {
   const { filename, loading, renderFallback } = props;
   const { t } = useT("editor");
+  const locale = useLocale();
   const containerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const markerRef = useRef<HTMLDivElement>(null);
@@ -256,7 +257,7 @@ export default function LabrastroGlbViewer(props: LabrastroGlbViewerProps) {
         <div className="pointer-events-none absolute inset-0 flex flex-col justify-between p-3 @max-3xl/stage:p-2">
           <div className="flex min-w-0 items-start justify-between gap-2">
             <div className={cn(GLASS_CLASS, "inline-flex h-7 items-center gap-2 rounded-full px-3 text-caption whitespace-nowrap tabular-nums text-muted-foreground")}>
-              <span><strong className="font-medium text-foreground">{modelInfo.triangles.toLocaleString()}</strong> {t(($) => $.attachment.glb_triangles)}</span>
+              <span><strong className="font-medium text-foreground">{modelInfo.triangles.toLocaleString(locale)}</strong> {t(($) => $.attachment.glb_triangles)}</span>
               <i className="size-0.5 rounded-full bg-faint-foreground" aria-hidden />
               <span>{modelInfo.clips.length > 0
                 ? <><strong className="font-medium text-foreground">{modelInfo.clips.length}</strong> {t(($) => $.attachment.glb_clips)}</>

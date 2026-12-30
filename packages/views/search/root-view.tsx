@@ -500,6 +500,7 @@ export function RootView({ model, rawQuery }: { model: RootModel; rawQuery: stri
 
   return (
     <>
+      {prioritizedWiki?.node}
       <ServerSearchStatus search={server} empty={nothing} />
       {best && (
         <BestMatchGroups

@@ -17,10 +17,11 @@ export default [
   // electron-vite bundles the renderer into out/renderer, so its libraries
   // are devDependencies: electron-builder copies only `dependencies` into
   // app.asar, and those are what the main process requires at runtime.
+  // The shared runtime config also bundles @multica/core (electron.vite.config.ts).
   // Renderer imports from devDependencies are expected; undeclared imports
   // are still errors.
   {
-    files: ["src/renderer/**/*.{ts,tsx}"],
+    files: ["src/renderer/**/*.{ts,tsx}", "src/shared/runtime-config.ts"],
     rules: {
       "import-x/no-extraneous-dependencies": [
         "error",

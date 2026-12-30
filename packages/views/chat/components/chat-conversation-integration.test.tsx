@@ -34,7 +34,7 @@ import { ProjectWorkbenchChat } from "../../projects/components/project-workbenc
 const mocks = vi.hoisted(() => ({
   listCommits: [] as { rows: number; follows: boolean }[],
   sendChatMessage: vi.fn(),
-  scrollToIndex: vi.fn(),
+  scrollToEnd: vi.fn(),
   cancelTaskById: vi.fn(),
   listChatDraftRestores: vi.fn(),
   consumeChatDraftRestore: vi.fn(),
@@ -117,24 +117,29 @@ vi.mock("@multica/ui/hooks/use-mobile", () => ({
   useIsCompact: () => false,
 }));
 vi.mock("./chat-virtual-list", () => ({
-  ChatVirtualList: ({
+  ChatVirtualList: function MockChatList({
+    ref,
     data,
     itemContent,
     footer,
     following,
   }: {
+    ref: Ref<{ scrollToEnd: typeof mocks.scrollToEnd }>;
     data: { key: string }[];
     itemContent: (i: number, item: unknown) => ReactElement;
     footer: ReactElement;
     following: boolean;
-  }) => (
+  }) {
+    useImperativeHandle(ref, () => ({ scrollToEnd: mocks.scrollToEnd, scrollToIndex: vi.fn() }), []);
+    return (
     <div ref={() => void mocks.listCommits.push({ rows: data.length, follows: following })}>
       {data.map((item, i) => (
         <div key={item.key}>{itemContent(i, item)}</div>
       ))}
       {footer}
     </div>
-  ),
+    );
+  },
 }));
 vi.mock("../../editor", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../editor")>()),
@@ -441,17 +446,17 @@ describe("Shared conversation integration (in-flight Stop & messagesPage observe
     renderWithProviders(qc, <ChatPage />);
     const composer = screen.getByTestId("chat-composer");
     fireEvent.change(composer, { target: { value: "follow up" } });
-    mocks.scrollToIndex.mockClear();
+    mocks.scrollToEnd.mockClear();
     fireEvent.click(screen.getByRole("button", {
       name: queued ? chat.input.queue_send_tooltip : chat.input.send_tooltip,
     }));
     await waitFor(() => expect(mocks.sendChatMessage).toHaveBeenCalledOnce());
-    expect(mocks.scrollToIndex).toHaveBeenCalledTimes(queued ? 0 : 1);
+    expect(mocks.scrollToEnd).toHaveBeenCalledTimes(queued ? 0 : 1);
 
     await act(async () => {
       accept({ message_id: "accepted", task_id: TASK_2, created_at: "2026-12-20T00:03:00Z", queued });
     });
-    expect(mocks.scrollToIndex).toHaveBeenCalledTimes(queued ? 0 : 1);
+    expect(mocks.scrollToEnd).toHaveBeenCalledTimes(queued ? 0 : 1);
   });
 
   describe("Must-fix #3: single messagesPage observer per surface and 0 when ChatWindow closes", () => {
@@ -942,7 +947,8 @@ describe("Shared conversation integration (in-flight Stop & messagesPage observe
       fireEvent.click(send);
 
       await waitFor(() => expect(mocks.sendChatMessage).toHaveBeenCalledTimes(1));
-      const [sentTo, text, , options] = mocks.sendChatMessage.mock.calls[0]!;
+      const [sentTo, text, , submissionId, options] = mocks.sendChatMessage.mock.calls[0]!;
+      expect(submissionId).toEqual(expect.any(String));
       expect([sentTo, text, options.quotedMessage.id]).toEqual([sessionId, "change this", `msg-${sessionId}`]);
       // The bar leaves with the draft; the sent bubble carries the quote.
       expect(bar()).toBeNull();
@@ -980,7 +986,8 @@ describe("Shared conversation integration (in-flight Stop & messagesPage observe
       fireEvent.click(screen.getByRole("button", { name }));
 
       await waitFor(() => expect(mocks.sendChatMessage).toHaveBeenCalledTimes(1));
-      const [sentTo, text, , options] = mocks.sendChatMessage.mock.calls[0]!;
+      const [sentTo, text, , submissionId, options] = mocks.sendChatMessage.mock.calls[0]!;
+      expect(submissionId).toEqual(expect.any(String));
       expect([sentTo, text]).toEqual([SESSION_A, "change this"]);
       expect(options.quotedMessage).toEqual(enabled ? quote : undefined);
       expect(useChatStore.getState().inputDraftQuotes[SESSION_A]).toEqual(draftQuote);
@@ -1172,7 +1179,7 @@ describe("Shared conversation integration (in-flight Stop & messagesPage observe
       await waitFor(() => expect(send).not.toBeDisabled());
       fireEvent.click(send);
       await waitFor(() => expect(mocks.sendChatMessage).toHaveBeenCalledTimes(1));
-      expect(mocks.sendChatMessage.mock.calls[0]![3].quotedMessage).toBeUndefined();
+      expect(mocks.sendChatMessage.mock.calls[0]![4].quotedMessage).toBeUndefined();
     });
   });
 });

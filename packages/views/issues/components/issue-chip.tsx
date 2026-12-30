@@ -63,11 +63,11 @@ export function useChipIssue(issueId: string) {
 
 function useChipIssueQuery(issueId: string) {
   const wsId = useWorkspaceId();
-  // Reused when something else loaded it, never requested for a chip: the
-  // fallback below would start alongside it anyway.
+  // Cache read only (fork): never fetch the full list from a chip; the detail
+  // fallback below loads the issue when the list cache does not have it.
   const { data: issues = [] } = useQuery({
     ...issueListOptions(wsId),
-    enabled: (query) => query.state.data !== undefined,
+    enabled: false,
   });
   const listIssue = issues.find((i) => i.id === issueId);
 

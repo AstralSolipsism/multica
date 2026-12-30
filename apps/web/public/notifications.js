@@ -7,7 +7,7 @@ self.addEventListener("push", (event) => {
   // A push must be visible even when a tab gained focus in transit.
   let data = {};
   try { data = event.data.json() ?? {}; } catch { /* show a generic alert */ }
-  event.waitUntil(self.registration.showNotification("Multica · " + self.location.host, {
+  event.waitUntil(self.registration.showNotification("Labrastro · " + self.location.host, {
     tag: data.tag,
     icon: "/icons/icon-192.png",
     data: { path: data.path },

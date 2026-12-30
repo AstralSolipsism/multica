@@ -273,6 +273,12 @@ describe("InboxListItem issue activity", () => {
     ).toBe("false");
   });
 
+  it("never opts into tip anchoring — the inbox shows no YSK bubble (OL-193)", () => {
+    renderRow({ item: item(), view: "inbox" });
+    expect(indicatorProps.current).toBeDefined();
+    expect(indicatorProps.current).not.toHaveProperty("tipAnchor");
+  });
+
   it("never gives up the time's width, only the detail text's (MUL-12021)", () => {
     const { container } = renderRow({ item: item(), view: "inbox" });
     const detail = container.querySelector("p")!;

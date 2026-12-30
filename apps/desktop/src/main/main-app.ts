@@ -8,6 +8,7 @@ import {
   nativeTheme,
   Notification,
   screen,
+  session,
 } from "electron";
 import { homedir } from "os";
 import { join } from "path";
@@ -22,7 +23,6 @@ import {
   setupDaemonManager,
 } from "./daemon-manager";
 import { setupLocalDirectory } from "./local-directory";
-import { setupGithubStar } from "./github-star";
 import { setupThemeFolder } from "./theme-folder";
 import { setupVoiceInput } from "./voice";
 import { configureLinuxFileDialogs } from "./linux-file-dialog";
@@ -146,6 +146,11 @@ import {
   parseNativeNotificationPayload,
   ShownNotifications,
 } from "./notification-gate";
+import {
+  OPEN_CHAT_SESSION_REQUEST_CHANNEL,
+} from "../shared/chat-session-handoff";
+import { createChatSessionHandoff } from "./chat-session-handoff";
+import { installInspirationMediaAuth } from "./inspiration-media-auth";
 
 configureLinuxFileDialogs(app.commandLine);
 
@@ -239,6 +244,15 @@ const mainRendererMessages = new MainRendererMessageQueue<BrowserWindow>(
   (window) => !window.isDestroyed() && mainWindows.has(window),
 );
 const unreadBadgeCounts = new Map<BrowserWindow, number>();
+// Labrastro (OL-362): issue windows hand YSK side chats to the main window.
+const chatSessionHandoff = createChatSessionHandoff<BrowserWindow, Electron.WebContents>({
+  windowOf: (sender) => BrowserWindow.fromWebContents(sender),
+  issueWindows: entityWindows,
+  accounts: authSessionCoordinator,
+  queue: mainRendererMessages,
+  resolveTargetMainWindow: (slug) => openWorkspaceWindow(slug),
+  focusMainWindow: focusWindow,
+});
 let desktopInitialized = false;
 let authSessionGeneration = 0;
 let currentThemeMode: ThemeMode = "system";
@@ -254,7 +268,7 @@ function isWindowDark(): boolean {
 }
 
 /**
- * OS menu bar / taskbar appearance is independent of Multica's in-app theme
+ * OS menu bar / taskbar appearance is independent of Labrastro's in-app theme
  * (e.g. a user running Light mode inside a Dark macOS/Windows system bar).
  */
 function isSystemTrayDark(): boolean {
@@ -297,6 +311,19 @@ function focusWindow(window: BrowserWindow): void {
   if (window.isMinimized()) window.restore();
   window.show();
   window.focus();
+}
+
+function openWorkspaceWindow(
+  workspaceSlug: string,
+  source?: BrowserWindow,
+): BrowserWindow {
+  const existing = mainWindows.findByWorkspace(workspaceSlug);
+  if (existing) return existing;
+  const bounds = source?.getNormalBounds();
+  return createMainWindow({
+    ...(bounds ? { ...bounds, x: bounds.x + 28, y: bounds.y + 28 } : {}),
+    workspaceSlug,
+  });
 }
 
 function windowStateFile(): string {
@@ -662,22 +689,13 @@ function createMainWindow(saved: WindowState = {}): BrowserWindow {
   const windowId = window.id;
   window.on("closed", () => {
     daemonTrayController?.clearWindowTasks(windowId);
+    chatSessionHandoff.forgetWindow(window);
     mainWindows.remove(window);
     authSessionCoordinator.unregisterMainWindow(window);
     mainRendererMessages.release(window, mainWindows.mostRecent());
     if (unreadBadgeCounts.delete(window)) applyUnreadBadge();
     if (mainWindows.size > 0) saveWindowSession();
   });
-
-  // Strip Origin header from WebSocket upgrade requests so the server's
-  // origin whitelist doesn't reject connections from localhost dev origins.
-  window.webContents.session.webRequest.onBeforeSendHeaders(
-    { urls: ["wss://*/*", "ws://*/*"] },
-    (details, callback) => {
-      delete details.requestHeaders["Origin"];
-      callback({ requestHeaders: details.requestHeaders });
-    },
-  );
 
   window.on("ready-to-show", () => {
     // Restore max/fullscreen after normal bounds are applied.
@@ -958,6 +976,14 @@ function startPrimaryInstance(): void {
       },
     });
 
+    if (runtimeConfigResult.ok) {
+      installInspirationMediaAuth(
+        ipcMain,
+        session.defaultSession,
+        runtimeConfigResult.config.apiUrl,
+      );
+    }
+
     electronApp.setAppUserModelId(
       is.dev ? "ai.multica.desktop.dev" : "ai.multica.desktop",
     );
@@ -1062,6 +1088,12 @@ function startPrimaryInstance(): void {
       );
       return { ok: true } as const;
     });
+
+    // Labrastro (OL-362): an issue window hands a YSK side chat to the main
+    // window, which owns the floating chat and the Chat page.
+    ipcMain.handle(OPEN_CHAT_SESSION_REQUEST_CHANNEL, (event, request: unknown) =>
+      chatSessionHandoff.handleRequest(event, request),
+    );
 
     ipcMain.handle("file:download-url", (event, url: string) => {
       const sourceWindow = BrowserWindow.fromWebContents(event.sender);
@@ -1173,19 +1205,7 @@ function startPrimaryInstance(): void {
       if (!source || !mainWindows.has(source) || !workspaceSlug) {
         return { ok: false } as const;
       }
-      const existing = mainWindows.findByWorkspace(workspaceSlug);
-      if (existing) {
-        focusWindow(existing);
-        return { ok: true } as const;
-      }
-      const bounds = source.getNormalBounds();
-      createMainWindow({
-        x: bounds.x + 28,
-        y: bounds.y + 28,
-        width: bounds.width,
-        height: bounds.height,
-        workspaceSlug,
-      });
+      focusWindow(openWorkspaceWindow(workspaceSlug, source));
       return { ok: true } as const;
     });
 
@@ -1205,6 +1225,7 @@ function startPrimaryInstance(): void {
           authSessionGeneration += 1;
           mainRendererMessages.clear("inbox:open");
           mainRendererMessages.clear(APP_MENU_COMMAND_CHANNEL);
+          chatSessionHandoff.dropForAccountChange();
         }
         return;
       }
@@ -1489,12 +1510,6 @@ function startPrimaryInstance(): void {
       onZoom: handleZoom,
       onCheckForUpdates: handleCheckForUpdates,
       onInstallUpdate: handleInstallUpdate,
-      onOpenDocs: () => {
-        void openExternalSafely("https://multica.ai/docs");
-      },
-      onReportIssue: () => {
-        void openExternalSafely("https://github.com/multica-ai/multica/issues");
-      },
     });
 
     const focusAndDispatchAppMenuCommand = (command: AppMenuCommand) => {
@@ -1562,7 +1577,6 @@ function startPrimaryInstance(): void {
     });
 
     setupLocalDirectory(() => mainWindows.mostRecent());
-    setupGithubStar();
     setupThemeFolder();
     setupVoiceInput();
 

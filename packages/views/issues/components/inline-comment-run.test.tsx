@@ -75,7 +75,7 @@ describe("InlineCommentRun", () => {
     expect(screen.queryByRole("button", { name: "Verify" })).not.toBeInTheDocument();
   });
 
-  it("shows a clipped tool name and its summary when the activity step is focused", async () => {
+  it("shows the resolved target once and retains the raw tool name in its tooltip", async () => {
     const tool = "mcp__company-knowledge-base__search_documents_with_filters";
     vi.mocked(api.listTaskMessages).mockResolvedValue([
       { task_id: id, issue_id: "issue", seq: 1, type: "tool_use", tool, input: { query: "release checklist" } },

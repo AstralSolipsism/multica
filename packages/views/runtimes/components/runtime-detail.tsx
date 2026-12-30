@@ -126,7 +126,7 @@ export function RuntimeDetail({
   const paths = useWorkspacePaths();
   const navigation = useNavigation();
   const { data: members = [] } = useQuery(memberListOptions(wsId));
-  const { data: agents = [], isLoading: agentsLoading } = useQuery(agentListOptions(wsId));
+  const { data: agents = [], isLoading: agentsLoading, isSuccess: agentsLoaded } = useQuery(agentListOptions(wsId));
   const { data: profiles = [] } = useQuery(runtimeProfileListOptions(wsId));
   const { data: workspaceRateLimits } = useQuery(workspaceRuntimeRateLimitsOptions(wsId));
   const { byAgent: presenceMap } = useWorkspacePresenceMap(wsId);
@@ -303,10 +303,17 @@ export function RuntimeDetail({
                 agentHref={(id) => paths.agentDetail(id)}
               />
             </ObjectSection>
+          {canReadRuntime && (
+            <RuntimeQuotaCard
+              runtime={runtime}
+              now={now}
+              agents={agents}
+              agentsLoaded={agentsLoaded}
+              rateLimits={workspaceRateLimits?.rate_limits[runtime.id] ?? null}
+            />
+          )}
 
-            {canReadRuntime && runtimeReportsRateLimits(runtime.provider)
-              ? <RateLimitSection runtime={runtime}>{usage}</RateLimitSection>
-              : usage}
+            {usage}
           </>)}
         </div>
       </ObjectPage>

@@ -1,5 +1,7 @@
 "use client";
 
+import { ThinkingLevelBadge } from "../../common/thinking-level-badge";
+import { HistoryProcessContent, HistoryProcessHeader, type HistoryProcess } from "./labrastro-history-process";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   AlertCircle,
@@ -56,6 +58,9 @@ import {
 } from "./chat-stage";
 import { getSavedWorkLogOpen, saveWorkLogOpen } from "./chat-view-memory";
 import { useT } from "../../i18n";
+import { ToolCallIcon } from "../../common/task-transcript/tool-call-icon";
+import { toolCallBadge } from "../../common/task-transcript/tool-call-semantics";
+import { useToolCallLabels } from "../../common/task-transcript/use-tool-call-labels";
 import { HeldRunVerifyButton, useHeldRun } from "../../run-verification/held-run";
 import "./chat-thinking-stream.css";
 
@@ -425,6 +430,7 @@ export function ChatThinkingStream({
         </TruncatedTooltip>
 
         <CollapsibleContent className={cn(foldedByAnswer && !open && "hidden")}>
+          <HistoryProcessContent historyProcess={historyProcess} itemCount={entries.length}>
           <ol
             data-slot="thinking-steps"
             aria-live={isActivePhase ? "polite" : undefined}

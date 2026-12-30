@@ -65,11 +65,11 @@ vi.mock("sonner", () => ({
 }));
 
 // The Lark pickers' own behavior (search, paging, error states) is covered by
-// packages/views/lark/*.test.tsx. Here a stub renders the manual-entry
+// packages/views/message-delivery/lark/*.test.tsx. Here a stub renders the manual-entry
 // fallback by default — matching a pre-discovery server — and a "pick" mode
 // commits a canned selection so the dialog's payload threading is testable.
 const pickerMode = vi.hoisted(() => ({ current: "fallback" as "fallback" | "pick" }));
-vi.mock("../../lark", () => ({
+vi.mock("../lark", () => ({
   LarkChatPicker: (props: {
     fallback: React.ReactNode;
     onChange: (sel: { chatId: string; name: string } | null) => void;

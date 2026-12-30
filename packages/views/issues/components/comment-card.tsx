@@ -2337,7 +2337,7 @@ function CommentCardImpl({
               {renderRows()}
 
               {/* Reply input */}
-              <div className={cn("border-t border-border/50 py-2", COMMENT_CARD_PX)}>
+              <div className={cn("border-t border-border/50", COMMENT_CARD_PX)}>
                 <ReplyInput
                   handleRef={replyBoxRef}
                   issueId={issueId}

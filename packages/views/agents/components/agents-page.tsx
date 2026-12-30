@@ -6,7 +6,6 @@ import {
   Bot,
   CircleSlash,
   Clock,
-  Lock,
   PlugZap,
 } from "@multica/ui/icons";
 import { useQuery } from "@tanstack/react-query";
@@ -224,57 +223,6 @@ function ListError({
 }
 
 // Cells
-
-function NameCell({
-  row,
-  showStatusDot,
-  showYouTag,
-}: {
-  row: AgentListRow;
-  showStatusDot: boolean;
-  showYouTag: boolean;
-}) {
-  const { t } = useT("agents");
-  const { agent, isOwnedByMe } = row;
-  const isArchived = !!agent.archived_at;
-  const isPrivate = agent.visibility === "private";
-  return (
-    <CollectionNameCell
-      icon={
-        <ActorAvatar
-          actorType="agent"
-          actorId={agent.id}
-          size="sm"
-          className={`shrink-0 ${isArchived ? "opacity-50 grayscale" : ""}`}
-          showStatusDot={showStatusDot}
-        />
-      }
-      title={agent.name}
-      muted={isArchived}
-      badges={
-        <>
-          {isPrivate && !isArchived && (
-            <Tooltip>
-              <TooltipTrigger
-                render={
-                  <Lock
-                    aria-label={t(($) => $.visibility.private.label)}
-                    className="h-3 w-3 shrink-0 text-faint-foreground"
-                  />
-                }
-              />
-              <TooltipContent>{t(($) => $.visibility.private.tooltip)}</TooltipContent>
-            </Tooltip>
-          )}
-          {isOwnedByMe && showYouTag && (
-            <CollectionTag>{t(($) => $.row.you)}</CollectionTag>
-          )}
-        </>
-      }
-      description={agent.description || undefined}
-    />
-  );
-}
 
 // Quiet routine status, prominent exception badges: online rows drop the
 // filled pill so unstable, unbound, offline-with-queued, and offline rows
@@ -688,8 +636,6 @@ export function AgentsPage(_props: AgentsPageProps = {}) {
     selectedIds.has(row.agent.id),
   );
 
-  const selectedRows = rows.filter((row) => selectedIds.has(row.agent.id));
-
   const statusColumnHidden = hiddenColumns.includes("status");
 
   const columns = useMemo<CollectionColumn<AgentListRow>[]>(
@@ -699,7 +645,7 @@ export function AgentsPage(_props: AgentsPageProps = {}) {
         header: t(($) => $.columns.agent),
         sortKey: "name",
         cell: (row) => (
-          <NameCell
+          <AgentNameCell
             row={row}
             showStatusDot={statusColumnHidden}
             showYouTag={scope !== "mine"}

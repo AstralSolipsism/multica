@@ -71,11 +71,15 @@ export function useCanonicalIssueUrl(
   const routeIdRef = useRef(routeId);
 
   useEffect(() => {
+    if (routeIdRef.current !== routeId) {
+      routeIdRef.current = routeId;
+      replacedRef.current = null;
+    }
     if (!canonicalHref || !canonicalPathname || routeId === identifier) return;
     if (replacedRef.current === canonicalHref) return;
     replacedRef.current = canonicalHref;
     recordCanonicalPathRewrite(fromPathname, canonicalPathname);
-    navigation.replace(canonicalHref);
+    (navigation.replaceCanonical ?? navigation.replace)(canonicalHref);
   }, [canonicalHref, canonicalPathname, fromPathname, identifier, routeId, navigation]);
 }
 
