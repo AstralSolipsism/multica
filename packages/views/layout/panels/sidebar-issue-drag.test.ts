@@ -90,5 +90,3 @@ describe("resolveSidebarIssueDrop", () => {
     expect(resolveSidebarIssueDrop(sidebarIssueDragId("i1"), null, { issue })).toBeNull();
   });
 });
-
-
