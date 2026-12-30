@@ -8,6 +8,17 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+// searchScopeAll and searchScopeTitleDesc are the only non-empty values the
+// issue search `scope` parameter accepts. title_desc restricts matching to
+// issue titles and descriptions, dropping comment matches and their
+// long-process noise from both eligibility and ranking (OL-458); all is the
+// default full-field scope. Any other value is rejected with 400 so a typo
+// cannot silently widen the result set.
+const (
+	searchScopeAll       = "all"
+	searchScopeTitleDesc = "title_desc"
+)
+
 // A timeout fallback has its own number-only match label. Callers cannot request it.
 const searchScopePartial = "partial"
 

@@ -399,3 +399,25 @@ If asked only to post to the comment section, just post; do not trigger implemen
 Tip material (quoted data):
 %s`, packet), nil
 }
+
+func (h *Handler) requireTipChatVisible(w http.ResponseWriter, r *http.Request, sessionID, userID pgtype.UUID) bool {
+	visible, err := h.labrastroTipChatVisible(r.Context(), sessionID, userID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to resolve chat source access")
+		return false
+	}
+	if !visible {
+		writeError(w, http.StatusNotFound, "chat session not found")
+		return false
+	}
+	return true
+}
+
+func (h *Handler) visibleTipChats(w http.ResponseWriter, r *http.Request, sessions []ChatSessionResponse) ([]ChatSessionResponse, bool) {
+	sessions, err := h.labrastroHydrateTipChatSources(r, sessions)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to load chat source")
+		return nil, false
+	}
+	return sessions, true
+}

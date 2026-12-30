@@ -53,33 +53,11 @@ type AgentRuntimeResponse struct {
 	// to this runtime (GitHub #9626); null means no runtime-wide cap.
 	MaxConcurrentTasks *int32  `json:"max_concurrent_tasks"`
 	LastSeenAt         *string `json:"last_seen_at"`
-	// PlanQuota is the latest provider plan/rate-limit snapshot reported for
-	// this runtime (agent_runtime.plan_quota, protocol.RuntimePlanQuota on
-	// the wire); null when nothing was ever reported. Handled as opaque JSON
-	// like Metadata — the server validates on write, not on read.
-	PlanQuota any `json:"plan_quota"`
-	// SystemStats is the latest host CPU/memory sample reported by this
-	// runtime's daemon, served from the Redis hot cache keyed by
-	// (workspace, daemon); null when nothing was ever (or is no longer)
-	// reported. Stale marks samples past the freshness SLA so the UI can
-	// tell "stale data" apart from "never reported".
+
+	PlanQuota   any                         `json:"plan_quota"`
 	SystemStats *RuntimeSystemStatsResponse `json:"system_stats"`
 	CreatedAt   string                      `json:"created_at"`
 	UpdatedAt   string                      `json:"updated_at"`
-}
-
-// RuntimeSystemStatsResponse is the API projection of one machine-level
-// host metrics sample (protocol.HostMetrics on the daemon heartbeat wire)
-// plus the server-computed staleness flag. Pointer percents distinguish a
-// real 0% from "not sampled".
-type RuntimeSystemStatsResponse struct {
-	CPUPercent    *float64 `json:"cpu_percent"`
-	MemoryPercent *float64 `json:"memory_percent"`
-	// CapturedAt is unix seconds stamped by the daemon's sampler.
-	CapturedAt int64 `json:"captured_at"`
-	// Stale is computed at read time against the server clock: the sample is
-	// older than the 30s freshness SLA and no longer describes current load.
-	Stale bool `json:"stale"`
 }
 
 func runtimeToResponse(rt db.AgentRuntime) AgentRuntimeResponse {
@@ -91,11 +69,6 @@ func runtimeToResponse(rt db.AgentRuntime) AgentRuntimeResponse {
 		metadata = map[string]any{}
 	}
 	normalizeRuntimeCLIToolsMetadata(metadata, time.Now())
-
-	var planQuota any
-	if rt.PlanQuota != nil {
-		json.Unmarshal(rt.PlanQuota, &planQuota)
-	}
 
 	return AgentRuntimeResponse{
 		ID:                 uuidToString(rt.ID),
@@ -115,7 +88,7 @@ func runtimeToResponse(rt db.AgentRuntime) AgentRuntimeResponse {
 		ProfileID:          uuidToPtr(rt.ProfileID),
 		MaxConcurrentTasks: int4ToPtr(rt.MaxConcurrentTasks),
 		LastSeenAt:         timestampToPtr(rt.LastSeenAt),
-		PlanQuota:          planQuota,
+		PlanQuota:          runtimePlanQuota(rt.PlanQuota),
 		CreatedAt:          timestampToString(rt.CreatedAt),
 		UpdatedAt:          timestampToString(rt.UpdatedAt),
 	}

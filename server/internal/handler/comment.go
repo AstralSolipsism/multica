@@ -2191,19 +2191,6 @@ func taskCoversReplyParent(task db.AgentTaskQueue, parentID pgtype.UUID) bool {
 	return false
 }
 
-func (h *Handler) publishCreatedComment(issue db.Issue, created db.CreateCommentRow, resp CommentResponse, authorType, authorID string) {
-	createdPayload := map[string]any{
-		"comment":             resp,
-		"issue_title":         issue.Title,
-		"issue_assignee_type": textToPtr(issue.AssigneeType),
-		"issue_assignee_id":   uuidToPtr(issue.AssigneeID),
-		"issue_status":        issue.Status,
-		"issue_revision":      created.IssueRevision,
-	}
-	service.AddCommentIssueTouch(createdPayload, created.IssueUpdatedAt, created.IssueLastActivityAt)
-	h.publish(protocol.EventCommentCreated, uuidToString(issue.WorkspaceID), authorType, authorID, createdPayload)
-}
-
 func (h *Handler) CreateComment(w http.ResponseWriter, r *http.Request) {
 	r = h.withWakeupActor(r)
 	issueID := chi.URLParam(r, "id")
@@ -4463,7 +4450,7 @@ func (h *Handler) UpdateComment(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		if err == nil && comment.Revision != existing.Revision {
-			tipUpdates, err = qtx.LabrastroYSKInvalidateComment(r.Context(), db.LabrastroYSKInvalidateCommentParams{WorkspaceID: existing.WorkspaceID, AnchorCommentID: existing.ID})
+			tipUpdates, err = invalidateCommentTips(r.Context(), qtx, existing.WorkspaceID, existing.ID)
 		}
 		// Last, after the attachments checked out: the runs built from the old
 		// body are cancelled in the same transaction, so any failure above
@@ -4494,7 +4481,7 @@ func (h *Handler) UpdateComment(w http.ResponseWriter, r *http.Request) {
 		updated, err = wakeupWrite(h, r, func(q *db.Queries) (db.UpdateCommentRow, error) {
 			updated, err := q.UpdateComment(r.Context(), updateParams)
 			if err == nil && updated.Revision != existing.Revision {
-				tipUpdates, err = q.LabrastroYSKInvalidateComment(r.Context(), db.LabrastroYSKInvalidateCommentParams{WorkspaceID: existing.WorkspaceID, AnchorCommentID: existing.ID})
+				tipUpdates, err = invalidateCommentTips(r.Context(), q, existing.WorkspaceID, existing.ID)
 			}
 			return updated, err
 		})
@@ -4966,7 +4953,7 @@ func (h *Handler) deleteCommentWith(ctx context.Context, commentID, workspaceID 
 	if err := qtx.DeleteCommentDeliveryObligationsForComment(ctx, target.ID); err != nil {
 		return out, err
 	}
-	out.TipUpdates, err = qtx.LabrastroYSKInvalidateComment(ctx, db.LabrastroYSKInvalidateCommentParams{WorkspaceID: target.WorkspaceID, AnchorCommentID: target.ID})
+	out.TipUpdates, err = invalidateCommentTips(ctx, qtx, target.WorkspaceID, target.ID)
 	if err != nil {
 		return out, err
 	}
