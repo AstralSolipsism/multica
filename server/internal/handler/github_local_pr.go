@@ -308,14 +308,14 @@ func (h *Handler) syncOneDaemonLocalGitHubPR(
 	// version, check runs, and issue links against concurrent GitHub App
 	// webhooks.
 	var (
-		pr                db.GithubPullRequest
-		prevState         string
-		comparisonChanged = true
-		newLink           bool
-		touched           = map[pgtype.UUID]struct{}{}
-		linkedIssueIDs    = make([]string, 0)
+		pr             db.GithubPullRequest
+		prevState      string
+		newLink        bool
+		touched        = map[pgtype.UUID]struct{}{}
+		linkedIssueIDs = make([]string, 0)
 	)
 
+	comparisonChanged := true
 	runSync := func(q *db.Queries) (bool, error) {
 		if existing, err := q.GetGitHubPullRequest(ctx, db.GetGitHubPullRequestParams{
 			WorkspaceID: ws.ID,
@@ -328,7 +328,7 @@ func (h *Handler) syncOneDaemonLocalGitHubPR(
 				return false, nil
 			}
 			prevState = existing.State
-			comparisonChanged = existing.HeadSha != upsertParams.HeadSha || existing.BaseSha != upsertParams.BaseSha
+			comparisonChanged = prComparisonChanged(existing, upsertParams.HeadSha, upsertParams.BaseSha)
 		}
 
 		upserted, err := q.UpsertLocalGitHubPullRequest(ctx, upsertParams)

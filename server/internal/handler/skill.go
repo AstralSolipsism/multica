@@ -1562,7 +1562,7 @@ func fetchFromSkillsSh(ctx context.Context, httpClient *http.Client, rawURL stri
 	result.origin["ref"] = defaultBranch
 
 	if truncated {
-		result.diagnostics = append(result.diagnostics, SkillImportDiagnostic{Code: "tree_incomplete", Message: "Repository tree is incomplete; outside references could not be completed", Retryable: true})
+		result.incompleteTree("Repository tree is incomplete")
 		// The tree is incomplete, so it can't drive enumeration; use the legacy
 		// per-directory crawl scoped to the resolved skill directory.
 		if err := addSupportingFilesViaCrawl(ctx, httpClient, result, owner, repo, defaultBranch, skillDir); err != nil {
@@ -1572,9 +1572,6 @@ func fetchFromSkillsSh(ctx context.Context, httpClient *http.Client, rawURL stri
 	}
 
 	if err := addSupportingFilesFromTree(ctx, httpClient, result, tree, rawPrefix, skillDir); err != nil {
-		return nil, err
-	}
-	if err := labrastroCompleteFromTree(ctx, httpClient, result, tree, rawPrefix, skillDir); err != nil {
 		return nil, err
 	}
 	return result, nil
@@ -1890,7 +1887,7 @@ func addSupportingFilesFromTree(ctx context.Context, httpClient *http.Client, re
 			return err
 		}
 	}
-	return nil
+	return labrastroCompleteFromTree(ctx, httpClient, result, tree, rawPrefix, skillDir)
 }
 
 // size returns the blob byte size, guarding against a negative value from a
@@ -2403,12 +2400,9 @@ func fetchFromGitHub(ctx context.Context, httpClient *http.Client, rawURL string
 		if err := addSupportingFilesFromTree(ctx, httpClient, result, tree, rawPrefix, spec.skillDir); err != nil {
 			return nil, err
 		}
-		if err := labrastroCompleteFromTree(ctx, httpClient, result, tree, rawPrefix, spec.skillDir); err != nil {
-			return nil, err
-		}
 		return result, nil
 	}
-	result.diagnostics = append(result.diagnostics, SkillImportDiagnostic{Code: "tree_incomplete", Message: "Repository tree unavailable or truncated; outside references could not be completed", Retryable: true})
+	result.incompleteTree("Repository tree unavailable or truncated")
 	if err := addSupportingFilesViaCrawl(ctx, httpClient, result, spec.owner, spec.repo, spec.ref, spec.skillDir); err != nil {
 		return nil, err
 	}

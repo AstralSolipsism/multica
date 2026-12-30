@@ -352,24 +352,7 @@ func (h *Handler) ListInbox(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.URL.Query().Get("view") == "grouped" {
-		items, err := runInboxRead(r.Context(), h, "list", func(ctx context.Context, q *db.Queries) ([]db.ListGroupedInboxItemsRow, error) {
-			return q.ListGroupedInboxItems(ctx, db.ListGroupedInboxItemsParams{
-				WorkspaceID:      wsUUID,
-				RecipientType:    "member",
-				RecipientID:      parseUUID(userID),
-				HiddenProjectIds: hidden.Param(),
-			})
-		})
-		if err != nil {
-			writeInboxReadError(w, err, "failed to list inbox")
-			return
-		}
-		issuePrefix := h.getIssuePrefix(r.Context(), wsUUID)
-		resp := make([]InboxItemResponse, len(items))
-		for i, item := range items {
-			resp[i] = inboxRowToResponse(db.ListInboxItemsRow(item), issuePrefix)
-		}
-		writeJSON(w, http.StatusOK, resp)
+		h.listGroupedInbox(w, r, wsUUID, userID, hidden)
 		return
 	}
 

@@ -26,7 +26,6 @@ import (
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
-	"github.com/multica-ai/multica/server/internal/integrations/ghsnapshot"
 	"github.com/multica-ai/multica/server/internal/issuestatus"
 	"github.com/multica-ai/multica/server/internal/middleware"
 	"github.com/multica-ai/multica/server/internal/qoderruntime"
@@ -225,10 +224,6 @@ func githubPullRequestToResponse(p db.GithubPullRequest, snapshotEnabled bool) G
 		Deletions:        p.Deletions,
 		ChangedFiles:     p.ChangedFiles,
 	}
-}
-
-func staleGitHubSnapshot(state string, age time.Duration) bool {
-	return (state == "open" || state == "draft") && age > ghsnapshot.StaleThreshold
 }
 
 func issuePullRequestRowToResponse(p db.ListPullRequestsByIssueRow, snapshotEnabled bool) GitHubPullRequestResponse {
@@ -1251,8 +1246,8 @@ func requestRepositoryInstallationToken(ctx context.Context, appJWT string, inst
 	defer res.Body.Close()
 	if res.StatusCode != http.StatusCreated {
 		raw, _ := io.ReadAll(io.LimitReader(res.Body, 16<<10))
-		if res.StatusCode >= 500 || res.StatusCode == http.StatusRequestTimeout || res.StatusCode == http.StatusTooManyRequests {
-			return "", fmt.Errorf("%w: github status %d", qoderruntime.ErrGitHubAppTransient, res.StatusCode)
+		if err := transientGitHubTokenError(res.StatusCode); err != nil {
+			return "", err
 		}
 		if res.StatusCode >= 400 {
 			// A 422 naming ungranted permissions is a configuration gap the
@@ -2024,7 +2019,7 @@ func (h *Handler) mirrorPullRequestForWorkspace(ctx context.Context, wsID pgtype
 		PrNumber:    p.PullRequest.Number,
 	}); err == nil {
 		prevState = prev.State
-		comparisonChanged = prev.HeadSha != p.PullRequest.Head.SHA || prev.BaseSha != p.PullRequest.Base.SHA
+		comparisonChanged = prComparisonChanged(prev, p.PullRequest.Head.SHA, p.PullRequest.Base.SHA)
 	}
 	pr, err := h.Queries.UpsertGitHubPullRequest(ctx, db.UpsertGitHubPullRequestParams{
 		WorkspaceID:         wsID,

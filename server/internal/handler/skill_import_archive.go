@@ -3,7 +3,6 @@ package handler
 import (
 	"archive/zip"
 	"bytes"
-	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -14,14 +13,6 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 	skillpkg "github.com/multica-ai/multica/server/internal/skill"
 )
-
-// maxImportArchiveUploadSize bounds the compressed upload accepted by the
-// archive import path. The decompressed bundle is still held to the existing
-// per-file / total / file-count caps (maxImportSkillMdSize, maxImportFileSize, maxImportTotalSize,
-// maxImportFileCount); this outer cap just stops a client from streaming an
-// unbounded compressed body before those decompression limits can apply. It is
-// a variable so tests can lower it rather than send 16 MiB bodies.
-var maxImportArchiveUploadSize int64 = 16 << 20 // 16 MiB
 
 // isMultipartForm reports whether the request carries a multipart/form-data
 // body (an uploaded skill archive) rather than the JSON URL-import body.
@@ -36,17 +27,7 @@ func isMultipartForm(r *http.Request) bool {
 // produces structured (status / skill / existing_skill) results — there is no
 // legacy pre-on_conflict client for it to stay compatible with.
 func (h *Handler) importSkillFromArchive(w http.ResponseWriter, r *http.Request, workspaceID string, workspaceUUID, creatorUUID pgtype.UUID, creatorID string) {
-	// The cap covers the whole multipart body, so it leaves room for the form's
-	// own framing; the archive itself is held to maxImportArchiveUploadSize once
-	// read.
-	r.Body = http.MaxBytesReader(w, r.Body, maxImportArchiveUploadSize+multipartOverheadBytes)
-	if err := r.ParseMultipartForm(maxImportArchiveUploadSize); err != nil {
-		var maxErr *http.MaxBytesError
-		if errors.As(err, &maxErr) {
-			writeError(w, http.StatusRequestEntityTooLarge, "skill archive exceeds 16 MiB limit")
-			return
-		}
-		writeError(w, http.StatusBadRequest, "invalid multipart upload")
+	if !parseSkillUpload(w, r) {
 		return
 	}
 	defer func() {
@@ -162,10 +143,8 @@ func parseSkillArchive(data []byte, filename string) (*importedSkill, error) {
 		return nil, fmt.Errorf("archive does not contain a SKILL.md")
 	}
 
-	for candidate := range skillMdEntries {
-		if rootPrefix != "" && !strings.HasPrefix(candidate, rootPrefix) {
-			return nil, fmt.Errorf("archive contains multiple skills; use multica skill package import <repository-url>")
-		}
+	if err := validateSkillArchiveRoot(skillMdEntries, rootPrefix); err != nil {
+		return nil, err
 	}
 
 	content, err := readZipFile(skillMd, maxImportSkillMdSize)

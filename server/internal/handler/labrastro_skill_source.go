@@ -549,3 +549,9 @@ func (s *labrastroSkillSource) manifest(ctx context.Context, paths []string) (ma
 	}
 	return selected, nil, nil
 }
+
+func (s *importedSkill) incompleteTree(reason string) {
+	s.diagnostics = append(s.diagnostics, SkillImportDiagnostic{
+		Code: "tree_incomplete", Message: reason + "; outside references could not be completed", Retryable: true,
+	})
+}

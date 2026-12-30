@@ -452,11 +452,6 @@ func antigravityTrailingTransportError(providerError string) bool {
 	return antigravityTransportErrorRe.MatchString(trimmed)
 }
 
-// A positive aggregate without a usable breakdown is unknown, not a reported zero.
-func (u *antigravityStreamUsage) reportable() bool {
-	return u != nil && (*u == (antigravityStreamUsage{}) || u.tokenUsage() != (TokenUsage{}))
-}
-
 // tokenUsage maps agy's provider-defined buckets directly. Cache reads are
 // separate from input_tokens even when total_tokens equals input + output; the
 // official structured-output examples include cache reads larger than input.
@@ -1182,7 +1177,7 @@ func (b *antigravityBackend) Execute(ctx context.Context, prompt string, opts Ex
 						output.WriteString(event.StepUpdate.TextDelta)
 						trySend(msgCh, Message{Type: MessageText, Content: event.StepUpdate.TextDelta})
 					}
-					if antigravityStepTerminal(event.StepUpdate.State) && step.StepIndex != nil && *step.StepIndex >= 0 && step.Usage.reportable() {
+					if step.hasTerminalUsage() {
 						// A step may be re-emitted as its state changes. Keying by
 						// index makes the final DONE/ERROR snapshot replace, not duplicate,
 						// an earlier copy of the same step.
@@ -1391,24 +1386,9 @@ func (b *antigravityBackend) Execute(ctx context.Context, prompt string, opts Ex
 
 		b.cfg.Logger.Info("agy finished", "pid", cmd.Process.Pid, "status", finalStatus, "duration", duration.Round(time.Millisecond).String())
 
-		// agy result.usage is cumulative across a resumed conversation, while
-		// completed step usage covers only this execution. Prefer the
-		// deduplicated step sum so resumed tasks do not persist earlier turns
-		// again. A resumed aggregate has no reliable per-run delta, so only a
-		// fresh conversation may use it as fallback. Reported zero is distinct
-		// from missing usage.
-		for index := range streamStepUsage {
-			if turn.start != nil && index < *turn.start {
-				delete(streamStepUsage, index)
-			}
-		}
-		usage, hasStepUsage := sumAntigravityStepUsage(streamStepUsage)
-		if !hasStepUsage && opts.ResumeSessionID == "" && streamResultUsage != nil {
-			usage = streamResultUsage.tokenUsage()
-			hasStepUsage = true
-		}
+		usage, hasUsage := turn.currentUsage(streamStepUsage, streamResultUsage, opts.ResumeSessionID != "")
 		usageByModel := map[string]TokenUsage{}
-		if hasStepUsage {
+		if hasUsage {
 			model := readAntigravitySelectedModel(logPath, streamModel, opts.Model)
 			usageByModel[model] = usage
 		}

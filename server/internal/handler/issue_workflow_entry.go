@@ -11,7 +11,6 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/multica-ai/multica/server/internal/issuestatus"
 	"github.com/multica-ai/multica/server/internal/issueworkflow"
-	"github.com/multica-ai/multica/server/internal/projectaccess"
 	"github.com/multica-ai/multica/server/internal/service"
 	"github.com/multica-ai/multica/server/internal/util"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
@@ -47,8 +46,7 @@ type workflowHandoff struct {
 // enterOnMove makes a project move enter the step the issue lands on.
 // run is the calling agent's run on this issue (nil for members): it may only
 // move the issue from the step it works on. It returns the handoff that write
-// triggers, or nil. Previews use this resolution too. Only the actual write
-// checks the resolved status, under the issue and PR locks in issueWorkflowWrite.
+// triggers, or nil.
 func (h *Handler) applyIssueWorkflow(ctx context.Context, prev db.Issue, params *db.UpdateIssueParams, statusExplicit, assigneeTouched, enterOnMove bool, run *db.AgentTaskQueue) (*workflowHandoff, error) {
 	def, project, err := issueworkflow.ForProject(ctx, h.Queries, prev.WorkspaceID, params.ProjectID)
 	if err != nil {
@@ -462,62 +460,4 @@ func (h *Handler) stepHandlerName(ctx context.Context, issue db.Issue, project d
 		return name + " (issue creator)"
 	}
 	return name
-}
-
-// applyIssueWorkflow resolves assignment before the write. Its release check
-// belongs inside the write transaction so the patch stays pinned through commit.
-type issueWorkflowWrite struct {
-	hidden  projectaccess.Hidden
-	assign  bool
-	moveTo  *pgtype.UUID // nil keeps the project from the locked row
-	warning *releaseDecision
-}
-
-func (flow *issueWorkflowWrite) lock(ctx context.Context, q *db.Queries, ws, id pgtype.UUID, status string) (db.Issue, error) {
-	check, err := releaseStatus(ctx, q, ws, status)
-	if err != nil {
-		return db.Issue{}, err
-	}
-	if !check {
-		return q.LockIssueForDescriptionUpdate(ctx, db.LockIssueForDescriptionUpdateParams{ID: id, WorkspaceID: ws})
-	}
-	lock := db.LockReleaseProjectsParams{WorkspaceID: ws, ID: id}
-	if flow.moveTo != nil {
-		lock.TargetProjectID = *flow.moveTo
-	}
-	issue, err := lockReleaseIssue(ctx, q, lock)
-	if err != nil || issue.Status == status {
-		return issue, err
-	}
-	return issue, flow.check(ctx, q, issue, status)
-}
-
-func (flow *issueWorkflowWrite) check(ctx context.Context, q *db.Queries, issue db.Issue, status string) error {
-	target := releaseTarget{Status: status}
-	if flow.moveTo != nil && *flow.moveTo != issue.ProjectID {
-		// The locked source can have changed since the request loaded it.
-		if !flow.hidden.CanSeeProject(issue.ProjectID) {
-			return pgx.ErrNoRows
-		}
-		target.bindingProject = issue.ProjectID
-		issue.ProjectID = *flow.moveTo
-	}
-	if !issue.ProjectID.Valid {
-		return nil
-	}
-	if !flow.hidden.CanSeeProject(issue.ProjectID) {
-		return pgx.ErrNoRows
-	}
-	d, err := evaluateRelease(ctx, q, issue, flow.hidden, target)
-	if err != nil {
-		return err
-	}
-	if !d.Allowed {
-		return d
-	}
-	if d.Mode == "warn" && len(d.Missing) > 0 {
-		flow.warning = d
-	}
-	_, err = d.record(ctx, q)
-	return err
 }

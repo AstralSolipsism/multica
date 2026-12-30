@@ -21,3 +21,5 @@ func (r *LarkOutcomeReplier) sendInvokeDenied(ctx context.Context, inst Installa
 	})
 	return err
 }
+
+const invokeDeniedCopy = "你没有权限运行这个智能体。如需使用，请联系它的所有者开通调用权限。"

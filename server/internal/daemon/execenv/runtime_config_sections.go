@@ -947,8 +947,6 @@ func writeInstructionPrecedence(b *strings.Builder) {
 	b.WriteString("The workflow never widens what your Agent Identity allows: when it forbids changing issue status, investigating, implementing, creating issues, updating issues, delegating, or any other action, skip that action.\n\n")
 }
 
-const sessionContinuityWorkdirNotice = "Files in the working directory may be left over from earlier runs, including unfinished changes from an interrupted run. Inspect them before continuing work on top of them.\n\n"
-
 // SessionContinuityNotice variants describe missing provider working memory.
 // Issue discussion remains in issue comments; chat transcripts are recoverable
 // through history commands when SurfacePersistsTranscript says they are stored.

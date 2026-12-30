@@ -12,8 +12,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
-	"slices"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -500,15 +498,10 @@ func (b *piBackend) Execute(ctx context.Context, prompt string, opts ExecOptions
 		}
 	}
 
-	// A fresh OMP directory only becomes resumable state once the runtime
-	// starts. Launch failures must not accumulate empty dirs and overlays;
-	// existing resume directories are never owned by this execution.
 	processStarted := false
 	defer func() {
-		if sessionDir != "" && !processStarted {
-			if err := os.RemoveAll(sessionDir); err != nil && b.cfg.Logger != nil {
-				b.cfg.Logger.Warn("omp failed-start session cleanup", "error", err)
-			}
+		if !processStarted {
+			b.removeUnstartedSession(sessionDir)
 		}
 	}()
 
@@ -582,11 +575,7 @@ func (b *piBackend) Execute(ctx context.Context, prompt string, opts ExecOptions
 		cmd.Dir = opts.Cwd
 	}
 	cmd.Env = buildEnv(b.cfg.Env)
-	if label == "omp" && b.cfg.Env[ompYouShouldKnowExtensionEnv] != "" {
-		// Use the effective launch flags, including managed runtime_config and
-		// per-agent overrides. The extension drops this variable on startup.
-		cmd.Env = replaceEnvValue(cmd.Env, "MULTICA_OMP_YSK_ADVISOR", strconv.FormatBool(slices.Contains(args, "--advisor")))
-	}
+	b.configureOmpAdvisor(cmd, label, args)
 
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
@@ -1261,30 +1250,6 @@ func (w *piStderrWatcher) resumeRefused() bool {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	return bytes.Contains(w.tail, []byte(piResumeRefusedMarker))
-}
-
-// stderrSummary returns a sanitized tail of the retained stderr for
-// Result.Error when Pi exits without a structured turn error — the same
-// purpose stderrTail serves for the other backends.
-//
-// Sanitizing runs over the whole retained buffer, while a credential still has
-// the key that identifies it, and the byte limit is applied to the result:
-// limiting first would hand the sanitizer the end of a long credential with
-// its key cut away. Once Pi has written more than the buffer keeps, the
-// buffer's first line is such a fragment already — its start, and with it its
-// key, is gone — so it is dropped whole rather than guessed at.
-func (w *piStderrWatcher) stderrSummary() string {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	tail := w.tail
-	if w.truncated {
-		if i := bytes.IndexByte(tail, '\n'); i >= 0 {
-			tail = tail[i+1:]
-		} else {
-			tail = nil
-		}
-	}
-	return tailText([]byte(sanitizeAgentDiagnostic(string(tail))), agentStderrTailBytes)
 }
 
 // ── Pi event types ──

@@ -276,9 +276,8 @@ func (h *Handler) ListChatSessions(w http.ResponseWriter, r *http.Request) {
 			})
 		}
 	}
-	resp, err := h.labrastroHydrateTipChatSources(r, resp)
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to load chat source")
+	resp, ok = h.visibleTipChats(w, r, resp)
+	if !ok {
 		return
 	}
 	if err := h.hydrateChatSessionChannelMetadata(r.Context(), resp); err != nil {
@@ -441,13 +440,7 @@ func (h *Handler) gatePublicChatSessionForUser(w http.ResponseWriter, r *http.Re
 	if !ok {
 		return db.ChatSession{}, false
 	}
-	visible, err := h.labrastroTipChatVisible(r.Context(), session.ID, parseUUID(userID))
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to resolve chat source access")
-		return db.ChatSession{}, false
-	}
-	if !visible {
-		writeError(w, http.StatusNotFound, "chat session not found")
+	if !h.requireTipChatVisible(w, r, session.ID, parseUUID(userID)) {
 		return db.ChatSession{}, false
 	}
 	if _, err := h.Queries.GetPublicChatSessionInWorkspace(r.Context(), db.GetPublicChatSessionInWorkspaceParams{
@@ -482,9 +475,8 @@ func (h *Handler) GetChatSession(w http.ResponseWriter, r *http.Request) {
 	// hydrateChatSessionChannelMetadata mutates the slice element, so retain a
 	// concrete slice here rather than passing a temporary value to writeJSON.
 	responses := []ChatSessionResponse{resp}
-	responses, err := h.labrastroHydrateTipChatSources(r, responses)
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to load chat source")
+	responses, ok = h.visibleTipChats(w, r, responses)
+	if !ok {
 		return
 	}
 	if err := h.hydrateChatSessionChannelMetadata(r.Context(), responses); err != nil {

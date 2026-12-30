@@ -476,3 +476,37 @@ func TestRetryWithCoexistingRuns(t *testing.T) {
 		}
 	}
 }
+
+func TestSnapshotSameAttemptRefresh(t *testing.T) {
+	frozen := time.Unix(100, 0).UTC()
+	pin := clauses.TestPin{Head: "h", Base: "b", Digest: "original"}
+	m := Manager{now: func() time.Time { return frozen.Add(time.Minute) }, TestPins: func(context.Context, *db.Queries, pgtype.UUID, pgtype.UUID) ([]clauses.TestPin, error) {
+		return []clauses.TestPin{pin, {Digest: "added later"}}, nil
+	}}
+	identity := clauses.RunIdentity{RunID: 9, Attempt: 2, CheckID: 7, Commit: "merge"}
+	old := clauses.TestRun{RunIdentity: identity, Pins: []clauses.TestPin{pin}, Reason: "check_not_passed"}
+	old.FrozenAt = frozen
+	raw, err := json.Marshal(old)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows := []db.ListGitHubPRCheckRunsForCompareRow{{Name: collectorJob, HeadSha: "h", Status: "queued", Execution: string(raw)}}
+	snap := &PRSnapshot{HeadSHA: "h", BaseSHA: "b", Contexts: []CheckContext{{
+		Name: collectorJob, Status: "completed", report: &clauses.TestRun{RunIdentity: identity, Cases: []clauses.TestCase{{Result: "pass"}}},
+	}}}
+	var id pgtype.UUID
+	local, err := m.workspaceSnapshot(t.Context(), nil, id, id, rows, snap)
+	if err != nil || local == nil || snap.Contexts[0].execution != "" {
+		t.Fatal("expected a workspace-local completion", local, err)
+	}
+	var got clauses.TestRun
+	if err := json.Unmarshal(local.Contexts[0].testExecution(), &got); err != nil || !got.FrozenAt.Equal(frozen) ||
+		len(got.Pins) != 1 || got.Pins[0] != pin || got.Reason != "" || len(got.Cases) != 1 || got.Cases[0].Result != "pass" {
+		t.Fatal("completion must retain only the original scope", got, err)
+	}
+	rows[0].Status, rows[0].Execution = "completed", local.Contexts[0].execution
+	snap.Contexts[0].Status = "in_progress"
+	if late, err := m.workspaceSnapshot(t.Context(), nil, id, id, rows, snap); err != nil || late != nil {
+		t.Fatal("late update replaced completed attempt", late, err)
+	}
+}
