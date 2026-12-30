@@ -64,7 +64,7 @@ it.each([useMarkInboxRead, useMarkInboxUnread, useArchiveInbox])(
       .mockImplementationOnce(() => new Promise((resolve) => { release = resolve; }))
       .mockResolvedValue([added, old]);
     const write = vi.fn(async () => old);
-    setApiInstance({ markInboxRead: write, markInboxUnread: write, archiveInbox: write } as unknown as ApiClient);
+    setApiInstance({ markInboxRead: async () => ({ count: 1 }), markInboxUnread: write, archiveInbox: write } as unknown as ApiClient);
     const { result, unmount } = renderHook(() => ({
       list: useQuery({ queryKey: inboxKeys.list(WORKSPACE_ID), queryFn: listInbox }),
       write: useWrite(),
@@ -95,7 +95,7 @@ it("reconciles a refresh started while a read mutation is pending, without requi
   const markInboxRead = vi.fn(async () => {
     await new Promise<void>((resolve) => { releaseWrite = resolve; });
     server = [{ ...old, read: true }];
-    return server[0]!;
+    return { count: 1 };
   });
   setApiInstance({ markInboxRead } as unknown as ApiClient);
   const { result, unmount } = renderHook(() => ({
@@ -112,6 +112,6 @@ it("reconciles a refresh started while a read mutation is pending, without requi
     await waitFor(() => expect(result.current.write.isSuccess).toBe(true));
     await act(async () => { releaseRead([old]); await refetch; });
     await waitFor(() => expect(result.current.list.data).toEqual([{ ...old, read: true }]));
-    expect(listInbox).toHaveBeenCalledTimes(3);
+    await waitFor(() => expect(listInbox).toHaveBeenCalledTimes(3));
   } finally { unmount(); qc.clear(); }
 });

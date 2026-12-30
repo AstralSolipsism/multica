@@ -141,7 +141,7 @@ it.each([false, true])("keeps an inactive Inbox current after inbox:new then iss
 it.each([
   ["inbox:read", useMarkInboxRead, true],
   ["inbox:unread", useMarkInboxUnread, false],
-] as const)("settles a single mutation and its %s echo without another list request", async (event, useWrite, read) => {
+] as const)("coalesces %s with its echo and only reloads grouped reads", async (event, useWrite, read) => {
   const qc = createQueryClient();
   const row: InboxItem = {
     id: "n1", workspace_id: "ws-1", recipient_type: "member", recipient_id: "u1",
@@ -153,7 +153,7 @@ it.each([
   const listInbox = vi.fn(async () => rows);
   const write = vi.fn(async () => {
     rows = [{ ...row, read }];
-    return { ...row, read };
+    return read ? { count: 1 } : { ...row, read };
   });
   setApiInstance({ listInbox, markInboxRead: write, markInboxUnread: write,
     getInboxUnreadSummary: async () => [{ workspace_id: "ws-1", count: rows.filter((item) => !item.read).length }],
@@ -175,13 +175,13 @@ it.each([
     await waitFor(() => expect(view.result.current.list.data).toEqual([row]));
     await act(async () => { await view.result.current.write.mutateAsync(row.id); });
     await act(async () => {
-      onAny({ type: event, payload: { item_id: row.id, issue_id: row.issue_id, workspace_id: "ws-1" } });
+      onAny({ type: event, payload: { item_id: row.id, recipient_id: row.recipient_id, workspace_id: "ws-1" } });
     });
     await waitFor(() => expect(view.result.current.badge).toBe(read ? 0 : 1));
     // Let the generic debounce window expire; a second full reload used to hide here.
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 150)); });
     expect(deduplicateInboxItems(view.result.current.list.data!)).toEqual(rows);
-    expect(listInbox).toHaveBeenCalledTimes(1);
+    expect(listInbox).toHaveBeenCalledTimes(read ? 2 : 1);
     expect(qc.getQueryState(inboxKeys.list("ws-1"))?.isInvalidated).toBe(false);
   } finally { view.unmount(); qc.clear(); }
 });

@@ -80,9 +80,9 @@ test.describe("Comments", () => {
     // lands, so placeholder-based locators would stop matching mid-test.
     await mainEditor.evaluate((el) => el.setAttribute("data-ol998", "main-pm"));
     const mainPM = page.locator('[data-ol998="main-pm"]');
-    // The editor host owns the px-3 py-2 padding around the ProseMirror.
+    // The editor host owns the px-3 py-3 padding around the ProseMirror.
     const mainHost = mainPM.locator('xpath=ancestor::div[contains(@class,"overflow-y-auto")][1]');
-    const mainCard = mainPM.locator('xpath=ancestor::div[contains(@class,"rounded-lg")][1]');
+    const mainCard = page.locator('[data-mc="comment-composer"]').filter({ has: mainPM });
     const hostBox = await boxOf(mainHost);
     const cardBox = await boxOf(mainCard);
     const lineY = (await boxOf(mainPM.locator("p").first())).y + 10;

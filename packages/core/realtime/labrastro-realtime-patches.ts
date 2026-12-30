@@ -318,15 +318,13 @@ export function createLabrastroRealtimeMessageHandler(
         refreshEngineeringQuestions(qc, msg.payload as WSEventPayload<typeof msg.type>);
         return false;
     }
-    if (msg.type === "inbox:read" || msg.type === "inbox:unread") {
+    if (msg.type === "inbox:unread") {
       const payload = msg.payload as {
         item_id?: string; workspace_id?: string;
       };
-      // New issue-wide reads omit issue_id and use the shared coalesced refresh.
-      if (msg.type === "inbox:read" && !("issue_id" in payload)) return false;
       const wsId = payload.workspace_id ?? getCurrentWsId();
       if (wsId && payload.item_id) {
-        void onInboxReadState(qc, wsId, payload.item_id, msg.type === "inbox:read");
+        void onInboxReadState(qc, wsId, payload.item_id, false);
       } else if (wsId) {
         void onInboxInvalidate(qc, wsId);
       }

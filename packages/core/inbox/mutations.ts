@@ -204,7 +204,6 @@ export function useMarkInboxRead() {
   return useMutation({
     mutationFn: (id: string) => api.markInboxRead(id),
     onMutate: async (id) => {
-      const refreshList = !canPatchInboxList(qc, wsId);
       const issueId = cachedInboxIssueId(qc, wsId, id);
       const inScope = (item: InboxItem) =>
         item.id === id || (issueId != null && item.issue_id === issueId && !item.archived);
@@ -227,21 +226,16 @@ export function useMarkInboxRead() {
         wsId,
         computeUnreadDelta(prev, nextList),
       );
-      if (refreshList) {
-        void qc.invalidateQueries({ queryKey: inboxKeys.list(wsId), refetchType: "none" });
-      }
-      return { prev, prevArchived, prevSummary, refreshList };
+      return { prev, prevArchived, prevSummary };
     },
     onError: (_err, _id, ctx) => {
       if (ctx?.prev) qc.setQueryData(inboxKeys.list(wsId), ctx.prev);
       for (const [key, data] of ctx?.prevArchived ?? []) qc.setQueryData(key, data);
       restoreUnreadSummary(qc, ctx?.prevSummary);
     },
-    onSettled: (result, error, _id, ctx) => {
+    onSettled: (result, _err, _id, ctx) => {
       if (result?.count === 0 && !ctx) return;
-      // Counted reads cover every row of the issue. Reconcile them together with their event.
-      if (result?.count !== undefined || error || !ctx) refreshInboxAfterRead(qc, wsId);
-      else refreshSingleInboxWrite(qc, wsId, ctx.refreshList);
+      refreshInboxAfterRead(qc, wsId);
     },
   });
 }

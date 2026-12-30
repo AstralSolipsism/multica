@@ -353,7 +353,7 @@ const CommentInput = forwardRef<CommentInputRef, CommentInputProps>(function Com
         className={cn(
           // cursor-text covers the whole host — padding included — so the
           // I-beam matches the static shell the user clicked to get here.
-          "flex-1 min-h-0 overflow-y-auto px-3 py-2 cursor-text",
+          "flex-1 min-h-0 overflow-y-auto px-3 py-3 cursor-text",
           // Pinned to the viewport bottom the composer grows upward; cap it
           // so a long draft can't swallow the whole timeline (the editor
           // area scrolls internally instead).
