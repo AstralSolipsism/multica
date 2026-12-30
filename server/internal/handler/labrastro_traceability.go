@@ -321,8 +321,35 @@ func (h *Handler) loadTraces(ctx context.Context, s *engineeringState, rows []*t
 			row.states = append(row.states, traceability.NeedsConfirmation)
 		}
 		row.Classify(row.states)
+		row.projectTests()
 	}
 	return nil
+}
+
+// Assess the component's original boundary declaration before narrowing
+// display entries to this row. A mapping gap is not a missing boundary test.
+func (row *traceRow) projectTests() {
+	for i := range row.Components {
+		c := &row.Components[i]
+		if len(c.TestBindings) == 0 || row.ClauseID == "" {
+			continue
+		}
+		var bindings []c4.TestBinding
+		tests := []string{}
+		for _, b := range c.TestBindings {
+			if b.ClauseID != row.ClauseID {
+				continue
+			}
+			bindings = append(bindings, b)
+			if b.Reason == "" {
+				tests = append(tests, b.Test)
+			}
+		}
+		if len(bindings) > 0 {
+			c.Tests = tests
+		}
+		c.TestBindings = bindings
+	}
 }
 
 func (row *traceRow) addBinding(b db.ListIssueBaselineClauseBindingsRow, t *traceIssue, item issueBaselineBindingItem) error {
@@ -510,7 +537,7 @@ type traceBoundaryProject struct {
 	effective map[string]boundaryVersion
 	models    boundaryModels
 	refs      map[string]c4Clause
-	tests     map[pgtype.UUID]map[string][]c4.Component
+	tests     map[pgtype.UUID]testsByClause
 }
 
 // Only authorized deliveries with linked PRs need a boundary model. Use the
@@ -606,11 +633,17 @@ func (s *engineeringState) loadTraceModels(ctx context.Context, issues map[pgtyp
 		if key.project == t.issue.ProjectID {
 			t.setPatches(patches[key.issue], selected.ProjectBaselineRevision.ID, unavailable != nil)
 		}
-		if len(t.tests) > 0 && err == nil && selected.ProjectBaselineRevision.ID.Valid {
-			if err := project.addTests(ctx, selected, t.tests); err != nil {
+		if len(t.tests) == 0 || unavailable == nil && !selected.ProjectBaselineRevision.ID.Valid {
+			continue
+		}
+		var tests testsByClause
+		if unavailable == nil {
+			tests, err = project.modelTests(ctx, selected)
+			if err != nil {
 				return err
 			}
 		}
+		tests.apply(key.project.String(), t.tests)
 	}
 	return nil
 }

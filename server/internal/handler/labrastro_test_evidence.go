@@ -3,7 +3,6 @@ package handler
 import (
 	"context"
 	"encoding/json"
-	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgtype"
@@ -115,9 +114,12 @@ func snapshotTestPins(ctx context.Context, q *db.Queries, ws, pr pgtype.UUID) ([
 	var pins []clauses.TestPin
 	for _, id := range ids {
 		for _, p := range issues[id].patches {
+			ambiguous := p.Tests.AmbiguousTests()
 			for _, c := range p.Tests {
 				for _, item := range c.Items {
-					pins = append(pins, p.Pin(c, item))
+					if !ambiguous[item.Test] {
+						pins = append(pins, p.Pin(c, item))
+					}
 				}
 			}
 		}
@@ -125,50 +127,63 @@ func snapshotTestPins(ctx context.Context, q *db.Queries, ws, pr pgtype.UUID) ([
 	return pins, nil
 }
 
-// Use the applicable model revision, never a draft from the live page or a
-// subset selected by the matrix's component filter. Cache per project/revision.
-func (p *traceBoundaryProject) addTests(ctx context.Context, row db.BoundaryWikiRevisionsRow, scope clauses.TestScope) error {
+// Resolve once per applicable revision. An empty index means no obligations,
+// a nil index means the model could not establish the required set.
+type testsByClause map[string]*clauses.TestClause
+
+func (p *traceBoundaryProject) modelTests(ctx context.Context, row db.BoundaryWikiRevisionsRow) (testsByClause, error) {
 	page, rev := row.ProjectBaselinePage, row.ProjectBaselineRevision
 	if p.tests == nil {
-		p.tests = map[pgtype.UUID]map[string][]c4.Component{}
+		p.tests = map[pgtype.UUID]testsByClause{}
 	}
-	byClause, ok := p.tests[rev.ID]
-	if !ok {
-		byClause = map[string][]c4.Component{}
-		p.tests[rev.ID] = byClause
-		model, err := wikiC4Model(ctx, page, rev)
-		if err != nil {
-			// An unavailable compiler cannot establish CI coverage. Keep
-			// independent review records accessible.
-			return ctx.Err()
-		}
-		idx, err := c4.NewOwnership(model)
-		if err != nil {
-			return nil
-		}
-		for _, c := range idx.Components {
-			for _, ref := range componentItem(c, p.refs).Clauses {
-				if ref.ID.Valid {
-					key := ref.ID.String()
-					byClause[key] = append(byClause[key], c)
-				}
+	if tests, ok := p.tests[rev.ID]; ok {
+		return tests, nil
+	}
+	p.tests[rev.ID] = nil
+	model, err := wikiC4Model(ctx, page, rev)
+	if err != nil {
+		// Keep independent review records accessible if the compiler is down.
+		return nil, ctx.Err()
+	}
+	idx, err := c4.NewOwnership(model)
+	if err != nil {
+		return nil, nil
+	}
+	tests := testsByClause{}
+	for _, c := range idx.Components {
+		for _, b := range componentItem(c, p.refs).TestBindings {
+			if b.ClauseID == "" {
+				continue
 			}
+			target := tests[b.ClauseID]
+			if target == nil {
+				target = &clauses.TestClause{Explicit: map[clauses.TestItem]bool{}}
+				tests[b.ClauseID] = target
+			}
+			item := clauses.TestItem{Component: c.FQN, Test: b.Test, Model: c.RevisionID}
+			if b.Reason != "" {
+				target.Gaps = append(target.Gaps, clauses.TestEvidence{Source: "ci", ClauseID: b.ClauseID, TestItem: &item, Reason: b.Reason, Recovery: b.Recovery})
+				continue
+			}
+			target.Items = append(target.Items, item)
+			target.Explicit[item] = c.TestBindings != nil
 		}
 	}
+	p.tests[rev.ID] = tests
+	return tests, nil
+}
+
+func (tests testsByClause) apply(project string, scope clauses.TestScope) {
 	for i := range scope {
 		target := &scope[i]
-		for _, c := range byClause[target.ID] {
-			if c.Contract && len(c.Tests) == 0 {
-				target.Missing = true
-			}
-			for _, name := range c.Tests {
-				if strings.TrimSpace(name) == "" {
-					target.Missing = true
-					continue
-				}
-				target.Items = append(target.Items, clauses.TestItem{Component: c.FQN, Test: name, Model: c.RevisionID})
-			}
+		if target.Project != project {
+			continue
+		}
+		if tests == nil {
+			target.Gaps = []clauses.TestEvidence{{Source: "ci", ClauseID: target.ID, Reason: "unavailable_test_model",
+				Recovery: "Resolve the applicable C4 revision and its diagnostics before running the tests."}}
+		} else if t := tests[target.ID]; t != nil {
+			target.Items, target.Explicit, target.Gaps = t.Items, t.Explicit, t.Gaps
 		}
 	}
-	return nil
 }

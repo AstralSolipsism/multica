@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"cmp"
 	"context"
 	"maps"
 	"net/http"
@@ -20,12 +21,13 @@ func (h *Handler) RegisterLabrastroC4ComponentRoutes(r chi.Router) {
 }
 
 type c4Clause struct {
-	ID      pgtype.UUID `json:"clause_id"`
-	Key     string      `json:"clause_key"`
-	Page    string      `json:"page_slug,omitempty"`
-	Anchor  string      `json:"section_anchor,omitempty"`
-	Title   string      `json:"title,omitempty"`
-	Retired bool        `json:"retired,omitempty"`
+	ambiguous bool
+	ID        pgtype.UUID `json:"clause_id"`
+	Key       string      `json:"clause_key"`
+	Page      string      `json:"page_slug,omitempty"`
+	Anchor    string      `json:"section_anchor,omitempty"`
+	Title     string      `json:"title,omitempty"`
+	Retired   bool        `json:"retired,omitempty"`
 }
 
 type c4ComponentItem struct {
@@ -162,8 +164,12 @@ func indexC4Clause(refs map[string]c4Clause, page string, row db.ProjectBaseline
 		aliases = []string{c.Key, page + "#" + c.Anchor}
 	}
 	for _, alias := range aliases {
-		if !row.Retired || !refs[alias].ID.Valid {
-			refs[alias] = c
+		prev := refs[alias]
+		if !row.Retired || !prev.ID.Valid {
+			// A page-qualified heading can collide with an explicit key.
+			entry := c
+			entry.ambiguous = prev.ambiguous || prev.ID.Valid && !prev.Retired && prev.ID != row.ID
+			refs[alias] = entry
 		}
 	}
 }
@@ -176,22 +182,84 @@ func componentClauseKey(c c4.Component, ref string) string {
 	return key
 }
 
+func componentClause(c c4.Component, refs map[string]c4Clause, raw string) c4Clause {
+	key := componentClauseKey(c, raw)
+	if clause, ok := refs[key]; ok && !clause.ambiguous {
+		return clause
+	}
+	return c4Clause{Key: key}
+}
+
 func componentItem(c c4.Component, refs map[string]c4Clause) c4ComponentItem {
 	item := c4ComponentItem{Reference: c.Reference(), Clauses: []c4Clause{}, History: []db.ListC4ComponentPullRequestsRow{}}
 	if clause, ok := refs["element:"+c.PageSlug+"#"+c.FQN]; ok {
 		item.Clauses = append(item.Clauses, clause)
 	}
+	own := len(item.Clauses)
 	for _, ref := range c.ClauseRefs {
-		key := componentClauseKey(c, ref)
-		clause, ok := refs[key]
-		if !ok {
-			clause = c4Clause{Key: key}
-		}
+		clause := componentClause(c, refs, ref)
 		if !slices.Contains(item.Clauses, clause) {
 			item.Clauses = append(item.Clauses, clause)
 		}
 	}
+	item.TestBindings = componentTests(c, item.Clauses[own:], refs)
 	return item
+}
+
+// Resolve the whole declaration before intersecting it with a delivery.
+// The element's own boundary tests stay on the component.
+func componentTests(c c4.Component, declared []c4Clause, refs map[string]c4Clause) []c4.TestBinding {
+	if c.TestBindings == nil && (len(declared) == 0 || !c.Contract && len(c.Tests) == 0) {
+		return nil
+	}
+	var result []c4.TestBinding
+	seen := map[c4.TestBinding]bool{}
+	covered := map[c4Clause]bool{}
+	add := func(ref c4Clause, test, reason string) {
+		if !ref.ID.Valid || ref.Retired {
+			reason = cmp.Or(reason, "unresolved_test_clause")
+		}
+		if strings.TrimSpace(test) == "" {
+			reason = cmp.Or(reason, "missing_test_entry")
+		}
+		b := c4.TestBinding{ClauseRef: ref.Key, ClauseID: uuidToString(ref.ID), Test: test, Reason: reason}
+		if reason != "" {
+			b.Recovery = `Declare the clause and full metadata.test entry on this component and list ["clause","test"] in metadata.testBindings.`
+		}
+		if !seen[b] {
+			seen[b] = true
+			result = append(result, b)
+		}
+		covered[ref] = true
+	}
+	if c.TestBindings == nil && len(declared) == 1 {
+		for _, test := range c.Tests {
+			add(declared[0], test, "")
+		}
+	}
+	var unassigned string
+	for _, b := range c.TestBindings {
+		ref := componentClause(c, refs, b.ClauseRef)
+		if !slices.Contains(declared, ref) {
+			// A broken pair with no declared owner cannot safely be ignored
+			// or assigned to an unrelated clause with the same key.
+			unassigned = cmp.Or(b.Reason, "unresolved_test_clause")
+			add(c4Clause{Key: b.ClauseRef}, b.Test, unassigned)
+			continue
+		}
+		if !slices.Contains(c.Tests, b.Test) {
+			b.Reason = cmp.Or(b.Reason, "undeclared_test_entry")
+		}
+		add(ref, b.Test, b.Reason)
+	}
+	for _, ref := range declared {
+		if unassigned != "" {
+			add(ref, "", unassigned)
+		} else if !covered[ref] {
+			add(ref, "", "missing_test_binding")
+		}
+	}
+	return result
 }
 
 type c4Lookup struct {
