@@ -18,8 +18,24 @@ function renderHero(id: string, locale: "en" | "zh-Hans") {
   );
 }
 
-describe("Labrastro 0.16.0 highlights", () => {
+describe("Labrastro highlights", () => {
+  it("keeps the self-hosted releases free of cloud prerequisites", () => {
+    for (const version of ["0.19.0", "0.18.0"]) {
+      const release = WHATS_NEW_RELEASES.find((entry) => entry.version === version)!;
+      for (const card of release.highlights) {
+        for (const locale of SUPPORTED_LOCALES) {
+          expect(card.copy[locale]!.body).not.toContain("Multica Cloud");
+        }
+      }
+    }
+  });
+
   it.each([
+    {
+      id: "engineering-governance",
+      en: ["Baseline Wiki", "Architecture", "LikeC4", "PR #42", "CI"],
+      zh: ["基线 Wiki", "架构", "LikeC4", "PR #42", "CI"],
+    },
     {
       id: "project-engineering",
       en: ["Overview", "Star Map", "Issues 18", "Baseline Wiki 12", "M2", "Delivery strategy", "Waiting for you", "Submit"],

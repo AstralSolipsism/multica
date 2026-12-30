@@ -152,7 +152,7 @@ const SAMPLE = {
   desktopApp: "Desktop app",
   agent: "Builder",
   lead: "Lead Agent",
-  mcpUrl: "https://api.multica.ai/w/acme/mcp",
+  mcpUrl: "https://example.com/w/acme/mcp",
 };
 
 /* ── Community themes: the theme store ─────────────────────────────── */
@@ -588,7 +588,7 @@ function WeixinArt() {
         <div className="flex flex-col items-center px-4 pt-3 pb-6 text-center">
           <span className="text-label font-semibold">{t(($) => $.channels.connect_title)}</span>
           <div className="mt-3 grid size-20 place-items-center rounded-md border bg-white">
-            <QRCode value="https://multica.ai" size={64} />
+            <QRCode value="https://example.com" size={64} />
           </div>
           <span className="mt-2 text-caption text-muted-foreground">{t(($) => $.weixin.scan_hint)}</span>
         </div>

@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowRight, ArrowUpRight, LayoutTemplate, X } from "@multica/ui/icons";
+import { ArrowRight, LayoutTemplate, X } from "@multica/ui/icons";
 import { useConfigStore } from "@multica/core/config";
 import { IconButton } from "@multica/ui/components/common/icon-button";
 import { cn } from "@multica/ui/lib/utils";
@@ -111,15 +111,6 @@ export function WhatsNewPanel({
                   );
                 })}
               </ul>
-              <a
-                href={releaseAnchor(release.version)}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="mt-3 inline-flex items-center gap-0.5 text-caption font-medium text-muted-foreground hover:text-foreground"
-              >
-                {t(($) => $.whats_new.panel.release_notes, { version: release.version })}
-                <ArrowUpRight className="size-3 text-faint-foreground" />
-              </a>
             </section>
           );
         })}

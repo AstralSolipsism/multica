@@ -119,8 +119,6 @@ No Windows, a instalação ao fechar o app abre uma janela do instalador. Espere
 
 Se uma verificação manual ou um download falhar, Configurações mostra uma mensagem curta e um botão **Tentar novamente**. Você pode continuar usando a versão atual enquanto tenta de novo.
 
-As versões 0.14.1 para macOS sem a configuração de atualização precisam de uma atualização manual: feche o Desktop e instale uma versão 0.14.3 ou posterior compatível com seu macOS pela [página de downloads](https://multica.ai/download). **Tentar novamente** não restaura um arquivo ausente no aplicativo instalado.
-
 As atualizações são distribuídas por sistema operacional e arquitetura de CPU:
 
 - Windows arm64 e macOS x64 (Intel) usam, cada um, seu próprio feed de atualização;
@@ -226,7 +224,7 @@ C:\Users\<você>\AppData\Local\Programs\@multicadesktop\resources\app.asar.unpac
 
 Isso é um falso positivo. O sufixo `!ml` indica que o veredito veio das heurísticas de aprendizado de máquina do Defender, e não de uma assinatura de malware. As compilações para Windows do Multica ainda não possuem assinatura de código Authenticode, e um binário não assinado recém-publicado que inicia processos em segundo plano e abre conexões de rede costuma ser classificado como suspeito por essas heurísticas. Todo artefato para Windows é compilado pelo GitHub Actions a partir do código-fonte público deste repositório.
 
-Você pode verificar por conta própria: cada release no GitHub publica um arquivo `checksums.txt` cobrindo todos os arquivos compactados da CLI e todos os pacotes do Desktop.
+Você pode verificar por conta própria: cada release publica um arquivo `checksums.txt` cobrindo todos os arquivos compactados da CLI e todos os pacotes do Desktop.
 
 ```powershell
 Get-FileHash .\multica-cli-<version>-windows-amd64.zip -Algorithm SHA256

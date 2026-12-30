@@ -3,6 +3,9 @@
     "notifications": {
       "system": {
         "label": "Показывать системные уведомления, когда Labrastro работает в фоне"
+      },
+      "browser": {
+        "install": "В меню «Поделиться» выберите «На экран Домой» и откройте Labrastro с этого экрана, чтобы включить уведомления."
       }
     },
     "github": {
@@ -70,36 +73,22 @@
       "oauth_hint": {
         "claude": "Выполните /mcp после добавления — в браузере откроется страница подтверждения Labrastro."
       }
+    },
+    "preferences": {
+      "auto_open_in_desktop": {
+        "hint": "Автоматически передаёт открытые извне ссылки на задачи, чаты, проекты и документы в приложение Labrastro. Сохраняется в этом браузере."
+      }
     }
   },
   "common": {
-    "lark_bind": {
-      "needs_auth_description": "Войдите, чтобы привязать аккаунт Feishu / Lark к своему аккаунту Labrastro.",
-      "error_already_bound": "Этот аккаунт Feishu / Lark уже привязан к другому аккаунту Labrastro. Сначала отвяжите его от того аккаунта, прежде чем привязывать здесь.",
-      "error_not_member": "Вы вошли в аккаунт Labrastro, который не является участником этого рабочего пространства."
-    },
-    "slack_bind": {
-      "needs_auth_description": "Войдите, чтобы привязать аккаунт Slack к своему аккаунту Labrastro.",
-      "error_already_bound": "Этот аккаунт Slack уже привязан к другому аккаунту Labrastro. Сначала отвяжите его от того аккаунта, прежде чем привязывать здесь.",
-      "error_not_member": "Вы вошли в аккаунт Labrastro, который не является участником этого рабочего пространства."
-    },
-    "dingtalk_bind": {
-      "needs_auth_description": "Войдите, чтобы привязать аккаунт DingTalk к своему аккаунту Labrastro.",
-      "error_already_bound": "Этот аккаунт DingTalk уже привязан к другому аккаунту Labrastro. Сначала отвяжите его от того аккаунта, прежде чем привязывать здесь.",
-      "error_not_member": "Вы вошли в аккаунт Labrastro, который не является участником этого рабочего пространства."
-    },
-    "telegram_bind": {
-      "needs_auth_description": "Войдите, чтобы привязать аккаунт Telegram к своему аккаунту Labrastro.",
-      "error_already_bound": "Этот аккаунт Telegram уже привязан к другому аккаунту Labrastro. Сначала отвяжите его от того аккаунта, прежде чем привязывать здесь.",
-      "error_not_member": "Вы вошли в аккаунт Labrastro, который не является участником этого рабочего пространства."
-    },
-    "wecom_bind": {
-      "needs_auth_description": "Войдите, чтобы привязать аккаунт WeCom к своему аккаунту Labrastro.",
-      "error_already_bound": "Этот аккаунт WeCom уже привязан к другому аккаунту Labrastro. Сначала отвяжите его от того аккаунта, прежде чем привязывать здесь.",
-      "error_not_member": "Вы вошли в аккаунт Labrastro, который не является участником этого рабочего пространства."
-    },
     "not_found": {
       "back_to_multica": "Вернуться в Labrastro"
+    },
+    "channel_bind": {
+      "needs_auth_description": "Войдите в аккаунт Labrastro, который нужно привязать.",
+      "multica_account_label": "Аккаунт Labrastro",
+      "error_already_bound": "Этот аккаунт мессенджера уже привязан к другому аккаунту Labrastro. Сначала отвяжите его в настройках профиля того аккаунта.",
+      "error_not_member": "Вы вошли в аккаунт Labrastro, который не является участником этого рабочего пространства."
     }
   },
   "layout": {
@@ -138,6 +127,9 @@
       "art": {
         "connected": "{{name}} подключён к Labrastro"
       }
+    },
+    "run_verification": {
+      "scope": "Каждый подтверждает свои запуски во всех рабочих пространствах этой машины. Другой системный пользователь, другой аккаунт Labrastro или свой MULTICA_DAEMON_ID на этом компьютере считается отдельной машиной без защиты."
     }
   },
   "workspace": {
@@ -210,7 +202,8 @@
       "desktop_handoff": {
         "opening_title": "Открывается Labrastro",
         "opening_description": "Не открылось автоматически? Нажмите «Открыть Labrastro Desktop».",
-        "open_button": "Открыть Labrastro Desktop"
+        "open_button": "Открыть Labrastro Desktop",
+        "account_title": "Вход в Labrastro Desktop"
       }
     },
     "desktop": {
@@ -280,6 +273,10 @@
   "projects": {
     "resources": {
       "mode_worktree_needs_server_upgrade": "Ваш сервер Labrastro слишком старый для параллельных запусков и выполнит их в этой папке. Сначала обновите сервер."
+    },
+    "feature_intro": {
+      "title": "Labrastro Projects",
+      "sr_description": "Обзор обновленного Labrastro Projects с личным чатом с руководителем и общими задачами команды."
     }
   },
   "docs": {
@@ -303,8 +300,11 @@
         "managed_title": "Управляется Labrastro",
         "managed_empty": "Пока нет MCP-серверов, управляемых Labrastro.",
         "runtime_overridden_badge": "Переопределён Labrastro",
-        "runtime_always_loaded_hint": "Antigravity загружает эти серверы при каждом запуске, и здесь их нельзя отключить. Если у сервера Labrastro такое же имя, как у одного из них, запуск завершится ошибкой."
+        "runtime_always_loaded_hint": "Antigravity загружает эти серверы при каждом запуске, и здесь их нельзя отключить. Если у сервера, добавленного вами в Labrastro, такое же имя, как у одного из них, запуски используют сервер из этого списка."
       }
+    },
+    "inspector": {
+      "minimal_brief_desc": "В запусках по задачам инструкции запуска сокращаются до одной строки о Labrastro CLI, инструкций агента и списка репозиториев. Рекомендации Labrastro по рабочему процессу не включаются."
     }
   },
   "modals": {

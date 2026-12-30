@@ -13,8 +13,11 @@
         "managed_title": "Gerenciado pelo Labrastro",
         "managed_empty": "Nenhum servidor MCP é gerenciado pelo Labrastro ainda.",
         "runtime_overridden_badge": "Substituído pelo Labrastro",
-        "runtime_always_loaded_hint": "O Antigravity carrega esses servidores em todas as execuções, e eles não podem ser desativados aqui. Se um servidor do Labrastro tiver o mesmo nome de um deles, a execução falha."
+        "runtime_always_loaded_hint": "O Antigravity carrega esses servidores em todas as execuções, e eles não podem ser desativados aqui. Se um servidor que você adicionou no Labrastro tiver o mesmo nome de um deles, as execuções usam o que está listado aqui."
       }
+    },
+    "inspector": {
+      "minimal_brief_desc": "Nas execuções de tarefas, reduz o resumo do runtime a uma linha sobre a CLI do Labrastro, às instruções do agente e à lista de repositórios. As orientações de fluxo de trabalho do Labrastro ficam de fora."
     }
   },
   "auth": {
@@ -31,7 +34,8 @@
       "desktop_handoff": {
         "opening_title": "Abrindo o Labrastro",
         "opening_description": "Não abriu automaticamente? Clique em Abrir o Labrastro Desktop.",
-        "open_button": "Abrir o Labrastro Desktop"
+        "open_button": "Abrir o Labrastro Desktop",
+        "account_title": "Entrar no Labrastro Desktop"
       }
     },
     "desktop": {
@@ -83,33 +87,14 @@
     }
   },
   "common": {
-    "lark_bind": {
-      "needs_auth_description": "Entre para conectar sua conta do Feishu / Lark à sua conta do Labrastro.",
-      "error_already_bound": "Esta conta do Feishu / Lark já está vinculada a outra conta do Labrastro. Desvincule-a dessa conta primeiro antes de vinculá-la aqui.",
-      "error_not_member": "Você entrou com uma conta do Labrastro que não é membro deste espaço de trabalho."
-    },
-    "slack_bind": {
-      "needs_auth_description": "Entre para conectar sua conta do Slack à sua conta do Labrastro.",
-      "error_already_bound": "Esta conta do Slack já está vinculada a outra conta do Labrastro. Desvincule-a dessa conta primeiro antes de vinculá-la aqui.",
-      "error_not_member": "Você entrou com uma conta do Labrastro que não é membro deste espaço de trabalho."
-    },
-    "dingtalk_bind": {
-      "needs_auth_description": "Entre para conectar sua conta do DingTalk à sua conta do Labrastro.",
-      "error_already_bound": "Esta conta do DingTalk já está vinculada a outra conta do Labrastro. Desvincule-a dessa conta primeiro antes de vinculá-la aqui.",
-      "error_not_member": "Você entrou com uma conta do Labrastro que não é membro deste espaço de trabalho."
-    },
-    "telegram_bind": {
-      "needs_auth_description": "Entre para conectar sua conta do Telegram à sua conta do Labrastro.",
-      "error_already_bound": "Esta conta do Telegram já está vinculada a outra conta do Labrastro. Desvincule-a dessa conta primeiro antes de vinculá-la aqui.",
-      "error_not_member": "Você entrou com uma conta do Labrastro que não é membro deste espaço de trabalho."
-    },
-    "wecom_bind": {
-      "needs_auth_description": "Entre para conectar sua conta do WeCom à sua conta do Labrastro.",
-      "error_already_bound": "Esta conta do WeCom já está vinculada a outra conta do Labrastro. Desvincule-a dessa conta primeiro antes de vinculá-la aqui.",
-      "error_not_member": "Você entrou com uma conta do Labrastro que não é membro deste espaço de trabalho."
-    },
     "not_found": {
       "back_to_multica": "Voltar ao Labrastro"
+    },
+    "channel_bind": {
+      "needs_auth_description": "Entre com a conta do Labrastro que você quer vincular.",
+      "multica_account_label": "Conta do Labrastro",
+      "error_already_bound": "Esta conta de chat já está vinculada a outra conta do Labrastro. Primeiro, desvincule-a nas configurações de perfil dessa conta.",
+      "error_not_member": "Você entrou com uma conta do Labrastro que não é membro deste espaço de trabalho."
     }
   },
   "docs": {
@@ -194,6 +179,10 @@
   "projects": {
     "resources": {
       "mode_worktree_needs_server_upgrade": "Seu servidor do Labrastro é antigo demais para execuções em paralelo e rodaria nesta pasta. Atualize o servidor primeiro."
+    },
+    "feature_intro": {
+      "title": "Labrastro Projects",
+      "sr_description": "Resumo da atualização do Labrastro Projects com chat privado com Lead Agent e tarefas compartilhadas."
     }
   },
   "runtimes": {
@@ -224,6 +213,9 @@
       "art": {
         "connected": "{{name}} conectado ao Labrastro"
       }
+    },
+    "run_verification": {
+      "scope": "Cada pessoa verifica as próprias execuções, em todos os workspaces desta máquina. Outro usuário do sistema, outra conta Labrastro ou um MULTICA_DAEMON_ID personalizado neste computador conta como outra máquina, sem proteção."
     }
   },
   "settings": {
@@ -240,6 +232,9 @@
     "notifications": {
       "system": {
         "label": "Mostrar notificações do sistema quando o Labrastro estiver em segundo plano"
+      },
+      "browser": {
+        "install": "No menu de compartilhamento, escolha \"Adicionar à Tela de Início\" e abra o Labrastro por lá para ativar as notificações."
       }
     },
     "github": {
@@ -294,6 +289,11 @@
       },
       "oauth_hint": {
         "claude": "Execute /mcp após adicionar — seu navegador abrirá o Labrastro para autorizar."
+      }
+    },
+    "preferences": {
+      "auto_open_in_desktop": {
+        "hint": "Abre automaticamente no Labrastro Desktop links de tarefas, chats, projetos e documentos abertos fora do navegador. Salvo neste navegador."
       }
     }
   },

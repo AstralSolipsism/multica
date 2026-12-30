@@ -3,6 +3,9 @@
     "notifications": {
       "system": {
         "label": "Labrastro 在后台时显示系统通知"
+      },
+      "browser": {
+        "install": "在分享菜单中选择\"添加到主屏幕\"，再从主屏幕打开 Labrastro 开启通知。"
       }
     },
     "github": {
@@ -70,33 +73,14 @@
     }
   },
   "common": {
-    "lark_bind": {
-      "needs_auth_description": "登录 Labrastro，将你的飞书 / Lark 账号关联到当前账号。",
-      "error_already_bound": "该飞书 / Lark 账号已关联到其他 Labrastro 账号，请先在原账号中解除关联后再试。",
-      "error_not_member": "你登录的 Labrastro 账号不是当前工作区成员。"
-    },
-    "slack_bind": {
-      "needs_auth_description": "登录 Labrastro，将你的 Slack 账号关联到当前账号。",
-      "error_already_bound": "该 Slack 账号已关联到其他 Labrastro 账号，请先在原账号中解除关联后再试。",
-      "error_not_member": "你登录的 Labrastro 账号不是当前工作区成员。"
-    },
-    "dingtalk_bind": {
-      "needs_auth_description": "登录 Labrastro，将你的钉钉账号关联到当前账号。",
-      "error_already_bound": "该钉钉账号已关联到其他 Labrastro 账号，请先在原账号中解除关联后再试。",
-      "error_not_member": "你登录的 Labrastro 账号不是当前工作区成员。"
-    },
-    "telegram_bind": {
-      "needs_auth_description": "登录 Labrastro，将你的 Telegram 账号关联到当前账号。",
-      "error_already_bound": "该 Telegram 账号已关联到其他 Labrastro 账号，请先在原账号中解除关联后再试。",
-      "error_not_member": "当前登录的 Labrastro 账号不是该工作区的成员。"
-    },
-    "wecom_bind": {
-      "needs_auth_description": "登录 Labrastro，将你的企业微信账号关联到当前账号。",
-      "error_already_bound": "该企业微信账号已关联到其他 Labrastro 账号，请先在原账号中解除关联后再试。",
-      "error_not_member": "你登录的 Labrastro 账号不是当前工作区成员。"
-    },
     "not_found": {
       "back_to_multica": "返回 Labrastro"
+    },
+    "channel_bind": {
+      "needs_auth_description": "请登录要绑定的 Labrastro 账号。",
+      "multica_account_label": "Labrastro 账号",
+      "error_already_bound": "该聊天账号已绑定到其他 Labrastro 账号，请先在那个账号的个人资料设置中解除绑定。",
+      "error_not_member": "当前登录的 Labrastro 账号不是该工作区的成员。"
     }
   },
   "layout": {
@@ -135,6 +119,9 @@
       "art": {
         "connected": "{{name}} 已连接到 Labrastro"
       }
+    },
+    "run_verification": {
+      "scope": "每个人为自己发起的运行验证，对这台机器接入的所有工作区生效。在这台电脑上换用其他系统用户、其他 Labrastro 账号或自定义 MULTICA_DAEMON_ID，会被视为另一台机器，不受保护。"
     }
   },
   "workspace": {
@@ -195,7 +182,8 @@
       "desktop_handoff": {
         "opening_title": "正在打开 Labrastro",
         "opening_description": "没有自动打开？点击\"打开 Labrastro 桌面端\"。",
-        "open_button": "打开 Labrastro 桌面端"
+        "open_button": "打开 Labrastro 桌面端",
+        "account_title": "登录 Labrastro 桌面端"
       }
     },
     "desktop": {
@@ -268,6 +256,10 @@
     },
     "resources": {
       "mode_worktree_needs_server_upgrade": "Labrastro 服务端版本过旧，并行运行会退回到直接修改这个文件夹。请先升级服务端。"
+    },
+    "feature_intro": {
+      "title": "Labrastro Projects",
+      "sr_description": "介绍新版 Labrastro Projects 的项目主管对话与团队共享任务功能。"
     }
   },
   "docs": {
@@ -291,8 +283,11 @@
         "managed_title": "由 Labrastro 管理",
         "managed_empty": "暂无由 Labrastro 管理的 MCP 服务器。",
         "runtime_overridden_badge": "已由 Labrastro 覆盖",
-        "runtime_always_loaded_hint": "Antigravity 每次运行都会加载这些服务器，无法在此关闭。如果 Labrastro 中有同名服务器，运行会失败。"
+        "runtime_always_loaded_hint": "Antigravity 每次运行都会加载这些服务器，无法在此关闭。如果你在 Labrastro 中添加了同名服务器，运行会使用这里列出的服务器。"
       }
+    },
+    "inspector": {
+      "minimal_brief_desc": "处理任务时，运行说明只保留一句使用 Labrastro CLI 的说明、智能体指令和仓库列表，不再包含 Labrastro 的工作流程指引。"
     }
   }
 }
