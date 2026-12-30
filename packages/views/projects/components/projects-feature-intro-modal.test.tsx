@@ -224,7 +224,7 @@ describe("ProjectsFeatureIntroModal", () => {
       "data-slot",
       PROJECTS_FEATURE_INTRO_DIALOG_ID,
     );
-    expect(dialog).toHaveTextContent("Multica Projects");
+    expect(dialog).toHaveTextContent("Labrastro Projects");
     expect(dialog).toHaveTextContent("功能更新");
     expect(dialog).toHaveTextContent("从一句话开始");
     expect(dialog).toHaveTextContent("让主管拆分任务、跟进进度");

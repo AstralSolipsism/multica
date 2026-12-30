@@ -80,7 +80,7 @@ function GovernanceArt() {
   const copy = useArtCopy();
   const { t } = useT("engineering");
   return (
-    <ArtSurface className="inset-x-6 top-6 text-xs">
+    <ArtSurface className="inset-x-6 top-6 text-caption">
       <div className="flex items-center gap-2 border-b px-3 py-2 font-medium">
         <FileText className="size-3.5 text-muted-foreground" />
         {t(($) => $.views.wiki)}
@@ -88,17 +88,17 @@ function GovernanceArt() {
       </div>
       <div className="flex items-center gap-2 px-3 py-3">
         <span className="truncate">{copy.pages[0]}</span>
-        <div className="ml-auto flex items-center text-[10px] font-medium">
+        <div className="ml-auto flex items-center text-micro font-medium">
           {["Wiki", "LikeC4", "PR"].map((step) => (
             <span key={step} className="flex items-center before:h-px before:w-3 before:bg-current first:before:hidden">
-              <span className="rounded border bg-muted px-1.5 py-1">{step}</span>
+              <span className="rounded-sm border bg-muted px-1.5 py-1">{step}</span>
             </span>
           ))}
         </div>
       </div>
       <div className="flex items-center gap-2 border-t bg-muted/40 px-3 py-2 font-mono">
         {ART_SAMPLE.pullRequest}
-        <CircleCheck className="ml-auto size-3.5 text-emerald-600 dark:text-emerald-400" />
+        <CircleCheck className="ml-auto size-3.5 text-success" />
         {ART_SAMPLE.checks}
       </div>
     </ArtSurface>

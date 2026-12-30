@@ -90,6 +90,7 @@ vi.mock("../navigation", () => ({
   }),
 }));
 vi.mock("../i18n", () => ({
+  useLocale: () => "en",
   useT: () => ({
     t: (selector: (resources: Record<string, Record<string, string>>) => string) => selector({
       image: { download: "Download" },
@@ -324,6 +325,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  cleanup();
   __resetInlineMediaBlobCacheForTests();
   for (const engine of engines.splice(0)) engine.dispose();
   for (const container of engineContainers.splice(0)) container.remove();
