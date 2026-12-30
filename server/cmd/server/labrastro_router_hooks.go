@@ -33,7 +33,6 @@ func mountPublicLabrastroRoutes(r chi.Router, h *handler.Handler) {
 	r.Post("/api/media/jobs/{id}/output", h.UploadMediaOutput)
 	r.Get("/api/media/jobs/{id}/status", h.MediaAttemptStatus)
 	r.Get("/api/media/jobs/{id}/inputs/{attachmentID}", h.DownloadMediaInput)
-
 }
 
 func mountDaemonMediaRoutes(r chi.Router, h *handler.Handler) {

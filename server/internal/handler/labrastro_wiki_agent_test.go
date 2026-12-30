@@ -167,7 +167,10 @@ func TestWikiAgentTurnAudience(t *testing.T) {
 	for user, status := range map[string]int{testUserID: 404, a.memberUser: 200} {
 		req := withURLParam(newRequestAs(user, "GET", "/api/tasks/"+taskID+"/messages", nil), "taskId", taskID)
 		req = req.WithContext(middleware.SetMemberContext(req.Context(), testWorkspaceID, db.Member{}))
-		testutil.Call(t, h.ListTaskMessagesByUser, req).Want(status)
+		messages := testutil.Call(t, h.ListTaskMessagesByUser, req).Want(status)
+		if strings.Contains(messages.Text(), "Private work") != (user == a.memberUser) {
+			t.Fatal("only the requester should see the Wiki turn's transcript")
+		}
 		getContextReceipt(t, taskID, user).Want(status)
 		getTaskUsageByUser(t, taskID, user, testWorkspaceID).Want(status)
 
@@ -175,8 +178,8 @@ func TestWikiAgentTurnAudience(t *testing.T) {
 		list := withURLParam(newRequestAs(user, "GET", "/api/agents/"+a.agent+"/tasks", nil), "id", a.agent)
 		testutil.Call(t, h.ListAgentTasks, list).Want(200).JSON(&tasks)
 		i := slices.IndexFunc(tasks, func(task AgentTaskResponse) bool { return task.ID == taskID })
-		if i < 0 || (tasks[i].Result != nil) != (user == a.memberUser) {
-			t.Fatal("agent history did not keep the result private to its requester")
+		if i < 0 || tasks[i].Result != nil {
+			t.Fatal("agent history should list the turn without its result")
 		}
 	}
 }

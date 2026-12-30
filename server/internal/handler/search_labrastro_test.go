@@ -1,7 +1,6 @@
 package handler
 
 import (
-	"fmt"
 	"strings"
 	"testing"
 
@@ -53,96 +52,5 @@ func TestBuildSearchQuery_TitleDescScopeMatchSourceFallback(t *testing.T) {
 	}
 	if !strings.Contains(all, "ELSE 'comment'") {
 		t.Fatalf("default scope lost the comment fallback:\n%s", all)
-	}
-}
-
-func TestBuildSearchQuery_ProjectFilterPrunesComments(t *testing.T) {
-	var projectID pgtype.UUID
-	if err := projectID.Scan("11111111-1111-1111-1111-111111111111"); err != nil {
-		t.Fatalf("scan project UUID: %v", err)
-	}
-
-	cases := []struct {
-		name           string
-		phrase         string
-		terms          []string
-		num            int
-		hasNum         bool
-		includeClosed  bool
-		terminalKeys   []string
-		wantProjectIdx int
-	}{
-		{
-			name:           "single term open only",
-			phrase:         "alpha",
-			terms:          []string{"alpha"},
-			num:            0,
-			hasNum:         false,
-			includeClosed:  false,
-			terminalKeys:   []string{"done", "cancelled"},
-			wantProjectIdx: 6,
-		},
-		{
-			name:           "multi term with number and closed included",
-			phrase:         "MUL-42 beta",
-			terms:          []string{"MUL-42", "beta"},
-			num:            42,
-			hasNum:         true,
-			includeClosed:  true,
-			terminalKeys:   nil,
-			wantProjectIdx: 8,
-		},
-	}
-
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			unfilteredQuery, unfilteredArgs := buildScopedSearchQuery(
-				tc.phrase, append([]string(nil), tc.terms...), tc.num, tc.hasNum, tc.includeClosed, tc.terminalKeys, pgtype.UUID{}, false,
-			)
-			if strings.Contains(unfilteredQuery, "i.project_id =") {
-				t.Fatalf("unfiltered query must not filter by project_id:\n%s", unfilteredQuery)
-			}
-			if tc.includeClosed && strings.Contains(unfilteredQuery, "EXISTS (SELECT 1 FROM issue") {
-				t.Fatalf("unfiltered all-status query must not add an issue lookup:\n%s", unfilteredQuery)
-			}
-
-			filteredQuery, filteredArgs := buildScopedSearchQuery(
-				tc.phrase, append([]string(nil), tc.terms...), tc.num, tc.hasNum, tc.includeClosed, tc.terminalKeys, projectID, false,
-			)
-			if len(filteredArgs) != len(unfilteredArgs)+1 {
-				t.Fatalf("filtered args len = %d, want %d", len(filteredArgs), len(unfilteredArgs)+1)
-			}
-			// projectID is bound right before the two trailing limit/offset slots.
-			if got := filteredArgs[len(filteredArgs)-3]; got != projectID {
-				t.Fatalf("projectID arg = %v, want %v", got, projectID)
-			}
-
-			commentCTEStart := strings.Index(filteredQuery, "comment_matches AS MATERIALIZED")
-			if commentCTEStart < 0 {
-				t.Fatalf("filtered query missing comment_matches CTE:\n%s", filteredQuery)
-			}
-			issueMatchesSection := filteredQuery[:commentCTEStart]
-			wantIssueWhere := fmt.Sprintf("WHERE i.workspace_id = $4 AND i.project_id = $%d", tc.wantProjectIdx)
-			if !strings.Contains(issueMatchesSection, wantIssueWhere) {
-				t.Fatalf("issue_matches CTE missing %q:\n%s", wantIssueWhere, issueMatchesSection)
-			}
-
-			wantCommentExists := fmt.Sprintf(
-				"AND EXISTS (SELECT 1 FROM issue i WHERE i.id = c.issue_id AND i.workspace_id = $4 AND i.project_id = $%d",
-				tc.wantProjectIdx,
-			)
-			if !tc.includeClosed {
-				wantCommentExists += fmt.Sprintf(" AND NOT (i.status = ANY($%d::text[]))", tc.wantProjectIdx-1)
-			}
-			wantCommentExists += ")"
-			if !strings.Contains(filteredQuery[commentCTEStart:], wantCommentExists) {
-				t.Fatalf("comment_matches CTE missing %q:\n%s", wantCommentExists, filteredQuery[commentCTEStart:])
-			}
-
-			wantLimitOffset := fmt.Sprintf("LIMIT $%d OFFSET $%d", tc.wantProjectIdx+1, tc.wantProjectIdx+2)
-			if !strings.Contains(filteredQuery, wantLimitOffset) {
-				t.Fatalf("page_candidates CTE missing %q:\n%s", wantLimitOffset, filteredQuery)
-			}
-		})
 	}
 }

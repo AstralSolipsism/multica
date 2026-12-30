@@ -6,6 +6,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/multica-ai/multica/server/internal/inboxread"
@@ -29,7 +30,7 @@ func TestListInboxAdmissionRejectionSkipsIssuePrefixQuery(t *testing.T) {
 	obs := &getWorkspaceCounter{DBTX: testPool}
 	h := *testHandler
 	h.Queries = db.New(obs)
-	h.InboxReads = inboxread.New(inboxread.Config{Concurrency: 1})
+	h.InboxReads = inboxread.New(inboxread.Config{Concurrency: 1, QueueWait: time.Millisecond})
 
 	// Sanity check: admitted requests execute getIssuePrefix via GetWorkspace.
 	for _, path := range []string{"/api/inbox", "/api/inbox?view=grouped"} {
@@ -74,7 +75,7 @@ func TestListInboxAdmissionRejectionSkipsIssuePrefixQuery(t *testing.T) {
 
 func TestAllInboxReadHandlersShareCapacityLabrastro(t *testing.T) {
 	h := *testHandler
-	h.InboxReads = inboxread.New(inboxread.Config{Concurrency: 1})
+	h.InboxReads = inboxread.New(inboxread.Config{Concurrency: 1, QueueWait: time.Millisecond})
 	started, finish, result := make(chan struct{}), make(chan struct{}), make(chan error, 1)
 	go func() {
 		result <- h.InboxReads.Run(context.Background(), "summary", testPool, func(context.Context, pgx.Tx) error { close(started); <-finish; return nil })
