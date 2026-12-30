@@ -68,7 +68,14 @@ make selfhost
 <Callout type="info">
 `make selfhost` と `make selfhost-build` は、両アプリに同じ `dev-<sha>[-dirty]` バージョンと完全なソース SHA を設定します。アプリのイメージはローカルでビルドします。この開発用コマンドはサービスとマイグレーションを起動します。
 
-以降の Compose コマンドでは、起動時に表示された `MULTICA_IMAGE_TAG` を export するか `.env` に設定してください。新しい開発ビルドの前に古い固定タグを解除してください。承認済み候補は `make candidate-images` と承認済みタグ／SHA を使います。
+既定の Go、npm、Alpine のパッケージ取得元が遅い、またはネットワークでブロックされている場合は、`MULTICA_BUILD_GOPROXY`、`MULTICA_BUILD_NPM_REGISTRY`、`MULTICA_BUILD_ALPINE_MIRROR` を設定できます。初回のビルドでは、`MULTICA_BUILD_GOPROXY=<url> make selfhost-build` のように環境変数で渡してください。これらの設定だけを書いた `.env` は作成しないでください。`make` が必須シークレットの生成をスキップし、起動に失敗します。`.env` に追記するのは、初期化が済んでからにしてください。既定値と、これらの設定の対象外については [SELF_HOSTING.md](https://github.com/multica-ai/multica/blob/main/SELF_HOSTING.md) を参照してください。
+
+公開済みのイメージは最新の **release タグ** を追跡しますが、単なる `git clone` でチェックアウトされるのは `main` で、通常リリースより先行しています。この checkout から何かをビルドする場合（CLI、または `make selfhost-build` によるイメージ）は、先に対応する release タグへ切り替えて、ビルドしたバイナリと稼働中のコンテナのバージョンを揃えてください。
+
+```bash
+git fetch --tags --depth 1
+git checkout $(git tag -l 'v*' --sort=-v:refname | head -1)
+```
 </Callout>
 
 </Step>
@@ -142,7 +149,7 @@ handle @auth {
 }
 ```
 
-さらに `.env` の [`RATE_LIMIT_TRUSTED_PROXIES`](/environment-variables) に、バックエンドから見た信頼できるプロキシのアドレスを設定します（単一の IPv4 なら `/32`、IPv6 なら `/128`）。未設定だと Redis がなくてもプロキシ配下の全員に同じ上限が適用されます。例の `/collab` はドキュメントの共同編集に使います。
+さらに `.env` の [`MULTICA_TRUSTED_PROXIES`](/environment-variables) に、バックエンドから見た信頼できるプロキシのアドレスを設定します（単一の IPv4 なら `/32`、IPv6 なら `/128`）。未設定だと Redis がなくてもプロキシ配下の全員に同じ上限が適用されます。例の `/collab` はドキュメントの共同編集に使います。
 
 <Tabs items={["2 つのドメイン", "単一オリジン"]}>
 <Tab value="2 つのドメイン">

@@ -4,6 +4,7 @@ import { useCallback, useMemo } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { IssueView } from "../api/schemas";
 import { pinListOptions } from "../pins/queries";
+import { reorderVisibleIds } from "../navigation/reorder-visible-ids";
 import type { PinnedItem } from "../types";
 import { issueViewEverywhereOptions } from "./queries";
 import { issueViewPreferenceOptions, useUpdateIssueViewPreference } from "./preferences";
@@ -94,17 +95,6 @@ export function resolveSidebarViewItems(
 }
 
 /**
- * Puts the visible ids, in their new order, back into the slots visible ids
- * held, so starred views that do not resolve yet keep their place.
- */
-export function reorderSidebarViewOrder(order: readonly string[], visibleIds: readonly string[]): string[] {
-  const visible = new Set(visibleIds);
-  const queue = [...visibleIds];
-  const next = [...new Set(order)].map((id) => (visible.has(id) ? queue.shift()! : id));
-  return [...next, ...queue];
-}
-
-/**
  * The user's starred views in sidebar order, with the writes that rearrange
  * them. Until the first write the list is derived, so views the user creates
  * elsewhere still show up.
@@ -140,18 +130,8 @@ export function useSidebarViews(wsId: string, userId: string | undefined, enable
 
   const qc = useQueryClient();
   const write = useCallback(
-    (update: (order: string[]) => string[]) => {
-      save(
-        (saved) => ({ hidden: [], order: update(migrateSidebarViewOrder(saved!.order)) }),
-        async () => {
-          const [allViews, allPins] = await Promise.all([
-            qc.ensureQueryData(issueViewEverywhereOptions(wsId)),
-            userId ? qc.ensureQueryData(pinListOptions(wsId, userId)) : EMPTY_PINS,
-          ]);
-          const pinned = allPins.filter((pin) => pin.item_type === "view").map((pin) => pin.item_id);
-          return { hidden: [], order: defaultSidebarViewOrder(allViews, userId, pinned) };
-        },
-      );
+    async (next: string[]) => {
+      if (ready) await save({ hidden: [], order: next });
     },
     [qc, wsId, userId, save],
   );
@@ -160,12 +140,15 @@ export function useSidebarViews(wsId: string, userId: string | undefined, enable
     items,
     /** Saved views are still loading; built-ins render regardless. */
     viewsPending: viewsQuery.isPending,
+    orderLoading: preferenceQuery.isLoading || viewsQuery.isLoading || pinsQuery.isLoading,
     isStarred: useCallback((id: string) => order.includes(id), [order]),
     star: useCallback((id: string) => {
-      write((current) => current.includes(id) ? current : [...current, id]);
-    }, [write]),
-    unstar: useCallback((id: string) => write((current) => current.filter((other) => other !== id)), [write]),
-    /** Takes the visible items' ids in their new order. */
-    reorder: useCallback((visibleIds: string[]) => write((current) => reorderSidebarViewOrder(current, visibleIds)), [write]),
+      if (!order.includes(id)) void write([...order, id]);
+    }, [order, write]),
+    unstar: useCallback((id: string) => {
+      void write(order.filter((other) => other !== id));
+    }, [order, write]),
+    /** Takes the visible items' ids in their new order. Resolves once the write has settled. */
+    reorder: useCallback((visibleIds: string[]) => write(reorderVisibleIds(order, visibleIds)), [order, write]),
   };
 }

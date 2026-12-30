@@ -557,7 +557,7 @@ func (q *Queries) LabrastroLockSkill(ctx context.Context, arg LabrastroLockSkill
 }
 
 const labrastroLockSkillMember = `-- name: LabrastroLockSkillMember :one
-SELECT id, workspace_id, user_id, role, created_at, pinned_at FROM member WHERE workspace_id = $1 AND user_id = $2 FOR SHARE
+SELECT id, workspace_id, user_id, role, created_at, pinned_at, join_source, join_source_id, invited_by FROM member WHERE workspace_id = $1 AND user_id = $2 FOR SHARE
 `
 
 type LabrastroLockSkillMemberParams struct {
@@ -575,6 +575,9 @@ func (q *Queries) LabrastroLockSkillMember(ctx context.Context, arg LabrastroLoc
 		&i.Role,
 		&i.CreatedAt,
 		&i.PinnedAt,
+		&i.JoinSource,
+		&i.JoinSourceID,
+		&i.InvitedBy,
 	)
 	return i, err
 }

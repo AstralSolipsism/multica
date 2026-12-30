@@ -147,39 +147,13 @@ afterEach(() => {
 });
 
 describe("IssueWindow", () => {
-  it("mounts the You-should-know provider around the issue detail (OL-194)", async () => {
-    state.ready = true;
-    state.workspaces = [{ id: "ws-1", slug: "acme" }];
-
-    render(<IssueWindow context={context} />);
-
-    expect(await screen.findByTestId("ysk-provider")).toContainElement(
-      await screen.findByTestId("issue-detail"),
-    );
-  });
-
-  it("opens the provider's side chats in the main window (OL-362)", async () => {
-    state.ready = true;
-    state.workspaces = [{ id: "ws-1", slug: "acme" }];
-    const openChatSessionInMainWindow = vi.fn(async () => ({ ok: true }));
-    (window as unknown as { desktopAPI: Record<string, unknown> }).desktopAPI = {
-      openChatSessionInMainWindow,
-    };
-
-    render(<IssueWindow context={context} />);
-    fireEvent.click(await screen.findByRole("button", { name: "open side chat" }));
-
-    expect(openChatSessionInMainWindow).toHaveBeenCalledExactlyOnceWith({
-      workspaceSlug: "acme",
-      sessionId: "session-1",
-    });
-  });
-
-  it("keeps loading after an initial workspace-list failure", async () => {
+  it("keeps the drag strip while waiting for the workspace list", async () => {
     render(<IssueWindow context={context} />);
 
     expect(await screen.findByTestId("workspace-loading")).toBeInTheDocument();
     expect(screen.queryByText("Issue unavailable")).toBeNull();
+    expect(screen.getByTestId("drag-strip")).toBeInTheDocument();
+    expect(screen.getByTestId("title-bar-scope")).toHaveAttribute("data-leading-inset", "");
   });
 
   it("shows unavailable only after an authoritative list omits the workspace", async () => {
@@ -213,14 +187,6 @@ describe("IssueWindow", () => {
     expect(await screen.findByTestId("issue-detail")).toBeInTheDocument();
     expect(screen.queryByTestId("drag-strip")).toBeNull();
     expect(screen.getByTestId("title-bar-scope")).toHaveAttribute("data-leading-inset", "88");
-  });
-
-  it("keeps the drag strip for states that have no page header", async () => {
-    render(<IssueWindow context={context} />);
-
-    expect(await screen.findByTestId("workspace-loading")).toBeInTheDocument();
-    expect(screen.getByTestId("drag-strip")).toBeInTheDocument();
-    expect(screen.getByTestId("title-bar-scope")).toHaveAttribute("data-leading-inset", "");
   });
 
   it("drops the 88px inset in macOS fullscreen and on Linux", async () => {

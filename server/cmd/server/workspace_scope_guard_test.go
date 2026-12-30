@@ -34,7 +34,7 @@ func TestWorkspaceScopeGuard(t *testing.T) {
 
 	t.Run("DeleteIssue", func(t *testing.T) {
 		id := seedIssue(t, ctx)
-		t.Cleanup(func() { testPool.Exec(ctx, `DELETE FROM issue WHERE id = $1`, util.UUIDToString(id)) })
+		t.Cleanup(func() { testPool.Exec(ctx, testutil.DeleteIssueByID, util.UUIDToString(id)) })
 
 		if err := queries.DeleteIssue(ctx, db.DeleteIssueParams{ID: id, WorkspaceID: wsB}); err != nil {
 			t.Fatalf("cross-workspace DeleteIssue: expected nil error (no-op), got %v", err)
@@ -44,7 +44,7 @@ func TestWorkspaceScopeGuard(t *testing.T) {
 
 	t.Run("DeleteComment", func(t *testing.T) {
 		issueID := seedIssue(t, ctx)
-		t.Cleanup(func() { testPool.Exec(ctx, `DELETE FROM issue WHERE id = $1`, util.UUIDToString(issueID)) })
+		t.Cleanup(func() { testPool.Exec(ctx, testutil.DeleteIssueByID, util.UUIDToString(issueID)) })
 		id := seedComment(t, ctx, issueID)
 		t.Cleanup(func() { testPool.Exec(ctx, `DELETE FROM comment WHERE id = $1`, util.UUIDToString(id)) })
 
@@ -89,7 +89,7 @@ func TestWorkspaceScopeGuard(t *testing.T) {
 
 	t.Run("UpdateIssueStatus", func(t *testing.T) {
 		id := seedIssue(t, ctx)
-		t.Cleanup(func() { testPool.Exec(ctx, `DELETE FROM issue WHERE id = $1`, util.UUIDToString(id)) })
+		t.Cleanup(func() { testPool.Exec(ctx, testutil.DeleteIssueByID, util.UUIDToString(id)) })
 
 		_, err := queries.UpdateIssueStatus(ctx, db.UpdateIssueStatusParams{
 			ID:          id,
@@ -115,7 +115,7 @@ func TestWorkspaceScopeGuard(t *testing.T) {
 	// proves the in-workspace path still mutates.
 	t.Run("InWorkspaceCallsStillWork", func(t *testing.T) {
 		id := seedIssue(t, ctx)
-		t.Cleanup(func() { testPool.Exec(ctx, `DELETE FROM issue WHERE id = $1`, util.UUIDToString(id)) })
+		t.Cleanup(func() { testPool.Exec(ctx, testutil.DeleteIssueByID, util.UUIDToString(id)) })
 
 		if err := queries.DeleteIssue(ctx, db.DeleteIssueParams{ID: id, WorkspaceID: wsA}); err != nil {
 			t.Fatalf("in-workspace DeleteIssue: %v", err)

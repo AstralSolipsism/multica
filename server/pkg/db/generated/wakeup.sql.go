@@ -287,7 +287,7 @@ func (q *Queries) CountWakeupFires(ctx context.Context, id pgtype.UUID) error {
 
 const createIssueWakeup = `-- name: CreateIssueWakeup :one
 INSERT INTO issue_wakeup(id,workspace_id,issue_id,agent_id,created_by,source_task_id,parent_comment_id,instruction,kind,mode,event_types,filter_agent_id,filter_task_id,filter_actor_type,filter_actor_id,interval_seconds,cron_expression,timezone,next_fire_at,expires_at,expiry_seconds,on_timeout,condition,max_fires)
-VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24) RETURNING id, workspace_id, issue_id, agent_id, created_by, source_task_id, parent_comment_id, instruction, kind, mode, event_types, filter_agent_id, filter_task_id, interval_seconds, cron_expression, timezone, next_fire_at, enabled, disabled_at, revision, last_task_id, last_error, created_at, updated_at, filter_actor_type, filter_actor_id, expires_at, expiry_seconds, on_timeout, timed_out_at, system_rule, customized_at, condition, condition_state, max_fires, fire_count, paused_reason
+VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24) RETURNING id, workspace_id, issue_id, agent_id, created_by, source_task_id, parent_comment_id, instruction, kind, mode, event_types, filter_agent_id, filter_task_id, interval_seconds, cron_expression, timezone, next_fire_at, enabled, disabled_at, revision, last_task_id, last_error, created_at, updated_at, filter_actor_type, filter_actor_id, expires_at, expiry_seconds, on_timeout, timed_out_at, system_rule, customized_at, condition, condition_state, max_fires, fire_count, paused_reason, instruction_updated_by
 `
 
 type CreateIssueWakeupParams struct {
@@ -383,6 +383,7 @@ func (q *Queries) CreateIssueWakeup(ctx context.Context, arg CreateIssueWakeupPa
 		&i.MaxFires,
 		&i.FireCount,
 		&i.PausedReason,
+		&i.InstructionUpdatedBy,
 	)
 	return i, err
 }
@@ -785,27 +786,36 @@ func (q *Queries) FindPendingWakeupTask(ctx context.Context, wakeupID string) (A
 
 const findWaitingIssueRun = `-- name: FindWaitingIssueRun :one
 SELECT id FROM agent_task_queue WHERE issue_id= $1 AND agent_id= $2 AND status='queued'
- AND originator_user_id= $3::uuid ORDER BY created_at,id LIMIT 1
+ AND ($3::bool OR context->>'two_factor_release' IS NULL)
+ AND originator_user_id= $4::uuid ORDER BY created_at,id LIMIT 1
 `
 
 type FindWaitingIssueRunParams struct {
 	IssueID          pgtype.UUID `json:"issue_id"`
 	AgentID          pgtype.UUID `json:"agent_id"`
+	IncludeReleased  bool        `json:"include_released"`
 	OriginatorUserID pgtype.UUID `json:"originator_user_id"`
 }
 
 // A run of the agent on the issue that has not been claimed and runs as this
 // person. A rule that fires meanwhile keeps its inputs for that run instead
 // of queuing another.
+// A run released by two-step verification does only what was released, so a
+// rule does not wait for it.
 func (q *Queries) FindWaitingIssueRun(ctx context.Context, arg FindWaitingIssueRunParams) (pgtype.UUID, error) {
-	row := q.db.QueryRow(ctx, findWaitingIssueRun, arg.IssueID, arg.AgentID, arg.OriginatorUserID)
+	row := q.db.QueryRow(ctx, findWaitingIssueRun,
+		arg.IssueID,
+		arg.AgentID,
+		arg.IncludeReleased,
+		arg.OriginatorUserID,
+	)
 	var id pgtype.UUID
 	err := row.Scan(&id)
 	return id, err
 }
 
 const getIssueWakeup = `-- name: GetIssueWakeup :one
-SELECT id, workspace_id, issue_id, agent_id, created_by, source_task_id, parent_comment_id, instruction, kind, mode, event_types, filter_agent_id, filter_task_id, interval_seconds, cron_expression, timezone, next_fire_at, enabled, disabled_at, revision, last_task_id, last_error, created_at, updated_at, filter_actor_type, filter_actor_id, expires_at, expiry_seconds, on_timeout, timed_out_at, system_rule, customized_at, condition, condition_state, max_fires, fire_count, paused_reason FROM issue_wakeup WHERE id= $1 AND workspace_id= $2
+SELECT id, workspace_id, issue_id, agent_id, created_by, source_task_id, parent_comment_id, instruction, kind, mode, event_types, filter_agent_id, filter_task_id, interval_seconds, cron_expression, timezone, next_fire_at, enabled, disabled_at, revision, last_task_id, last_error, created_at, updated_at, filter_actor_type, filter_actor_id, expires_at, expiry_seconds, on_timeout, timed_out_at, system_rule, customized_at, condition, condition_state, max_fires, fire_count, paused_reason, instruction_updated_by FROM issue_wakeup WHERE id= $1 AND workspace_id= $2
 `
 
 type GetIssueWakeupParams struct {
@@ -854,6 +864,7 @@ func (q *Queries) GetIssueWakeup(ctx context.Context, arg GetIssueWakeupParams) 
 		&i.MaxFires,
 		&i.FireCount,
 		&i.PausedReason,
+		&i.InstructionUpdatedBy,
 	)
 	return i, err
 }
@@ -865,7 +876,7 @@ WITH due AS (
    AND ($1::uuid[] IS NULL OR workspace_id = ANY($1::uuid[]))
  ORDER BY updated_at,id LIMIT $2
 )
-SELECT w.id, w.workspace_id, w.issue_id, w.agent_id, w.created_by, w.source_task_id, w.parent_comment_id, w.instruction, w.kind, w.mode, w.event_types, w.filter_agent_id, w.filter_task_id, w.interval_seconds, w.cron_expression, w.timezone, w.next_fire_at, w.enabled, w.disabled_at, w.revision, w.last_task_id, w.last_error, w.created_at, w.updated_at, w.filter_actor_type, w.filter_actor_id, w.expires_at, w.expiry_seconds, w.on_timeout, w.timed_out_at, w.system_rule, w.customized_at, w.condition, w.condition_state, w.max_fires, w.fire_count, w.paused_reason FROM due JOIN issue_wakeup w ON w.id=due.id ORDER BY due.updated_at,due.id
+SELECT w.id, w.workspace_id, w.issue_id, w.agent_id, w.created_by, w.source_task_id, w.parent_comment_id, w.instruction, w.kind, w.mode, w.event_types, w.filter_agent_id, w.filter_task_id, w.interval_seconds, w.cron_expression, w.timezone, w.next_fire_at, w.enabled, w.disabled_at, w.revision, w.last_task_id, w.last_error, w.created_at, w.updated_at, w.filter_actor_type, w.filter_actor_id, w.expires_at, w.expiry_seconds, w.on_timeout, w.timed_out_at, w.system_rule, w.customized_at, w.condition, w.condition_state, w.max_fires, w.fire_count, w.paused_reason, w.instruction_updated_by FROM due JOIN issue_wakeup w ON w.id=due.id ORDER BY due.updated_at,due.id
 `
 
 type ListDueWakeupsParams struct {
@@ -928,6 +939,7 @@ func (q *Queries) ListDueWakeups(ctx context.Context, arg ListDueWakeupsParams) 
 			&i.MaxFires,
 			&i.FireCount,
 			&i.PausedReason,
+			&i.InstructionUpdatedBy,
 		); err != nil {
 			return nil, err
 		}
@@ -940,7 +952,7 @@ func (q *Queries) ListDueWakeups(ctx context.Context, arg ListDueWakeupsParams) 
 }
 
 const listInputWakeups = `-- name: ListInputWakeups :many
-SELECT w.id, w.workspace_id, w.issue_id, w.agent_id, w.created_by, w.source_task_id, w.parent_comment_id, w.instruction, w.kind, w.mode, w.event_types, w.filter_agent_id, w.filter_task_id, w.interval_seconds, w.cron_expression, w.timezone, w.next_fire_at, w.enabled, w.disabled_at, w.revision, w.last_task_id, w.last_error, w.created_at, w.updated_at, w.filter_actor_type, w.filter_actor_id, w.expires_at, w.expiry_seconds, w.on_timeout, w.timed_out_at, w.system_rule, w.customized_at, w.condition, w.condition_state, w.max_fires, w.fire_count, w.paused_reason FROM issue_wakeup w
+SELECT w.id, w.workspace_id, w.issue_id, w.agent_id, w.created_by, w.source_task_id, w.parent_comment_id, w.instruction, w.kind, w.mode, w.event_types, w.filter_agent_id, w.filter_task_id, w.interval_seconds, w.cron_expression, w.timezone, w.next_fire_at, w.enabled, w.disabled_at, w.revision, w.last_task_id, w.last_error, w.created_at, w.updated_at, w.filter_actor_type, w.filter_actor_id, w.expires_at, w.expiry_seconds, w.on_timeout, w.timed_out_at, w.system_rule, w.customized_at, w.condition, w.condition_state, w.max_fires, w.fire_count, w.paused_reason, w.instruction_updated_by FROM issue_wakeup w
 WHERE w.id IN (SELECT r.wakeup_id FROM issue_wakeup_receipt r WHERE r.processed_at IS NULL)
   AND ($1::uuid[] IS NULL OR w.workspace_id = ANY($1::uuid[]))
   AND NOT (w.id = ANY($2::uuid[]))
@@ -1005,6 +1017,7 @@ func (q *Queries) ListInputWakeups(ctx context.Context, arg ListInputWakeupsPara
 			&i.MaxFires,
 			&i.FireCount,
 			&i.PausedReason,
+			&i.InstructionUpdatedBy,
 		); err != nil {
 			return nil, err
 		}
@@ -1038,7 +1051,7 @@ LEFT JOIN agent actor_agent ON w.filter_actor_type='agent' AND actor_agent.id=w.
 LEFT JOIN member actor_member ON w.filter_actor_type='member' AND actor_member.user_id=w.filter_actor_id AND actor_member.workspace_id=w.workspace_id
 LEFT JOIN "user" actor_user ON actor_user.id=actor_member.user_id
 LEFT JOIN agent source ON source.id=w.filter_agent_id AND source.workspace_id=w.workspace_id AND source.id=ANY($1::uuid[])
-LEFT JOIN agent_task_queue t ON t.id=w.last_task_id AND t.issue_id=w.issue_id AND t.agent_id=w.agent_id
+LEFT JOIN agent_task_queue t ON t.id=w.last_task_id AND t.issue_id IS NOT DISTINCT FROM w.issue_id AND t.agent_id IS NOT DISTINCT FROM w.agent_id
 WHERE w.workspace_id= $2 AND w.issue_id= $3 ORDER BY w.created_at,w.id
 `
 
@@ -1093,6 +1106,10 @@ type ListIssueWakeupsRow struct {
 	SourceAgentName pgtype.Text        `json:"source_agent_name"`
 }
 
+// The last task is looked up by primary key. IS NOT DISTINCT FROM keeps its
+// issue and agent checks from matching an index: with =, the planner can pick
+// (agent_id, issue_id) and read every task the agent ran on the issue. Both
+// wakeup columns are NOT NULL, so the rows are the same.
 func (q *Queries) ListIssueWakeups(ctx context.Context, arg ListIssueWakeupsParams) ([]ListIssueWakeupsRow, error) {
 	rows, err := q.db.Query(ctx, listIssueWakeups, arg.AgentIds, arg.WorkspaceID, arg.IssueID)
 	if err != nil {
@@ -1160,12 +1177,11 @@ const listIssuesWithActiveWork = `-- name: ListIssuesWithActiveWork :many
 SELECT t.issue_id
 FROM agent_task_queue t
 WHERE t.issue_id = ANY($1::uuid[])
+  AND t.status IN ('queued', 'deferred', 'dispatched', 'running', 'waiting_local_directory')
   AND (
       t.status IN ('running', 'waiting_local_directory')
-      OR (t.status IN ('queued', 'dispatched', 'deferred') AND (
-          t.runtime_id IS NULL
-          OR EXISTS (SELECT 1 FROM agent_runtime rt WHERE rt.id = t.runtime_id AND rt.status = 'online')
-      ))
+      OR t.runtime_id IS NULL
+      OR EXISTS (SELECT 1 FROM agent_runtime rt WHERE rt.id = t.runtime_id AND rt.status = 'online')
   )
 UNION
 SELECT w.issue_id
@@ -1188,10 +1204,11 @@ type ListIssuesWithActiveWorkParams struct {
 }
 
 // Which of these issues have an active task (queued / dispatched / deferred
-// count only with an online or no runtime) or an active continuation wakeup:
-// conditions 1 and 2 of IssueHasActiveWork, without its system rules.
+// count only with an online or no runtime) or an active continuation wakeup.
 // The runtime check is an EXISTS because joining agent_runtime makes the
 // statement about ten times slower to plan (MUL-11906).
+// The unfinished statuses are one condition of their own so that a single scan
+// of idx_agent_task_queue_issue_unfinished finds the tasks (MUL-12175).
 func (q *Queries) ListIssuesWithActiveWork(ctx context.Context, arg ListIssuesWithActiveWorkParams) ([]pgtype.UUID, error) {
 	rows, err := q.db.Query(ctx, listIssuesWithActiveWork, arg.IssueIds, arg.WorkspaceID)
 	if err != nil {
@@ -1311,7 +1328,7 @@ WITH groups AS (
     AND t.started_at IS NULL AND t.status NOT IN ('running','completed','failed','cancelled')))::bool AS reserved,
   EXISTS (SELECT 1 FROM agent_task_queue t WHERE t.context->>'wakeup_id'=w.id::text AND t.status='dispatched')::bool AS own_claimed,
   (w.system_rule IS NULL AND EXISTS (SELECT 1 FROM agent_task_queue t WHERE t.issue_id=w.issue_id AND t.status='queued'
-    AND t.agent_id=w.agent_id AND t.originator_user_id=w.created_by))::bool AS user_waiting,
+    AND t.context->>'two_factor_release' IS NULL AND t.agent_id=w.agent_id AND t.originator_user_id=w.created_by))::bool AS user_waiting,
   min(r.created_at)::timestamptz AS oldest, count(*)::int AS inputs
  FROM issue_wakeup_receipt r JOIN issue_wakeup w ON w.id=r.wakeup_id
  WHERE r.processed_at IS NULL
@@ -1586,12 +1603,16 @@ WITH candidates AS (
         w.condition,
         (w.source_task_id IS NOT NULL)::bool AS created_by_agent,
         w.created_at,
+        i.title::text AS issue_title,
+        (ws.issue_prefix || '-' || i.number)::text AS issue_identifier,
+        i.status::text AS issue_status,
         (CASE
             WHEN w.expires_at IS NOT NULL THEN w.expires_at
             WHEN w.kind = 'at' AND w.next_fire_at IS NOT NULL THEN w.next_fire_at
             ELSE NULL
         END)::timestamptz AS candidate_until
     FROM issue_wakeup w
+    JOIN workspace ws ON ws.id = w.workspace_id
     JOIN issue i ON i.id = w.issue_id AND i.workspace_id = w.workspace_id
     JOIN agent a ON a.id = w.agent_id AND a.workspace_id = w.workspace_id
     LEFT JOIN agent actor_agent ON w.filter_actor_type = 'agent' AND actor_agent.id = w.filter_actor_id AND actor_agent.workspace_id = w.workspace_id AND actor_agent.id = ANY($1::uuid[])
@@ -1616,7 +1637,7 @@ WITH candidates AS (
       )
 ),
 ranked AS (
-    SELECT issue_id, id, agent_id, agent_name, kind, mode, event_types, filter_actor_type, filter_actor_id, filter_actor_name, filter_task_id, filter_agent_name, interval_seconds, cron_expression, timezone, next_fire_at, expires_at, condition, created_by_agent, created_at, candidate_until,
+    SELECT issue_id, id, agent_id, agent_name, kind, mode, event_types, filter_actor_type, filter_actor_id, filter_actor_name, filter_task_id, filter_agent_name, interval_seconds, cron_expression, timezone, next_fire_at, expires_at, condition, created_by_agent, created_at, issue_title, issue_identifier, issue_status, candidate_until,
            bool_or(candidate_until IS NULL) OVER (PARTITION BY issue_id) AS has_unbounded_wait,
            max(candidate_until) OVER (PARTITION BY issue_id) AS max_waiting_until,
            row_number() OVER (PARTITION BY issue_id ORDER BY next_fire_at NULLS LAST, expires_at NULLS LAST, created_at ASC, id ASC) AS rank
@@ -1627,7 +1648,8 @@ SELECT
     filter_actor_type, filter_actor_id, filter_actor_name, filter_task_id, filter_agent_name,
     interval_seconds, cron_expression, timezone, next_fire_at, expires_at, condition,
     created_by_agent, created_at,
-    (CASE WHEN has_unbounded_wait THEN NULL ELSE max_waiting_until END)::timestamptz AS waiting_until
+    (CASE WHEN has_unbounded_wait THEN NULL ELSE max_waiting_until END)::timestamptz AS waiting_until,
+    issue_title, issue_identifier, issue_status
 FROM ranked
 WHERE rank = 1
 `
@@ -1661,6 +1683,9 @@ type ListWorkspaceSelfWaitingSummaryRowsRow struct {
 	CreatedByAgent  bool               `json:"created_by_agent"`
 	CreatedAt       pgtype.Timestamptz `json:"created_at"`
 	WaitingUntil    pgtype.Timestamptz `json:"waiting_until"`
+	IssueTitle      string             `json:"issue_title"`
+	IssueIdentifier string             `json:"issue_identifier"`
+	IssueStatus     string             `json:"issue_status"`
 }
 
 // One row per open issue that has its own active continuation wakeup, for
@@ -1705,6 +1730,9 @@ func (q *Queries) ListWorkspaceSelfWaitingSummaryRows(ctx context.Context, arg L
 			&i.CreatedByAgent,
 			&i.CreatedAt,
 			&i.WaitingUntil,
+			&i.IssueTitle,
+			&i.IssueIdentifier,
+			&i.IssueStatus,
 		); err != nil {
 			return nil, err
 		}
@@ -1721,8 +1749,12 @@ SELECT
     w.issue_id, w.id, w.system_rule::text AS system_rule, w.agent_id, w.kind, w.mode, w.event_types, w.timezone,
     (CASE WHEN w.system_rule = 'child_done' THEN COALESCE(w.condition, jsonb_build_object('type', 'children_done'))
           ELSE jsonb_build_object('type', 'blockers_done') END)::jsonb AS condition,
-    w.created_at
+    w.created_at,
+    i.title::text AS issue_title,
+    (ws.issue_prefix || '-' || i.number)::text AS issue_identifier,
+    i.status::text AS issue_status
 FROM issue_wakeup w
+JOIN workspace ws ON ws.id = w.workspace_id
 JOIN issue i ON i.id = w.issue_id AND i.workspace_id = w.workspace_id
 WHERE w.workspace_id = $1
   AND w.enabled
@@ -1743,16 +1775,19 @@ type ListWorkspaceWaitingSystemRulesParams struct {
 }
 
 type ListWorkspaceWaitingSystemRulesRow struct {
-	IssueID    pgtype.UUID        `json:"issue_id"`
-	ID         pgtype.UUID        `json:"id"`
-	SystemRule string             `json:"system_rule"`
-	AgentID    pgtype.UUID        `json:"agent_id"`
-	Kind       string             `json:"kind"`
-	Mode       string             `json:"mode"`
-	EventTypes []string           `json:"event_types"`
-	Timezone   string             `json:"timezone"`
-	Condition  []byte             `json:"condition"`
-	CreatedAt  pgtype.Timestamptz `json:"created_at"`
+	IssueID         pgtype.UUID        `json:"issue_id"`
+	ID              pgtype.UUID        `json:"id"`
+	SystemRule      string             `json:"system_rule"`
+	AgentID         pgtype.UUID        `json:"agent_id"`
+	Kind            string             `json:"kind"`
+	Mode            string             `json:"mode"`
+	EventTypes      []string           `json:"event_types"`
+	Timezone        string             `json:"timezone"`
+	Condition       []byte             `json:"condition"`
+	CreatedAt       pgtype.Timestamptz `json:"created_at"`
+	IssueTitle      string             `json:"issue_title"`
+	IssueIdentifier string             `json:"issue_identifier"`
+	IssueStatus     string             `json:"issue_status"`
 }
 
 // The enabled child_done and blockers_done rules on open issues: the rules
@@ -1781,6 +1816,9 @@ func (q *Queries) ListWorkspaceWaitingSystemRules(ctx context.Context, arg ListW
 			&i.Timezone,
 			&i.Condition,
 			&i.CreatedAt,
+			&i.IssueTitle,
+			&i.IssueIdentifier,
+			&i.IssueStatus,
 		); err != nil {
 			return nil, err
 		}
@@ -1897,7 +1935,7 @@ func (q *Queries) ListWorkspaceWakeupSummaryRows(ctx context.Context, arg ListWo
 }
 
 const lockIssueWakeup = `-- name: LockIssueWakeup :one
-SELECT id, workspace_id, issue_id, agent_id, created_by, source_task_id, parent_comment_id, instruction, kind, mode, event_types, filter_agent_id, filter_task_id, interval_seconds, cron_expression, timezone, next_fire_at, enabled, disabled_at, revision, last_task_id, last_error, created_at, updated_at, filter_actor_type, filter_actor_id, expires_at, expiry_seconds, on_timeout, timed_out_at, system_rule, customized_at, condition, condition_state, max_fires, fire_count, paused_reason FROM issue_wakeup WHERE id= $1 FOR UPDATE
+SELECT id, workspace_id, issue_id, agent_id, created_by, source_task_id, parent_comment_id, instruction, kind, mode, event_types, filter_agent_id, filter_task_id, interval_seconds, cron_expression, timezone, next_fire_at, enabled, disabled_at, revision, last_task_id, last_error, created_at, updated_at, filter_actor_type, filter_actor_id, expires_at, expiry_seconds, on_timeout, timed_out_at, system_rule, customized_at, condition, condition_state, max_fires, fire_count, paused_reason, instruction_updated_by FROM issue_wakeup WHERE id= $1 FOR UPDATE
 `
 
 func (q *Queries) LockIssueWakeup(ctx context.Context, id pgtype.UUID) (IssueWakeup, error) {
@@ -1941,12 +1979,13 @@ func (q *Queries) LockIssueWakeup(ctx context.Context, id pgtype.UUID) (IssueWak
 		&i.MaxFires,
 		&i.FireCount,
 		&i.PausedReason,
+		&i.InstructionUpdatedBy,
 	)
 	return i, err
 }
 
 const lockWakeupIssue = `-- name: LockWakeupIssue :one
-SELECT id, workspace_id, title, description, status, priority, assignee_type, assignee_id, creator_type, creator_id, parent_issue_id, acceptance_criteria, context_refs, position, due_date, created_at, updated_at, number, project_id, origin_type, origin_id, first_executed_at, start_date, metadata, stage, properties, revision, last_activity_at, triage_state, duplicate_of_issue_id, requester_user_id, description_revision FROM issue WHERE id= $1 FOR NO KEY UPDATE
+SELECT id, workspace_id, title, description, status, priority, assignee_type, assignee_id, creator_type, creator_id, parent_issue_id, acceptance_criteria, context_refs, position, due_date, created_at, updated_at, number, project_id, origin_type, origin_id, first_executed_at, start_date, metadata, stage, properties, revision, last_activity_at, triage_state, duplicate_of_issue_id, requester_user_id, description_revision, status_changed_at FROM issue WHERE id= $1 FOR NO KEY UPDATE
 `
 
 func (q *Queries) LockWakeupIssue(ctx context.Context, id pgtype.UUID) (Issue, error) {
@@ -1985,6 +2024,7 @@ func (q *Queries) LockWakeupIssue(ctx context.Context, id pgtype.UUID) (Issue, e
 		&i.DuplicateOfIssueID,
 		&i.RequesterUserID,
 		&i.DescriptionRevision,
+		&i.StatusChangedAt,
 	)
 	return i, err
 }
@@ -2076,7 +2116,7 @@ func (q *Queries) LockWakeupSourceTask(ctx context.Context, arg LockWakeupSource
 }
 
 const locklessWakeup = `-- name: LocklessWakeup :one
-SELECT id, workspace_id, issue_id, agent_id, created_by, source_task_id, parent_comment_id, instruction, kind, mode, event_types, filter_agent_id, filter_task_id, interval_seconds, cron_expression, timezone, next_fire_at, enabled, disabled_at, revision, last_task_id, last_error, created_at, updated_at, filter_actor_type, filter_actor_id, expires_at, expiry_seconds, on_timeout, timed_out_at, system_rule, customized_at, condition, condition_state, max_fires, fire_count, paused_reason FROM issue_wakeup WHERE id= $1
+SELECT id, workspace_id, issue_id, agent_id, created_by, source_task_id, parent_comment_id, instruction, kind, mode, event_types, filter_agent_id, filter_task_id, interval_seconds, cron_expression, timezone, next_fire_at, enabled, disabled_at, revision, last_task_id, last_error, created_at, updated_at, filter_actor_type, filter_actor_id, expires_at, expiry_seconds, on_timeout, timed_out_at, system_rule, customized_at, condition, condition_state, max_fires, fire_count, paused_reason, instruction_updated_by FROM issue_wakeup WHERE id= $1
 `
 
 func (q *Queries) LocklessWakeup(ctx context.Context, id pgtype.UUID) (IssueWakeup, error) {
@@ -2120,6 +2160,7 @@ func (q *Queries) LocklessWakeup(ctx context.Context, id pgtype.UUID) (IssueWake
 		&i.MaxFires,
 		&i.FireCount,
 		&i.PausedReason,
+		&i.InstructionUpdatedBy,
 	)
 	return i, err
 }
@@ -2496,7 +2537,7 @@ func (q *Queries) TouchWakeupDispatches(ctx context.Context, arg TouchWakeupDisp
 }
 
 const tryLockIssueWakeup = `-- name: TryLockIssueWakeup :one
-SELECT id, workspace_id, issue_id, agent_id, created_by, source_task_id, parent_comment_id, instruction, kind, mode, event_types, filter_agent_id, filter_task_id, interval_seconds, cron_expression, timezone, next_fire_at, enabled, disabled_at, revision, last_task_id, last_error, created_at, updated_at, filter_actor_type, filter_actor_id, expires_at, expiry_seconds, on_timeout, timed_out_at, system_rule, customized_at, condition, condition_state, max_fires, fire_count, paused_reason FROM issue_wakeup WHERE id= $1 FOR UPDATE SKIP LOCKED
+SELECT id, workspace_id, issue_id, agent_id, created_by, source_task_id, parent_comment_id, instruction, kind, mode, event_types, filter_agent_id, filter_task_id, interval_seconds, cron_expression, timezone, next_fire_at, enabled, disabled_at, revision, last_task_id, last_error, created_at, updated_at, filter_actor_type, filter_actor_id, expires_at, expiry_seconds, on_timeout, timed_out_at, system_rule, customized_at, condition, condition_state, max_fires, fire_count, paused_reason, instruction_updated_by FROM issue_wakeup WHERE id= $1 FOR UPDATE SKIP LOCKED
 `
 
 // A rule another writer holds is skipped; it keeps its inputs.
@@ -2541,6 +2582,7 @@ func (q *Queries) TryLockIssueWakeup(ctx context.Context, id pgtype.UUID) (Issue
 		&i.MaxFires,
 		&i.FireCount,
 		&i.PausedReason,
+		&i.InstructionUpdatedBy,
 	)
 	return i, err
 }

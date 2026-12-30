@@ -59,11 +59,13 @@ import {
 } from "../shared/github-star";
 import type {
   CodexHookSetting,
+  DaemonPrefs,
   DaemonStatus,
   LocalRuntimeProbe,
   WorkspacesRootInfo,
   StorageCleanRequest,
   StorageCleanResult,
+  StorageFetchOptions,
   StorageFetchResult,
   StorageRevealResult,
 } from "../shared/daemon-types";
@@ -281,10 +283,15 @@ const desktopAPI = {
   },
   /** Open a URL in the default browser */
   openExternal: (url: string) => ipcRenderer.invoke("shell:openExternal", url),
-  /** Initiate browser-based Desktop sign-in with a main-owned one-time nonce. */
-  startBrowserLogin: (): Promise<
-    { ok: true } | { ok: false; reason: "no_runtime_config" }
-  > => ipcRenderer.invoke("auth:start-browser-login"),
+  /**
+   * Initiate browser-based Desktop sign-in with a main-owned one-time nonce.
+   * `method: "passkey"` says the person chose a passkey, so the browser asks
+   * before handing over a session it already has.
+   */
+  startBrowserLogin: (request?: {
+    method?: "passkey";
+  }): Promise<{ ok: true } | { ok: false; reason: "no_runtime_config" }> =>
+    ipcRenderer.invoke("auth:start-browser-login", request),
   /** Download a file by URL through Electron's native download system.
    *  Shows a save dialog and saves to disk. Unlike openExternal, this
    *  avoids browser rendering of HTML files on Linux.
@@ -303,6 +310,7 @@ const desktopAPI = {
     itemId: string;
     issueKey?: string;
     chatSessionId?: string;
+    projectId?: string;
     title: string;
     body: string;
   }) => ipcRenderer.send("notification:show", payload),
@@ -352,6 +360,7 @@ const desktopAPI = {
       itemId: string;
       issueKey?: string;
       chatSessionId?: string;
+      projectId?: string;
     }) => void,
   ) => subscribeToMainRendererChannel("inbox:open", callback),
   /** Listen for native macOS back/forward swipe gestures. */
@@ -634,21 +643,9 @@ const daemonAPI = {
     ipcRenderer.invoke("daemon:reauthenticate", token, userId),
   isCliInstalled: (): Promise<boolean> =>
     ipcRenderer.invoke("daemon:is-cli-installed"),
-  getPrefs: (): Promise<{ autoStart: boolean; autoStop: boolean }> =>
+  getPrefs: (): Promise<DaemonPrefs> =>
     ipcRenderer.invoke("daemon:get-prefs"),
-  /** Effective workspaces root for the Desktop-owned daemon profile —
-   *  persisted custom path, env override, and default — or null until the
-   *  profile is resolved. */
-  getWorkspacesRoot: (): Promise<WorkspacesRootInfo | null> =>
-    ipcRenderer.invoke("daemon:get-workspaces-root"),
-  /** Persist `workspaces_root` via the bundled CLI (`config set`). Pass "" to
-   *  clear the custom path and restore the default. Takes effect on the next
-   *  daemon start — restart separately. */
-  setWorkspacesRoot: (
-    path: string,
-  ): Promise<{ success: boolean; error?: string }> =>
-    ipcRenderer.invoke("daemon:set-workspaces-root", path),
-  setPrefs: (prefs: Partial<{ autoStart: boolean; autoStop: boolean }>): Promise<{ autoStart: boolean; autoStop: boolean }> =>
+  setPrefs: (prefs: Partial<DaemonPrefs>): Promise<DaemonPrefs> =>
     ipcRenderer.invoke("daemon:set-prefs", prefs),
   autoStart: (): Promise<void> =>
     ipcRenderer.invoke("daemon:auto-start"),
@@ -663,7 +660,7 @@ const daemonAPI = {
   },
   openLogFile: (): Promise<{ success: boolean; error?: string }> =>
     ipcRenderer.invoke("daemon:open-log-file"),
-  getStorage: (opts?: { includeGit?: boolean; refresh?: boolean }): Promise<StorageFetchResult> =>
+  getStorage: (opts?: StorageFetchOptions): Promise<StorageFetchResult> =>
     ipcRenderer.invoke("daemon:get-storage", opts),
   cleanStorage: (req: StorageCleanRequest): Promise<StorageCleanResult> =>
     ipcRenderer.invoke("daemon:clean-storage", req),

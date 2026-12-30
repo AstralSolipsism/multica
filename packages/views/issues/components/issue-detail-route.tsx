@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef } from "react";
+import { recordCanonicalPathRewrite } from "@multica/core/desktop-handoff";
 import { useCanonicalIssue } from "@multica/core/issues/canonical-id";
 import { useWorkspaceId } from "@multica/core/hooks";
 import { useWorkspacePaths, issueRouteRef } from "@multica/core/paths";
@@ -47,10 +48,17 @@ export function useCanonicalIssueUrl(
   const navigation = useNavigation();
   // A deliverable link keeps its `/deliverables/{name}` tail: dropping it
   // would turn the address into a plain issue link while the file is open.
+  const fromRef = issueRouteRef({ id: routeId, identifier: null });
   const canonicalRef = identifier ? issueRouteRef({ id: routeId, identifier }) : null;
-  const canonicalHref = canonicalRef
-    ? `${deliverable ? paths.issueDeliverable(canonicalRef, deliverable) : paths.issueDetail(canonicalRef)}${hash}`
+  const fromPathname = deliverable
+    ? paths.issueDeliverable(fromRef, deliverable)
+    : paths.issueDetail(fromRef);
+  const canonicalPathname = canonicalRef
+    ? deliverable
+      ? paths.issueDeliverable(canonicalRef, deliverable)
+      : paths.issueDetail(canonicalRef)
     : null;
+  const canonicalHref = canonicalPathname ? `${canonicalPathname}${hash}` : null;
   // `useWorkspacePaths()` and the navigation adapter are both rebuilt on
   // render, so this ref — not the dependency array — is what guarantees the
   // replace runs once per target instead of on every commit. Desktop reuses
@@ -63,15 +71,12 @@ export function useCanonicalIssueUrl(
   const routeIdRef = useRef(routeId);
 
   useEffect(() => {
-    if (routeIdRef.current !== routeId) {
-      routeIdRef.current = routeId;
-      replacedRef.current = null;
-    }
-    if (!canonicalHref || routeId === identifier) return;
+    if (!canonicalHref || !canonicalPathname || routeId === identifier) return;
     if (replacedRef.current === canonicalHref) return;
     replacedRef.current = canonicalHref;
-    (navigation.replaceCanonical ?? navigation.replace)(canonicalHref);
-  }, [canonicalHref, identifier, routeId, navigation]);
+    recordCanonicalPathRewrite(fromPathname, canonicalPathname);
+    navigation.replace(canonicalHref);
+  }, [canonicalHref, canonicalPathname, fromPathname, identifier, routeId, navigation]);
 }
 
 /** `#app-request-<id>`: an app's confirmation request on the issue, as a notification links it. */
@@ -118,7 +123,7 @@ function useHighlightHash(): { hash: string; commentId?: string; appRequestId?: 
 export function IssueDetailRoute({ routeId, onDelete, deliverable }: IssueDetailRouteProps) {
   const wsId = useWorkspaceId();
   const {
-    canonicalId, issue, isResolving, notFound, loadFailed, isRetrying, retry, hasLoaded,
+    canonicalId, issue, isResolving, notFound, loadFailed, isRetrying, retry,
   } = useCanonicalIssue(wsId, routeId);
   const highlight = useHighlightHash();
   const paths = useWorkspacePaths();
@@ -169,7 +174,6 @@ export function IssueDetailRoute({ routeId, onDelete, deliverable }: IssueDetail
     >
       <IssueDetail
         issueId={canonicalId}
-        skipInitialRefetch={hasLoaded}
         onDelete={onDelete}
         highlightCommentId={landsHere ? highlight.commentId : undefined}
         highlightAppRequestId={landsHere ? highlight.appRequestId : undefined}

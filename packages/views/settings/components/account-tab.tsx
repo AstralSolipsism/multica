@@ -12,6 +12,7 @@ import { AvatarUploadControl } from "../../common/avatar-upload-control";
 import { useT } from "../../i18n";
 import { DeleteAccountDialog } from "./delete-account-dialog";
 import { GitIdentitySection } from "./git-identity-section";
+import { LinkedChatAccountsSection } from "./linked-chat-accounts-section";
 import {
   SETTINGS_ANCHOR_ATTR,
   SettingsCard,
@@ -20,6 +21,7 @@ import {
   SettingsSection,
   SettingsTab,
 } from "./settings-layout";
+import { TwoFactorSection } from "./two-factor-section";
 import { useAutoSave } from "./use-auto-save";
 
 const MAX_PROFILE_DESCRIPTION_LEN = 2000;
@@ -209,6 +211,10 @@ export function AccountTab() {
       </SettingsSection>
 
       <GitIdentitySection />
+
+      <LinkedChatAccountsSection />
+
+      <TwoFactorSection />
 
       <SettingsSection title={t(($) => $.workspace.danger_zone)}>
         <SettingsCard>

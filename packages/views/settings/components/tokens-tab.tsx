@@ -36,7 +36,7 @@ import {
 } from "@multica/ui/components/ui/alert-dialog";
 import { Skeleton } from "@multica/ui/components/ui/skeleton";
 import { copyText } from "@multica/ui/lib/clipboard";
-import { UI_EASE_OUT, UI_MOTION_DURATION } from "@multica/ui/lib/motion";
+import { UI_CLIP_UNTIL_SETTLED, UI_EASE_OUT, UI_MOTION_DURATION } from "@multica/ui/lib/motion";
 import { cn } from "@multica/ui/lib/utils";
 import { toast } from "sonner";
 import { api } from "@multica/core/api";
@@ -94,7 +94,7 @@ function TokenRevealPanel({
   return (
     <div
       data-slot="token-reveal-panel"
-      className="space-y-3 border-t border-surface-border px-4 pt-3.5"
+      className="space-y-3 border-t border-surface-border px-4 pt-3"
     >
       <Alert>
         <Info />
@@ -235,7 +235,7 @@ function TokenRow({
         transition: reduceMotion
           ? { duration: 0 }
           : { duration: UI_MOTION_DURATION.fast, ease: UI_EASE_OUT },
-        transitionEnd: { overflow: "visible" },
+        ...UI_CLIP_UNTIL_SETTLED,
       }}
       exit={
         reduceMotion
@@ -458,9 +458,9 @@ export function TokensTab({ embedded = false }: { embedded?: boolean } = {}) {
     <div className="space-y-4">
       <SettingsSection description={t(($) => $.tokens.security_note)} anchor="tokens">
         <Card className="py-0 shadow-surface">
-          <CardContent className="space-y-2.5 px-4 py-3.5">
+          <CardContent className="space-y-2.5 px-4 py-3">
             <form
-              className="grid gap-2.5 sm:grid-cols-[1fr_120px_auto]"
+              className="grid gap-2 sm:grid-cols-[1fr_120px_auto]"
               onSubmit={(e) => {
                 e.preventDefault();
                 void handleCreateToken();

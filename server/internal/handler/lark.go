@@ -264,6 +264,7 @@ func (h *Handler) RedeemLarkBindingToken(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
+	h.notifyChannelAccountLinked(r.Context(), userUUID, redeemed.InstallationID, string(redeemed.LarkOpenID))
 	writeJSON(w, http.StatusOK, RedeemLarkBindingTokenResponse{
 		WorkspaceID:    uuidToString(redeemed.WorkspaceID),
 		InstallationID: uuidToString(redeemed.InstallationID),

@@ -94,6 +94,7 @@ vi.mock("@multica/views/layout", () => ({
   CompactNavSheet: () => <div data-testid="compact-nav-sheet" />,
   GlobalShortcuts: () => <div data-testid="global-shortcuts" />,
   NavigationProgress: () => <div data-testid="navigation-progress" />,
+  PreferenceSaveFailureToast: () => null,
   ShellRouteDataPrefetch: ({ children }: { children: ReactNode }) => <>{children}</>,
   SpacePanel: () => <div data-testid="space-panel" />,
   useAppShell: () => ({ hasPanel: true }),
@@ -128,7 +129,11 @@ vi.mock("@multica/views/chat/floating-chat", () => ({
 vi.mock("@/platform/chat-session-handoff", () => ({
   DesktopChatSessionBridge: () => <div data-testid="chat-session-bridge" />,
 }));
-vi.mock("@multica/views/whats-new", () => ({ WhatsNewDeck: () => <div data-testid="whats-new-deck" /> }));
+vi.mock("@multica/views/whats-new", () => ({ WhatsNewDeck: () => null }));
+vi.mock("@multica/views/layout-tour", () => ({ LayoutTour: () => null }));
+vi.mock("@multica/views/projects/components/projects-feature-intro-modal", () => ({
+  ProjectsFeatureIntroModal: () => null,
+}));
 vi.mock("./update-notification", () => ({
   UpdatePromptProvider: ({ children }: { children: ReactNode }) => <>{children}</>,
   UpdatePromptCornerCard: () => null,
@@ -142,6 +147,10 @@ vi.mock("./update-notification", () => ({
   }),
 }));
 vi.mock("@multica/views/billing", () => ({ WorkspaceTrialNotices: () => null }));
+vi.mock("@multica/views/run-verification", () => ({ HeldRunsNotice: () => null }));
+vi.mock("@multica/views/projects/components/project-chat-activity", () => ({
+  ProjectActivityProvider: ({ children }: { children: ReactNode }) => <>{children}</>,
+}));
 
 vi.mock("./tab-bar", () => ({ TabBar: () => null }));
 vi.mock("./window-overlay", () => ({ WindowOverlay: () => null }));
@@ -212,7 +221,12 @@ describe("DesktopShell workspace gating", () => {
     ).toHaveLength(0);
     expect(
       container.querySelector('[data-slot="main-top-bar"]'),
-    ).toHaveStyle({ paddingLeft: "200px" });
+    ).toHaveStyle({ paddingLeft: "152px" });
+    const canvas = container.querySelector('[data-slot="main-canvas"]');
+    expect(canvas).toHaveClass("ml-0", "md:mb-0");
+    expect(canvas?.parentElement?.previousElementSibling).toHaveStyle({
+      width: "48px",
+    });
     expect(
       getByRole("status", { name: /loading workspace/i }),
     ).toBeVisible();
@@ -236,14 +250,6 @@ describe("DesktopShell workspace gating", () => {
     expect(queryByTestId("floating-chat")).toBeNull();
     expect(queryByTestId("chat-session-bridge")).toBeNull();
     expect(queryByTestId("whats-new-deck")).toBeNull();
-    expect(queryByTestId("tab-content")).not.toBeNull();
-  });
-
-  it("keeps TabContent mounted with no workspace so the tab router can still resolve one", () => {
-    state.wsList = [];
-
-    const { queryByTestId } = renderShell();
-
     expect(queryByTestId("tab-content")).not.toBeNull();
   });
 

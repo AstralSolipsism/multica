@@ -30,6 +30,8 @@
 import {
   Download,
   Eye,
+  Image as ImageIcon,
+  Loader2,
   Link as LinkIcon,
 } from "@multica/ui/icons";
 import {
@@ -384,6 +386,22 @@ export function Attachment({
     (attachmentIdFromDownloadURL(attachment.url) !== undefined ||
       attachmentIdFromLocalUploadURL(attachment.url) !== undefined ||
       attachmentIdFromStorageURL(attachment.url, cdnDomain) !== undefined);
+  // An image that reaches the reader without a pixel size keeps one box for as
+  // long as it is mounted: loading, failing, or a record that arrives later (a
+  // streamed reply gets its attachments when it settles) must not move the text
+  // around it. A chosen display width alone does not give the height, so it
+  // only sets the width of that box. An editor lets the image find its own
+  // shape, to resize it.
+  const imageKey = attachment.kind === "url" ? attachment.url : attachment.attachment.id;
+  const [boxedKey, setBoxedKey] = useState<string | null>(null);
+  const lacksSize = !(state.width && state.height);
+  if (
+    kind === "image" && lacksSize && !editable && !state.uploading && !awaitingRecord &&
+    boxedKey !== imageKey
+  ) {
+    setBoxedKey(imageKey);
+  }
+  const boxed = !editable && boxedKey === imageKey;
   // The picked URL may still be the auth-gated API endpoint (reopened drafts
   // whose persisted record has no signed download_url). Upgrade it to a
   // freshly signed URL on clients that can't load the endpoint natively, or —
@@ -525,8 +543,9 @@ export function Attachment({
           linkUrl={shareUrl}
           alt={state.filename}
           uploading={state.uploading}
-          width={state.width}
-          height={state.height}
+          width={boxed ? undefined : state.width}
+          height={boxed ? undefined : state.height}
+          boxed={boxed}
           displayWidth={state.displayWidth}
           caption={state.caption}
           editable={editable}
@@ -639,6 +658,8 @@ interface ImageAttachmentViewProps {
   uploading: boolean;
   width?: number;
   height?: number;
+  /** Pixel size unknown: hold the fixed box, whatever loads into it. */
+  boxed?: boolean;
   displayWidth?: number;
   caption?: string;
   editable?: boolean;
@@ -668,6 +689,7 @@ function ImageAttachmentView({
   uploading,
   width,
   height,
+  boxed,
   displayWidth,
   caption,
   editable = false,
@@ -766,10 +788,15 @@ function ImageAttachmentView({
 
   // An image that has not loaded has no size of its own (the figure shrinks
   // to it), so its box is reserved up front: from its pixel size when known,
-  // otherwise as a fixed-ratio placeholder. Once anything has painted the box
-  // follows the image. Failed images use the Labrastro compact fallback.
-  const image = useLabrastroImageState(src, uploading || sourcePending);
-  const { failed, loaded } = image;
+  // otherwise as a fixed-ratio placeholder. Once anything has painted, the
+  // placeholder follows the image, unless the box is fixed (`boxed`).
+  const [loadedSrc, setLoadedSrc] = useState<string | null>(null);
+  const loaded = !!src && loadedSrc === src;
+  const [failedSrc, setFailedSrc] = useState<string | null>(null);
+  const failed = !!src && failedSrc === src;
+  const imgRef = useCallback((img: HTMLImageElement | null) => {
+    if (img?.complete && img.naturalWidth > 0) setLoadedSrc(src);
+  }, [src]);
 
   // Edge drag-resize state (editable surfaces only).
   const [dragState, setDragState] = useState<{ width: number; pct: number } | null>(null);
@@ -848,10 +875,9 @@ function ImageAttachmentView({
     window.addEventListener("pointercancel", onPointerCancel);
   };
 
-  const activeWidth = failed ? undefined : (dragState?.width ?? displayWidth);
-  const clickable = !editable && !uploading && !failed;
-  const sized = !!width && !!height && !failed;
-  const pending = !loaded && !failed && !sized && !activeWidth;
+  const activeWidth = dragState?.width ?? displayWidth;
+  const sized = !!width && !!height;
+  const pending = boxed || ((!loaded || failed) && !sized && !activeWidth);
   const sizeStyle: CSSProperties | undefined = (() => {
     const vars: Record<string, string> = {};
     if (sized) {
@@ -886,8 +912,9 @@ function ImageAttachmentView({
         data-sized={sized || undefined}
         data-display-sized={activeWidth ? "" : undefined}
         data-pending={pending || undefined}
-        data-error={failed || undefined}
-        data-loading={!loaded && !failed ? true : undefined}
+        data-boxed={boxed || undefined}
+        data-failed={failed || undefined}
+        data-loading={!loaded || undefined}
         style={sizeStyle}
         contentEditable={false}
         onClick={clickable ? onView : undefined}
@@ -915,12 +942,22 @@ function ImageAttachmentView({
           data-loaded={loaded || undefined}
           className={cn("image-content", uploading && "image-uploading")}
           draggable={false}
-          onLoad={image.onLoad}
+          onLoad={() => {
+            setLoadedSrc(src);
+            setFailedSrc(null);
+          }}
           onError={() => {
-            image.onError();
+            setLoadedSrc(src);
+            setFailedSrc(src);
             onError?.();
           }}
         />
+        {failed && (
+          <span className="image-failed">
+            <ImageIcon className="size-4 shrink-0" aria-hidden="true" />
+            <span className="image-failed-label">{t(($) => $.image.load_failed)}</span>
+          </span>
+        )}
         {uploading && (
           <>
             <span className="image-upload-pill" aria-live="polite">

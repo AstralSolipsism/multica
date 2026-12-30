@@ -523,6 +523,7 @@ func startTestAntigravityStopSession(t *testing.T, expectTextReply bool, logPath
 	}
 	t.Cleanup(s.close)
 	s.activate("conv-main")
+	s.openTurn(1) // the run's opening user_input step
 	return s
 }
 
@@ -544,10 +545,11 @@ func stopEvent(override ...any) map[string]any {
 // attachment uploaded, continues, and only once.
 func TestAntigravitySupplementStopContinuesWhitespaceOnlyTurn(t *testing.T) {
 	const (
-		blank     = `{"type":"PLANNER_RESPONSE","source":"MODEL","status":"DONE","content":"\n"}`
-		noText    = `{"type":"PLANNER_RESPONSE","source":"MODEL","status":"DONE","content":null}`
-		text      = `{"type":"PLANNER_RESPONSE","source":"MODEL","status":"DONE","content":"%s"}`
-		truncated = `{"type":"PLANNER_RESPONSE","source":"MODEL","status":"DONE","tool_calls":[{"name":"run_command","args":{"CommandLine":"\"multica attachment upload ./shot.png<truncated 9 bytes>"}}]}`
+		blank      = `{"type":"PLANNER_RESPONSE","source":"MODEL","status":"DONE","content":"\n"}`
+		noText     = `{"type":"PLANNER_RESPONSE","source":"MODEL","status":"DONE","content":null}`
+		text       = `{"type":"PLANNER_RESPONSE","source":"MODEL","status":"DONE","content":"%s"}`
+		toolResult = `{"type":"RUN_COMMAND","source":"MODEL","status":"DONE","content":"a.txt"}`
+		truncated  = `{"type":"PLANNER_RESPONSE","source":"MODEL","status":"DONE","tool_calls":[{"name":"run_command","args":{"CommandLine":"\"multica attachment upload ./shot.png<truncated 9 bytes>"}}]}`
 	)
 	// command builds a model step running cmd, content being its JSON text; agy stores CommandLine as a JSON string literal of its own.
 	command := func(content, cmd string) string {
@@ -566,20 +568,40 @@ func TestAntigravitySupplementStopContinuesWhitespaceOnlyTurn(t *testing.T) {
 		expects bool
 		want    bool
 	}{
-		"whitespace-only reply":       {[]string{blank}, stopEvent(), true, true},
-		"a search naming the words":   {[]string{command("null", "rg -n upload server/cmd/multica/cmd_attachment.go"), blank}, stopEvent(), true, true},
-		"no model reply":              {nil, stopEvent(), true, false},
-		"a tool step's stray newline": {[]string{command(`"\n"`, "ls"), noText}, stopEvent(), true, false},
-		"visible reply":               {[]string{fmt.Sprintf(text, "Done.")}, stopEvent(), true, false},
-		"attachment upload":           {[]string{command("null", "multica attachment upload ./shot.png"), blank}, stopEvent(), true, false},
-		"upload by path, captured":    {[]string{command("null", "markdown=$(/opt/multica attachment upload ./shot.png)"), blank}, stopEvent(), true, false},
-		"upload ending a line":        {[]string{command("null", "xargs \"$MULTICA_CLI_PATH\" attachment upload\necho ok"), blank}, stopEvent(), true, false},
-		"truncated upload command":    {[]string{truncated, blank}, stopEvent(), true, false},
-		"run expecting no reply":      {[]string{blank}, stopEvent(), false, false},
-		"a subagent's stop":           {[]string{blank}, stopEvent("conversationId", "conv-subagent"), true, false},
-		"after a continuation":        {[]string{blank}, stopEvent("continuationActive", true), true, false},
-		"an error":                    {[]string{blank}, stopEvent("terminationReason", "ERROR"), true, false},
-		"background work left":        {[]string{blank}, stopEvent("fullyIdle", false), true, false},
+		"whitespace-only reply":           {[]string{blank}, stopEvent(), true, true},
+		"a search naming the words":       {[]string{command("null", "rg -n upload server/cmd/multica/cmd_attachment.go"), blank}, stopEvent(), true, true},
+		"a tool step without content":     {[]string{`{"type":"PLANNER_RESPONSE","source":"MODEL","status":"DONE","tool_calls":[{"name":"run_command","args":{"CommandLine":"\"ls\""}}]}`, toolResult, blank}, stopEvent(), true, true},
+		"no model reply":                  {nil, stopEvent(), true, false},
+		"a tool step's stray newline":     {[]string{command(`"\n"`, "ls"), noText}, stopEvent(), true, false},
+		"visible reply":                   {[]string{fmt.Sprintf(text, "Done.")}, stopEvent(), true, false},
+		"attachment upload":               {[]string{command("null", "multica attachment upload ./shot.png"), blank}, stopEvent(), true, false},
+		"upload by path, captured":        {[]string{command("null", "markdown=$(/opt/multica attachment upload ./shot.png)"), blank}, stopEvent(), true, false},
+		"upload ending a line":            {[]string{command("null", "xargs \"$MULTICA_CLI_PATH\" attachment upload\necho ok"), blank}, stopEvent(), true, false},
+		"truncated upload command":        {[]string{truncated, blank}, stopEvent(), true, false},
+		"quoted upload arguments":         {[]string{command("null", "multica 'attachment' 'upload' ./a.png"), blank}, stopEvent(), true, false},
+		"upload in a quoted substitution": {[]string{command("null", `markdown="$(multica attachment upload ./shot.png)"`), blank}, stopEvent(), true, false},
+		"upload in quoted backticks":      {[]string{command("null", "markdown=\"`multica attachment upload ./shot.png`\""), blank}, stopEvent(), true, false},
+		"a command without CommandLine":   {[]string{`{"type":"PLANNER_RESPONSE","source":"MODEL","status":"DONE","tool_calls":[{"name":"run_command","args":{"command_line":"multica attachment upload ./shot.png"}}]}`, blank}, stopEvent(), true, false},
+		"a null CommandLine":              {[]string{`{"type":"PLANNER_RESPONSE","source":"MODEL","status":"DONE","tool_calls":[{"name":"run_command","args":{"CommandLine":null}}]}`, blank}, stopEvent(), true, false},
+		"a truncated other command":       {[]string{`{"type":"PLANNER_RESPONSE","source":"MODEL","status":"DONE","tool_calls":[{"name":"run_command","args":{"CommandLine":"\"ls -la ./very/long/pa<truncated 9 bytes>"}}]}`, blank}, stopEvent(), true, false},
+		"a quoted substitution elsewhere": {[]string{command("null", `echo "$(date)"`), blank}, stopEvent(), true, true},
+		"a search for the phrase":         {[]string{command("null", `rg -n "attachment upload" docs`), blank}, stopEvent(), true, true},
+		// Guidance injected mid-run is a USER_INPUT of the same turn: an upload before it still counts.
+		"upload before guidance": {[]string{command("null", "multica attachment upload ./shot.png"), antigravityUserInputRecord(t, 4, "[MULTICA-GUIDANCE nonce=0000000000000000]\nsteer"), blank}, stopEvent(), true, false},
+		// Text a later boundary supersedes is never delivered (finalDeliverable), so it is no reply.
+		"reply before guidance":    {[]string{fmt.Sprintf(text, "Done."), antigravityUserInputRecord(t, 4, "[MULTICA-GUIDANCE nonce=0000000000000000]\nsteer"), blank}, stopEvent(), true, true},
+		"narration with a tool":    {[]string{command(`"Let me check."`, "ls"), blank}, stopEvent(), true, true},
+		"narration before a tool":  {[]string{fmt.Sprintf(text, "Let me check."), command("null", "ls"), toolResult, blank}, stopEvent(), true, true},
+		"reply after a tool":       {[]string{command("null", "ls"), toolResult, fmt.Sprintf(text, "Done."), blank}, stopEvent(), true, false},
+		"agy's retry notice":       {[]string{fmt.Sprintf(text, antigravityRetryNotice), blank}, stopEvent(), true, true},
+		"blank after guidance":     {[]string{command("null", "ls"), antigravityUserInputRecord(t, 4, "[MULTICA-GUIDANCE nonce=0000000000000000]\nsteer"), blank}, stopEvent(), true, true},
+		"a corrupt record after":   {[]string{blank, `{"type":"PLANNER_RESPONSE","source":"MODEL","status":"DONE","content":"Here is`}, stopEvent(), true, false},
+		"a non-text model content": {[]string{blank, `{"type":"PLANNER_RESPONSE","source":"MODEL","status":"DONE","content":{"text":"Hi"}}`}, stopEvent(), true, false},
+		"run expecting no reply":   {[]string{blank}, stopEvent(), false, false},
+		"a subagent's stop":        {[]string{blank}, stopEvent("conversationId", "conv-subagent"), true, false},
+		"after a continuation":     {[]string{blank}, stopEvent("continuationActive", true), true, false},
+		"an error":                 {[]string{blank}, stopEvent("terminationReason", "ERROR"), true, false},
+		"background work left":     {[]string{blank}, stopEvent("fullyIdle", false), true, false},
 	} {
 		transcript, appDataDir := newTestAntigravityTranscript(t)
 		s := startTestAntigravityStopSession(t, tc.expects, transcript.logPath)
@@ -594,9 +616,48 @@ func TestAntigravitySupplementStopContinuesWhitespaceOnlyTurn(t *testing.T) {
 			t.Errorf("%s: Stop handler installed = %v, want %v", name, !tc.expects, tc.expects)
 		}
 	}
+	// Without the run's opening record the turn cannot be told apart from earlier ones.
+	transcript, appDataDir := newTestAntigravityTranscript(t)
+	s := startTestAntigravityStopSession(t, true, transcript.logPath)
+	seedAntigravityTranscript(t, appDataDir, "conv-main", []string{antigravityUserInputRecord(t, 0, "old goal"), blank})
+	if reply := relayAntigravityHook(t, s.testEnv, stopEvent()); len(reply) != 0 {
+		t.Fatalf("continued without the turn's opening record: %#v", reply)
+	}
+	// Nor before the stream reported the opening step at all.
+	s = startTestAntigravityStopSession(t, true, transcript.logPath)
+	s.mu.Lock()
+	s.turnStart = nil
+	s.mu.Unlock()
+	seedAntigravityTranscript(t, appDataDir, "conv-main", slices.Concat(history, []string{blank}))
+	if reply := relayAntigravityHook(t, s.testEnv, stopEvent()); len(reply) != 0 {
+		t.Fatalf("continued with no opening step: %#v", reply)
+	}
+	// Reply text the stream already showed needs no transcript to end the turn.
+	s = startTestAntigravityStopSession(t, true, transcript.logPath)
+	step := func(index int, kind, text string) {
+		s.observeStep(&antigravityStreamStepUpdate{StepIndex: &index, StepType: kind, TextDelta: text})
+	}
+	step(5, "agent_response", "Done.")
+	step(4, "tool", "") // a late snapshot of an earlier step supersedes nothing
+	if reply := relayAntigravityHook(t, s.testEnv, stopEvent()); len(reply) != 0 {
+		t.Fatalf("continued after visible streamed text: %#v", reply)
+	}
+	// A later tool step makes that text narration, which is never delivered.
+	step(6, "tool", "")
+	step(7, "agent_response", antigravityRetryNotice)
+	if reply := relayAntigravityHook(t, s.testEnv, stopEvent()); reply["decision"] != "continue" {
+		t.Fatalf("superseded streamed text ended the turn: %#v", reply)
+	}
+	// A read that is already cancelled decides nothing.
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if antigravityWhitespaceOnlyTurn(ctx, appDataDir, "conv-main", 1) {
+		t.Fatal("a cancelled transcript read reported a blank turn")
+	}
+
 	// A log that names no app data dir leaves nothing to read, not even where a relative path would land.
 	t.Chdir(t.TempDir())
-	s := startTestAntigravityStopSession(t, true, "")
+	s = startTestAntigravityStopSession(t, true, "")
 	seedAntigravityTranscript(t, "", "conv-main", []string{antigravityUserInputRecord(t, 0, "goal"), blank})
 	if reply := relayAntigravityHook(t, s.testEnv, stopEvent()); len(reply) != 0 {
 		t.Fatalf("continued without an app data dir: %#v", reply)

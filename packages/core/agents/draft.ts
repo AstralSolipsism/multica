@@ -7,6 +7,7 @@ import {
 import { isRuntimeUsableForUser } from "../runtimes/access";
 import type {
   Agent,
+  AgentDetail,
   AgentInvocationTargetInput,
   AgentPermissionScope,
   AgentConversationStarter,
@@ -184,7 +185,7 @@ export function deriveDuplicateAccess(
  * fallback kept the source `model` and silently persisted a cross-provider value.
  */
 export function buildDuplicateDraft(
-  source: Agent,
+  source: AgentDetail,
   options: {
     runtimes: RuntimeDevice[];
     currentUserId: string | null;
@@ -241,7 +242,7 @@ export function buildCreateAgentRequest(options: {
   runtimeProvider?: string;
   /** Creation-source attribution for the `agent_created` analytics event. */
   template?: string;
-  duplicateSource?: Agent | null;
+  duplicateSource?: AgentDetail | null;
 }): CreateAgentRequest {
   const { runtimeId, runtimeProvider, template, duplicateSource } = options;
   const qoder = runtimeProvider === QODER_PROVIDER;
