@@ -81,6 +81,7 @@ func verifiedPolicy(t *testing.T, s *CloudFrontSigner, policy, signature string)
 
 func TestCloudFrontPolicyFormat(t *testing.T) {
 	signer := newTestCloudFrontSigner(t)
+	signer.cookieDomain = ".example.test"
 	expiry := time.Unix(1893456000, 0)
 
 	cookies := map[string]string{}

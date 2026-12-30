@@ -221,12 +221,13 @@ its sync PR and upgrade issue, not in per-sync ledger files under
   patches. Follow v0.19.1 for Antigravity stdin, stop handling and upload
   parsing. Verify exact attachment counts, native media execution, explicit-zero
   usage accounting, branding, Wiki links and math coverage.
-- Use upstream `localenv.public_host` for direct LAN or VPN access. Keep the
-  environment preview proxy and daemon tunnel retired.
+- Use `MULTICA_ENV_PUBLIC_HOST` for direct LAN or VPN access to declared
+  and detected environments. Keep the preview proxy and daemon tunnel retired.
 - Keep `FF_TWO_FACTOR_RUNS` off by default. Check passkeys, TOTP, disabled
   accounts, security headers and Wiki Agent token epoch isolation.
-- Check same-head reruns alongside `TestSnapshotAttemptPins`. Only surviving
-  check runs may supply test evidence to `snapshotTestPins` consumers.
+- Check same-head reruns alongside `TestSnapshotAttemptPins`. Verify that
+  `snapshotTestPins` resolves the expected tests and superseded checks cannot
+  supply evidence.
 - Leave `FF_MULTICA_V1` off by default. Keep the flat mention picker with
   cached Wiki suggestions and reserved search slots. Check localized release
   copy for 0.17.0–0.17.2 and the self-hosted exclusion of `workspace-plans`.
