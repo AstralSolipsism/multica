@@ -196,6 +196,26 @@ func (h *Handler) traceability(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{"items": items, "restricted_cross_project_count": restricted})
 }
 
+// Trace and preview must reach the owner of a gap even when its clause
+// declaration is missing or ambiguous. Keep these diagnostic links out of
+// declared ownership, PR history and review scope.
+func (s *engineeringState) findC4Components(ctx context.Context, catalog c4Catalog, page string, revision int32, q c4Lookup) ([]c4ComponentItem, error) {
+	items, err := s.lookupC4Components(ctx, catalog, page, revision, q)
+	for i := range items {
+		item := &items[i]
+		for _, b := range item.TestBindings {
+			if b.Reason == "" || b.ClauseID == "" {
+				continue
+			}
+			ref := catalog.refs[b.ClauseID]
+			if !slices.ContainsFunc(item.Clauses, ref.matches) {
+				item.Clauses = append(item.Clauses, ref)
+			}
+		}
+	}
+	return items, err
+}
+
 func (s *engineeringState) traceRows(ctx context.Context, key, component string) ([]*traceRow, error) {
 	catalog, err := s.c4Catalog(ctx)
 	if err != nil {
@@ -232,8 +252,9 @@ func (s *engineeringState) traceRows(ctx context.Context, key, component string)
 		row.History = []traceability.Verification{}
 		rows = append(rows, row)
 	}
+	targets := catalog.refs[key].targets()
 	for _, c := range catalog.clauses {
-		if key != "" && key != c.ClauseKey && catalog.refs[key].ID != c.ID {
+		if key != "" && key != c.ClauseKey && !slices.Contains(targets, c.ID) {
 			continue
 		}
 		if component != "" && len(byClause[c.ID]) == 0 {
@@ -321,8 +342,59 @@ func (h *Handler) loadTraces(ctx context.Context, s *engineeringState, rows []*t
 			row.states = append(row.states, traceability.NeedsConfirmation)
 		}
 		row.Classify(row.states)
+		// Assess boundary declarations before narrowing the display entries.
+		for i := range row.Components {
+			c := &row.Components[i]
+			c.Component = projectTests(c.Component, row.ClauseID)
+		}
 	}
 	return nil
+}
+
+// Keep a component's own boundary tests on a direct component lookup.
+// A clause path shows only its bindings, including gaps with no runnable test.
+func projectTests(c c4.Component, clause string) c4.Component {
+	if len(c.TestBindings) == 0 || clause == "" {
+		return c
+	}
+	var bindings []c4.TestBinding
+	tests := []string{}
+	for _, b := range c.TestBindings {
+		if b.ClauseID != clause {
+			continue
+		}
+		bindings = append(bindings, b)
+		if b.Reason == "" {
+			tests = append(tests, b.Test)
+		}
+	}
+	if len(bindings) > 0 {
+		c.Tests = tests
+	}
+	c.TestBindings = bindings
+	return c
+}
+
+// The comparison knows which clause routes reached this implementation.
+// Give the preview renderer a separate projection for each such route.
+func (p *impactComparison) AddImplementation(c c4.Component, path []string) {
+	if c.PageSlug == p.Page && p.components[c.FQN] != nil {
+		p.ImpactPreviewResult.AddImplementation(c, path)
+		return
+	}
+	seen := map[string]bool{}
+	for _, b := range c.TestBindings {
+		via := p.routes[b.ClauseID]
+		if via == nil || seen[b.ClauseID] {
+			continue
+		}
+		seen[b.ClauseID] = true
+		route := append(slices.Clip(via), c.PageSlug+"#"+c.FQN)
+		p.ImpactPreviewResult.AddImplementation(projectTests(c, b.ClauseID), route)
+	}
+	if len(seen) == 0 {
+		p.ImpactPreviewResult.AddImplementation(c, path)
+	}
 }
 
 func (row *traceRow) addBinding(b db.ListIssueBaselineClauseBindingsRow, t *traceIssue, item issueBaselineBindingItem) error {
@@ -510,7 +582,7 @@ type traceBoundaryProject struct {
 	effective map[string]boundaryVersion
 	models    boundaryModels
 	refs      map[string]c4Clause
-	tests     map[pgtype.UUID]map[string][]c4.Component
+	tests     map[pgtype.UUID]testsByClause
 }
 
 // Only authorized deliveries with linked PRs need a boundary model. Use the
@@ -538,9 +610,6 @@ func (s *engineeringState) loadTraceModels(ctx context.Context, issues map[pgtyp
 		if projects[project] == nil {
 			projects[project] = &traceBoundaryProject{effective: map[string]boundaryVersion{}}
 		}
-		if len(issues[id].tests) > 0 && projects[project].refs == nil {
-			projects[project].refs = map[string]c4Clause{}
-		}
 		versions[key] = &boundaryVersions{effective: projects[project].effective}
 	}
 	for id, t := range issues {
@@ -550,9 +619,11 @@ func (s *engineeringState) loadTraceModels(ctx context.Context, issues map[pgtyp
 			continue
 		}
 		add(id, project)
-		if len(t.tests) > 0 {
-			for _, c := range t.tests {
-				add(id, parseUUID(c.Project))
+		for _, c := range t.tests {
+			target := parseUUID(c.Project)
+			add(id, target)
+			if projects[target].refs == nil {
+				projects[target].refs = map[string]c4Clause{}
 			}
 		}
 	}
@@ -596,19 +667,39 @@ func (s *engineeringState) loadTraceModels(ctx context.Context, issues map[pgtyp
 	for _, row := range wiki {
 		projects[row.ProjectBaselinePage.ProjectID].models.add(db.BoundaryWikiRevisionsRow(row), false)
 	}
-	for key, pins := range versions {
-		t, project := issues[key.issue], projects[key.project]
-		selected, err := pins.selectRevision(project.models, false)
+	// The delivery project initializes the patches first. Keep the remaining
+	// projects in contract order so repeated checks produce the same evidence.
+	for i, id := range params.IssueIds {
+		projectID := params.ProjectIds[i]
+		t, project := issues[id], projects[projectID]
+		selected, err := versions[selection{id, projectID}].selectRevision(project.models, false)
 		var unavailable *engineeringError
 		if err != nil && !errors.As(err, &unavailable) {
 			return err
 		}
-		if key.project == t.issue.ProjectID {
-			t.setPatches(patches[key.issue], selected.ProjectBaselineRevision.ID, unavailable != nil)
+		target := projectID.String()
+		if projectID == t.issue.ProjectID {
+			t.setPatches(patches[id], selected.ProjectBaselineRevision.ID, unavailable != nil)
+			// A delivery or move destination can supply only the boundary model.
+			if !slices.ContainsFunc(t.tests, func(c clauses.TestClause) bool { return c.Project == target }) {
+				continue
+			}
 		}
-		if len(t.tests) > 0 && err == nil && selected.ProjectBaselineRevision.ID.Valid {
-			if err := project.addTests(ctx, selected, t.tests); err != nil {
+		if unavailable == nil && !selected.ProjectBaselineRevision.ID.Valid {
+			continue
+		}
+		var tests testsByClause
+		if unavailable == nil {
+			tests, err = project.modelTests(ctx, selected)
+			if err != nil {
 				return err
+			}
+		}
+		tests.apply(target, t.tests)
+		if unowned := tests[""]; unowned != nil {
+			for i := range t.patches {
+				p := &t.patches[i]
+				p.TestEvidence = append(p.TestEvidence, unowned.Gaps...)
 			}
 		}
 	}
@@ -620,7 +711,7 @@ func (t *traceIssue) setPatches(rows []db.ListReviewPatchesRow, model pgtype.UUI
 	for _, p := range rows {
 		patch := clauses.Patch{
 			Workspace: t.issue.WorkspaceID.String(), Project: t.bindingProject.String(), Issue: t.issue.ID.String(), Kind: p.Kind,
-			Digest: t.contract.Digest, Tests: t.tests, Checks: t.checks[p.ID], TestEvidence: []clauses.TestEvidence{},
+			Digest: t.contract.Digest, Tests: t.tests, Checks: t.checks[p.ID],
 			ID: p.ID.String(), Number: p.PrNumber, URL: p.HtmlUrl, State: p.State, Head: p.HeadSha, Base: p.BaseSha,
 			Boundary: p.BoundaryStatus, ModelRevision: p.C4RevisionNumber}
 		if p.CheckID.Valid {
@@ -654,6 +745,7 @@ func (t *traceIssue) binding(item issueBaselineBindingItem) traceBinding {
 		Notes: append([]traceNote{}, t.notes[item.ID+" "+item.Target.ID]...)}
 	for i := range b.Patches {
 		b.Patches[i].ClauseID = item.ClauseID
+		b.Patches[i].TestEvidence = []clauses.TestEvidence{}
 	}
 	for _, v := range t.verdicts {
 		if v.Clause.ClauseID == item.ClauseID && v.Clause.RelationKind == item.RelationKind {

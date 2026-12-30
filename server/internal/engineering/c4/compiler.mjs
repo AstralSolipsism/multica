@@ -10,14 +10,26 @@ const parents = new Map([
 ]);
 const forbidden = new Set(["style", "global", "autoLayout", "rank", "deployment"]);
 
-function validate(doc, model, locator, diagnostics) {
+function inspect(doc, model, services, diagnostics) {
   const root = doc.parseResult.value;
+  const blanks = new Set();
   function report(node, code, message) {
     diagnostics.push({ line: node.range.start.line, column: node.range.start.character, code: "project." + code, message });
   }
   for (const token of CstUtils.flattenCst(root.$cstNode)) {
     if (token.grammarSource?.$type === "Keyword" && forbidden.has(token.text)) {
       report(token, "forbidden", token.text + " is disabled in Wiki models");
+    }
+    // LikeC4 drops blank strings, even inside a list. Preserve a gap so
+    // only an absent testBindings key can enable single-clause shorthand.
+    const attr = token.astNode;
+    if (attr.$type !== "MetadataAttribute" || attr.key !== "testBindings" || !attr.value) continue;
+    const values = attr.value.values ?? [attr.value];
+    if (!values.some(v => !(v.text ?? v.markdown ?? "").trim())) continue;
+    const body = attr.$container.$container;
+    if (body.$type === "ElementBody" || body.$type === "ExtendElementBody") {
+      const owner = body.$container;
+      blanks.add(services.likec4.FqnIndex.getFqn(owner.element?.el.ref ?? owner));
     }
   }
   for (const spec of root.specifications) {
@@ -30,7 +42,7 @@ function validate(doc, model, locator, diagnostics) {
   const scopes = new Set(doc.c4Views.filter(v => v._type === "element").map(v => v.viewOf));
   for (const { id, astPath } of doc.c4Elements) {
     const e = model.element(id);
-    const node = locator.getAstNode(root, astPath).$cstNode;
+    const node = services.workspace.AstNodeLocator.getAstNode(root, astPath).$cstNode;
     if (parents.has(e.kind) && parents.get(e.kind) !== (e.parent?.kind ?? null)) {
       report(node, "hierarchy", "Invalid parent for " + e.kind + " " + id);
     }
@@ -42,6 +54,7 @@ function validate(doc, model, locator, diagnostics) {
       report(node, "drilldown", "Missing view of " + e.id);
     }
   }
+  return blanks;
 }
 
 async function compile(source) {
@@ -53,10 +66,11 @@ async function compile(source) {
     if (diagnostics.length) return { diagnostics };
     const [doc] = service.LangiumDocuments.userDocuments;
     const model = await service.computedModel();
-    validate(doc, model, service.languageServices.services.workspace.AstNodeLocator, diagnostics);
+    const blanks = inspect(doc, model, service.languageServices.services, diagnostics);
     const elements = [...model.elements()].map(e => ({
       id: e.id, parent: e.parent?.id, title: e.title, kind: e.kind, tags: e.tags,
-      metadata: e.metadata, summary: e.$element.summary, description: e.$element.description,
+      metadata: blanks.has(e.id) ? { ...e.metadata, testBindings: [].concat(e.metadata.testBindings ?? [], "") } : e.metadata,
+      summary: e.$element.summary, description: e.$element.description,
       technology: e.technology, links: e.links,
     }));
     const edges = [...model.relationships()].flatMap(r => {

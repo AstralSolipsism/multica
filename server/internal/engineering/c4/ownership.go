@@ -1,6 +1,7 @@
 package c4
 
 import (
+	"encoding/json"
 	"errors"
 	"path"
 	"slices"
@@ -17,13 +18,49 @@ var (
 // can own a directory even when only a subset of their children declare paths.
 type Component struct {
 	Revision
-	FQN        string   `json:"fqn"`
-	Title      string   `json:"title"`
-	Kind       string   `json:"kind"`
-	Paths      []string `json:"paths"`
-	Contract   bool     `json:"contract"`
-	Tests      []string `json:"tests"`
-	ClauseRefs []string `json:"-"`
+	FQN          string        `json:"fqn"`
+	Title        string        `json:"title"`
+	Kind         string        `json:"kind"`
+	Paths        []string      `json:"paths"`
+	Contract     bool          `json:"contract"`
+	Tests        []string      `json:"tests"`
+	ClauseRefs   []string      `json:"-"`
+	TestBindings []TestBinding `json:"test_bindings,omitempty"`
+}
+
+// TestBinding keeps the declared reference for diagnostics. The project
+// catalog supplies the stable ID before any issue or display filtering.
+type TestBinding struct {
+	ClauseRef string `json:"clause_ref"`
+	ClauseID  string `json:"clause_id,omitempty"`
+	Test      string `json:"test,omitempty"`
+	Reason    string `json:"reason,omitempty"`
+	Recovery  string `json:"recovery_action,omitempty"`
+}
+
+// Only an absent field permits the single-clause shorthand.
+func testBindings(e Element) []TestBinding {
+	if _, ok := e.Metadata["testBindings"]; !ok {
+		return nil
+	}
+	values := metadataValues(e, "testBindings")
+	bindings := make([]TestBinding, 0, len(values))
+	for _, raw := range values {
+		var pair []string
+		var b TestBinding
+		err := json.Unmarshal([]byte(raw), &pair)
+		if len(pair) > 0 {
+			b.ClauseRef = strings.TrimSpace(pair[0])
+		}
+		if len(pair) > 1 {
+			b.Test = pair[1]
+		}
+		if err != nil || len(pair) != 2 || b.ClauseRef == "" || strings.TrimSpace(b.Test) == "" {
+			b.Reason = "invalid_test_binding"
+		}
+		bindings = append(bindings, b)
+	}
+	return bindings
 }
 
 func metadataValues(e Element, keys ...string) []string {
@@ -86,6 +123,7 @@ func NewOwnership(models ...C4CanvasModel) (Ownership, error) {
 				Revision: model.Revision, FQN: e.ID, Kind: e.Kind, Title: e.Title,
 				Contract: slices.Contains(e.Tags, "contract"), Paths: []string{},
 				Tests: metadataValues(e, "test"), ClauseRefs: metadataValues(e, "clause", "clauses"),
+				TestBindings: testBindings(e),
 			}
 			for _, raw := range metadataValues(e, "path") {
 				p, err := normalizePath(raw, false)

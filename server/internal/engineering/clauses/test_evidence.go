@@ -10,12 +10,13 @@ import (
 type TestScope []TestClause
 
 type TestClause struct {
-	Project  string     `json:"target_project_id"`
-	ID       string     `json:"clause_id"`
-	Version  string     `json:"target_clause_version_id"`
-	Semantic string     `json:"semantic_version_id,omitempty"`
-	Items    []TestItem `json:"-"`
-	Missing  bool       `json:"-"`
+	Project  string            `json:"target_project_id"`
+	ID       string            `json:"clause_id"`
+	Version  string            `json:"target_clause_version_id"`
+	Semantic string            `json:"semantic_version_id,omitempty"`
+	Items    []TestItem        `json:"-"`
+	Explicit map[TestItem]bool `json:"-"`
+	Gaps     []TestEvidence    `json:"-"`
 }
 
 type TestItem struct {
@@ -40,6 +41,8 @@ type TestPin struct {
 	Clause    string `json:"clause_id"`
 	Version   string `json:"target_clause_version_id"`
 	Semantic  string `json:"semantic_version_id"`
+	// A legacy Cartesian pin cannot prove an explicit binding was frozen.
+	Explicit bool `json:"explicit_binding,omitempty"`
 	TestItem
 }
 
@@ -47,8 +50,24 @@ func (p Patch) Pin(c TestClause, item TestItem) TestPin {
 	return TestPin{
 		Workspace: p.Workspace, Project: p.Project, Issue: p.Issue, Kind: p.Kind, PR: p.ID, URL: p.URL,
 		Head: p.Head, Base: p.Base, Digest: p.Digest, Target: c.Project, Clause: c.ID,
-		Version: c.Version, Semantic: c.Semantic, TestItem: item,
+		Version: c.Version, Semantic: c.Semantic, TestItem: item, Explicit: c.Explicit[item],
 	}
+}
+
+// Only explicit pairs can share an entry. Check the full issue scope both
+// before freezing pins and before projecting an individual matrix row.
+func (scope TestScope) AmbiguousTests() map[string]bool {
+	seen, ambiguous := map[string]bool{}, map[string]bool{}
+	for _, c := range scope {
+		for _, item := range c.Items {
+			explicit := c.Explicit[item]
+			if previous, ok := seen[item.Test]; ok && (!explicit || !previous) {
+				ambiguous[item.Test] = true
+			}
+			seen[item.Test] = explicit
+		}
+	}
+	return ambiguous
 }
 
 // A formatting-only revision retains its original evidence and provenance.
@@ -111,6 +130,7 @@ type TestEvidence struct {
 	VerdictID string `json:"verdict_id,omitempty"`
 	Stage     string `json:"stage_kind,omitempty"`
 	ClauseID  string `json:"clause_id,omitempty"`
+	ClauseRef string `json:"clause_ref,omitempty"`
 	*TestItem
 	*CheckRun
 }
@@ -124,6 +144,12 @@ func (r PatchReviews) MissingTestResult() bool {
 // The caller has already selected the latest decisions for this comparison.
 func (r PatchReviews) TestsPassed(p Patch, current bool) (bool, []TestEvidence) {
 	evidence := []TestEvidence{}
+	// Full PRs carry model gaps that have no clause identity. These cannot
+	// be satisfied by an execution or projected onto an individual row.
+	if p.ClauseID == "" {
+		evidence = append(evidence, p.TestEvidence...)
+	}
+	covered, required := len(evidence) == 0, false
 	current = current && p.Head != "" && p.Base != ""
 	attested := false
 	for _, v := range []*Verdict{r.Admission, r.Review, r.QA} {
@@ -142,24 +168,26 @@ func (r PatchReviews) TestsPassed(p Patch, current bool) (bool, []TestEvidence) 
 			evidence = append(evidence, e)
 		}
 	}
-	names := map[string]int{}
-	for _, c := range p.Tests {
-		for _, item := range c.Items {
-			names[item.Test]++
-		}
-	}
-	covered, required := true, false
+	ambiguous := p.Tests.AmbiguousTests()
 	for _, c := range p.Tests {
 		if p.ClauseID != "" && c.ID != p.ClauseID {
 			continue
 		}
-		required = true
-		covered = covered && !c.Missing && len(c.Items) > 0
+		// A clause with no declared test obligation still belongs to the
+		// contract digest, but contributes neither coverage nor a gap.
+		required = required || len(c.Items) != 0
+		covered = covered && len(c.Gaps) == 0
+		evidence = append(evidence, c.Gaps...)
 		for _, item := range c.Items {
 			e := TestEvidence{Source: "ci", ClauseID: c.ID, TestItem: &item}
-			e.Reason = p.checkCase(&e, p.Pin(c, item), current, names[item.Test])
+			if ambiguous[item.Test] {
+				e.Reason = "ambiguous_test"
+				e.Recovery = "Declare each shared full test entry in metadata.testBindings."
+			} else {
+				e.Reason = p.checkCase(&e, p.Pin(c, item), current)
+			}
 			e.Accepted = e.Reason == ""
-			if !e.Accepted {
+			if !e.Accepted && e.Recovery == "" {
 				e.Recovery = "Sync the trusted test report or rerun this case on the current comparison and contract."
 			}
 			evidence = append(evidence, e)
@@ -169,10 +197,7 @@ func (r PatchReviews) TestsPassed(p Patch, current bool) (bool, []TestEvidence) 
 	return current && !r.MissingTestResult() && (attested || required && covered), evidence
 }
 
-func (p Patch) checkCase(e *TestEvidence, pin TestPin, current bool, mappings int) string {
-	if mappings != 1 {
-		return "ambiguous_test"
-	}
+func (p Patch) checkCase(e *TestEvidence, pin TestPin, current bool) string {
 	for i := range p.Checks {
 		run := &p.Checks[i]
 		if run.StatusContext || run.Report == nil {
