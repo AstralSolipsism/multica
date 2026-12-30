@@ -261,19 +261,30 @@ func componentTests(c c4.Component, declared []c4Clause, refs map[string]c4Claus
 	}
 	for _, b := range c.TestBindings {
 		ref := componentClause(c, refs, b.ClauseRef)
-		if b.ClauseRef == "" && len(declared) == 1 {
-			// A blank declaration invalidates shorthand on its sole owner.
-			ref = declared[0]
-		}
 		if i := slices.IndexFunc(declared, ref.matches); i >= 0 {
 			covered[i] = true
-		} else {
-			b.Reason = cmp.Or(b.Reason, "unresolved_test_clause")
+			if !slices.Contains(c.Tests, b.Test) {
+				b.Reason = cmp.Or(b.Reason, "undeclared_test_entry")
+			}
+			add(ref, b.Test, b.Reason)
+			continue
 		}
-		if !slices.Contains(c.Tests, b.Test) {
-			b.Reason = cmp.Or(b.Reason, "undeclared_test_entry")
+
+		reason := cmp.Or(b.Reason, "unresolved_test_clause")
+		if b.ClauseRef != "" || len(declared) == 0 {
+			add(ref, b.Test, reason)
 		}
-		add(ref, b.Test, b.Reason)
+		// Known candidates localize the gap. Without any candidate, no
+		// declared clause can prove its required set is complete.
+		if ref.ID.Valid || len(ref.candidates) > 0 {
+			continue
+		}
+		for i, owner := range declared {
+			add(owner, b.Test, reason)
+			if b.ClauseRef == "" {
+				covered[i] = true // Already reported the missing pair as invalid.
+			}
+		}
 	}
 	for i, ref := range declared {
 		if !covered[i] {

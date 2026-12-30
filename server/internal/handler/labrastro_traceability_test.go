@@ -820,6 +820,8 @@ func TestTraceabilityRequiredTestSet(t *testing.T) {
 
 	const pair = `'["BR-1","api/orders_test.go::TestWindow"]'`
 	const second = `'["BR-1","api/orders_test.go::TestLimit"]'`
+	const typo = `'["BR-1-typo","api/extra_test.go::TestExtra"]'`
+	const shared = `clauses ['BR-1','other#BR-3'] testBindings [` + pair + `,'["BR-3","api/orders_test.go::TestWindow"]'`
 	for i, tc := range []struct {
 		declaration string
 		pins        int
@@ -831,6 +833,11 @@ func TestTraceabilityRequiredTestSet(t *testing.T) {
 		{`clause 'BR-1' testBindings '["BR-2","api/orders_test.go::TestWindow"]'`, 0, "missing_test_binding"},
 		{"clause 'BR-1' testBindings [" + pair + `,'["BR-2","api/orders_test.go::TestWindow"]']`, 1, ""},
 		{"clause 'BR-1' testBindings [" + pair + ",' ']", 1, "invalid_test_binding"},
+		{"clause 'BR-1' testBindings [" + pair + "," + typo + "]", 1, "unresolved_test_clause"},
+		{shared + "]", 2, ""},
+		{shared + ",' ']", 2, "invalid_test_binding"},
+		{shared + `,'["BR-1","api/extra_test.go::TestExtra"']`, 2, "invalid_test_binding"},
+		{shared + "," + typo + "]", 2, "unresolved_test_clause"},
 		{"clause 'BR-1' testBindings [" + pair + "," + second + "]", 1, "undeclared_test_entry"},
 		{"clause 'BR-1' test 'api/orders_test.go::TestLimit' testBindings [" + pair + "," + second + "]", 2, "case_not_run"},
 		{"clause 'BR-1' test 'api/orders_test.go::TestLimit'", 2, "case_not_run"},
@@ -851,10 +858,19 @@ func TestTraceabilityRequiredTestSet(t *testing.T) {
 			status = 409
 		}
 		evidence := f.testEvidence(issue, status)
-		if !slices.ContainsFunc(evidence, func(e clauses.TestEvidence) bool {
-			return e.ClauseID == env.clause && e.Reason == tc.gap && e.Accepted == (tc.gap == "") && (e.Accepted || e.Recovery != "")
-		}) {
-			t.Fatal(tc, evidence)
+		// BR-1 is required even with no pins. A shared run must account
+		// for the second rule independently.
+		missing := map[string]bool{env.clause: true}
+		for _, pin := range pins {
+			missing[pin.Clause] = true
+		}
+		for _, e := range evidence {
+			if e.Reason == tc.gap && e.Accepted == (tc.gap == "") && (e.Accepted || e.Recovery != "") {
+				delete(missing, e.ClauseID)
+			}
+		}
+		if len(missing) > 0 {
+			t.Fatal(tc, missing, evidence)
 		}
 	}
 }
