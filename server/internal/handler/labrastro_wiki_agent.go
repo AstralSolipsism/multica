@@ -413,7 +413,7 @@ func (h *Handler) wikiRequester(ctx context.Context, s *engineeringState, c db.P
 	if err != nil {
 		return projectaccess.Hidden{}, err
 	}
-	if agent.ArchivedAt.Valid || !h.canInvokeAgent(ctx, agent, "member", user.String(), "", c.WorkspaceID.String()) {
+	if agent.ArchivedAt.Valid || !canInvokeAgentWithQueries(ctx, s.q, agent, "member", user.String(), "", c.WorkspaceID.String()) {
 		return projectaccess.Hidden{}, baselineError(403, "wiki_agent_invoke_denied")
 	}
 	return wikiAgentAccess(ctx, s.q, s.project, agent, user)

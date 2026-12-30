@@ -208,7 +208,7 @@ func (h *Handler) UploadMediaOutput(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if job.AttachmentID.Valid {
-		h.writeMediaOutput(w, r, job)
+		h.writeMediaOutput(w, r, h.Queries, job)
 		return
 	}
 	size := r.ContentLength
@@ -266,7 +266,7 @@ func (h *Handler) UploadMediaOutput(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if current.AttachmentID.Valid {
-		h.writeMediaOutput(w, r, current)
+		h.writeMediaOutput(w, r, q, current)
 		return
 	}
 	att, err := q.CreateAttachment(r.Context(), db.CreateAttachmentParams{ID: parseUUID(id), WorkspaceID: job.WorkspaceID, TaskID: job.TaskID, IssueID: job.IssueID, ChatSessionID: job.ChatSessionID, UploaderType: job.UploaderType, UploaderID: job.UploaderID, Filename: filename, ContentType: contentType, SizeBytes: size, Url: link})
@@ -283,11 +283,11 @@ func (h *Handler) UploadMediaOutput(w http.ResponseWriter, r *http.Request) {
 	if att.IssueRevision > 0 && att.IssueID.Valid {
 		h.publish(protocol.EventIssueAttachmentsChanged, uuidToString(job.WorkspaceID), job.UploaderType, uuidToString(job.UploaderID), map[string]any{"issue_id": uuidToString(att.IssueID), "issue_revision": att.IssueRevision})
 	}
-	h.writeMediaOutput(w, r, job)
+	h.writeMediaOutput(w, r, h.Queries, job)
 }
 
-func (h *Handler) writeMediaOutput(w http.ResponseWriter, r *http.Request, job db.MediaJob) {
-	att, err := h.Queries.GetAttachment(r.Context(), db.GetAttachmentParams{ID: job.AttachmentID, WorkspaceID: job.WorkspaceID})
+func (h *Handler) writeMediaOutput(w http.ResponseWriter, r *http.Request, q *db.Queries, job db.MediaJob) {
+	att, err := q.GetAttachment(r.Context(), db.GetAttachmentParams{ID: job.AttachmentID, WorkspaceID: job.WorkspaceID})
 	if err != nil {
 		writeError(w, 500, "attachment unavailable")
 		return

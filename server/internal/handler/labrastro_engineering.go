@@ -419,31 +419,38 @@ func (h *Handler) engineeringStateWithAccess(w http.ResponseWriter, r *http.Requ
 			writeEngineeringError(w, err)
 			return nil, false
 		}
-		s.tx, s.q = tx, h.Queries.WithTx(tx)
+		q := h.Queries.WithTx(tx)
+		s.tx, s.q = tx, q
 		// Hold the workspace lifetime before the project lock, matching teardown.
 		// The project lock also protects the missing-config/missing-doc first-write case.
-		if _, err = s.q.LockWorkspaceForChatSessionCreate(r.Context(), project.WorkspaceID); err != nil {
+		if _, err = q.LockWorkspaceForChatSessionCreate(r.Context(), project.WorkspaceID); err != nil {
 			return s.fail(w, r, err)
 		}
-		if s.project, err = s.q.LabrastroLockEngineeringProject(r.Context(), db.LabrastroLockEngineeringProjectParams{WorkspaceID: project.WorkspaceID, ID: project.ID}); err != nil {
+		if s.project, err = q.LabrastroLockEngineeringProject(r.Context(), db.LabrastroLockEngineeringProjectParams{WorkspaceID: project.WorkspaceID, ID: project.ID}); err != nil {
 			return s.fail(w, r, err)
 		}
 		if lockAccess != nil {
-			err = lockAccess(s.q, s.project)
+			err = lockAccess(q, s.project)
 		} else {
-			s.member, err = s.q.LabrastroLockEngineeringMember(r.Context(), db.LabrastroLockEngineeringMemberParams{WorkspaceID: project.WorkspaceID, UserID: member.UserID})
+			s.member, err = q.LabrastroLockEngineeringMember(r.Context(), db.LabrastroLockEngineeringMemberParams{WorkspaceID: project.WorkspaceID, UserID: member.UserID})
 		}
 		if err != nil {
 			return s.fail(w, r, err)
 		}
+		return s.loadEngineeringConfig(w, r, q)
 	}
-	workspace, err := s.q.GetWorkspace(r.Context(), project.WorkspaceID)
+	return s.loadEngineeringConfig(w, r, h.Queries)
+}
+
+func (s *engineeringState) loadEngineeringConfig(w http.ResponseWriter, r *http.Request, q *db.Queries) (*engineeringState, bool) {
+	project := s.project
+	workspace, err := q.GetWorkspace(r.Context(), project.WorkspaceID)
 	if err != nil {
 		return s.fail(w, r, err)
 	}
 	s.issuePrefix = issuePrefixForWorkspace(workspace)
 	s.workspaceSlug = workspace.Slug
-	s.config, err = s.q.LabrastroGetEngineering(r.Context(), db.LabrastroGetEngineeringParams{WorkspaceID: project.WorkspaceID, ProjectID: project.ID})
+	s.config, err = q.LabrastroGetEngineering(r.Context(), db.LabrastroGetEngineeringParams{WorkspaceID: project.WorkspaceID, ProjectID: project.ID})
 	if errors.Is(err, pgx.ErrNoRows) {
 		s.config = db.ProjectEngineering{WorkspaceID: project.WorkspaceID, ProjectID: project.ID, CurrentStage: 1, Stages: []byte("[]"), DeciderMemberIds: []pgtype.UUID{}}
 		err = nil
