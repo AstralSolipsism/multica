@@ -34,11 +34,6 @@ func mountPublicLabrastroRoutes(r chi.Router, h *handler.Handler) {
 	r.Get("/api/media/jobs/{id}/status", h.MediaAttemptStatus)
 	r.Get("/api/media/jobs/{id}/inputs/{attachmentID}", h.DownloadMediaInput)
 
-	// Preview launch handles the browser's initial cross-site navigation
-	// before requiring authentication. The tunnel rendezvous verifies the
-	// one-time credential sent to an already authenticated daemon socket.
-	r.Get("/api/environment-proxy/{environmentId}/launch", h.LaunchEnvironmentProxy)
-	r.Get("/api/daemon/runtimes/{runtimeId}/environment-tunnel/{streamId}", h.ConnectEnvironmentTunnel)
 }
 
 func mountDaemonMediaRoutes(r chi.Router, h *handler.Handler) {

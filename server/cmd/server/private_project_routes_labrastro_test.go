@@ -15,7 +15,6 @@ import (
 
 func init() {
 	projectScopedRouteParams["baseline-bindings/{bindingId}"] = func(f *privateRouteFixture, _ string) string { return f.baselineBinding() }
-	projectScopedRouteParams["environment-proxy/{environmentId}"] = func(f *privateRouteFixture, _ string) string { return f.environment() }
 	projectScopedRouteParams["tips/{tipId}"] = func(f *privateRouteFixture, _ string) string { return f.tip() }
 	// A team notification rule, its records and its approvals are scoped to a
 	// project. The automation surface reaches the same-named children through
@@ -54,7 +53,6 @@ func init() {
 	routeParamsOutsideProjects["items/{platformItemID}"] = outsideProjectParam{why: "an inspiration library item in the external kb service"}
 	routeParamsOutsideProjects["media/{variant}"] = outsideProjectParam{why: "a derived media variant of an inspiration library item in the external kb service"}
 	routePrefixesNotProbed["/api/projects/{id}/baseline/"] = "engineering baseline routes are children of the projects/{id} gate probed here; TestLabrastroPrivateProjectEngineeringHTTP covers hidden pages and threads"
-	privateProjectRoutesNotProbed["GET /api/environment-proxy/{environmentId}/launch"] = "the launch route needs a live environment proxy, which the shared fixture does not stand up; existence is hidden by the environments/{environmentId} gate probed here"
 	privateProjectRouteRequests["POST /api/tips/{tipId}/state"] = privateRouteRequest{body: func(*privateRouteFixture, string) string { return `{"state":"known"}` }}
 	privateProjectRouteRequests["PATCH /api/projects/{id}/engineering/issue-milestones"] = privateRouteRequest{
 		body: func(f *privateRouteFixture, _ string) string {

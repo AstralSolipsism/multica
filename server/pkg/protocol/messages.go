@@ -3,9 +3,6 @@ package protocol
 import "encoding/json"
 
 const (
-	// DaemonCapabilityEnvironmentTunnelV1 allows preview tunnel rendezvous
-	// over the authenticated daemon WebSocket.
-	DaemonCapabilityEnvironmentTunnelV1 = "environment-tunnel-v1"
 	DaemonCapabilityYouShouldKnowV1     = "you-should-know-v1"
 	DaemonCapabilitySkillBundlesV1      = "skill-bundles-v1"
 	DaemonCapabilityCoalescedCommentsV1 = "coalesced-comments-v1"
@@ -289,9 +286,6 @@ const (
 	// its queued environment commands instead of heartbeating. Older daemons
 	// heartbeat as for any kind, which claims nothing.
 	PendingWorkKindEnvironmentCommand = "environment_command"
-	// Environment tunnel hints go to the local authenticated runtime socket.
-	// V1 appends the one-use stream ID and rendezvous secret separated by a dot.
-	PendingWorkKindEnvironmentTunnelPrefix = "environment_tunnel:"
 	// PendingWorkKindGithubStar asks a personal local daemon to claim and run a
 	// hardcoded multica-ai/multica check or star action via local gh CLI.
 	PendingWorkKindGithubStar = "github_star"

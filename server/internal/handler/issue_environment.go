@@ -239,7 +239,6 @@ func (h *Handler) ReportTaskEnvironments(w http.ResponseWriter, r *http.Request)
 	qtx := h.Queries.WithTx(tx)
 
 	changed := false
-	var revoked []string
 	keep := make([]string, 0, len(req.Environments))
 	for _, env := range req.Environments {
 		keep = append(keep, env.Key)
@@ -274,18 +273,14 @@ func (h *Handler) ReportTaskEnvironments(w http.ResponseWriter, r *http.Request)
 			return
 		}
 		prev, wasOpen := open[env.Key]
-		if wasOpen && (env.State == "stopped" || env.State == "exited" || prev.Port != params.Port || prev.Kind != env.Kind) {
-			revoked = append(revoked, uuidToString(prev.ID))
-		}
-		if !wasOpen || prev.State != env.State || prev.Kind != env.Kind || prev.Port != params.Port || prev.Repo != env.Repo || prev.Url != env.URL || prev.Label != env.Label || prev.Detail != env.Detail ||
+		if !wasOpen || prev.State != env.State || prev.Kind != env.Kind || prev.Repo != env.Repo || prev.Url != env.URL || prev.Label != env.Label || prev.Detail != env.Detail ||
 			prev.Excerpt != env.Excerpt || prev.Controllable != req.Controllable {
 			changed = true
 		}
 	}
-	for key, prev := range open {
+	for key := range open {
 		if !seen[key] {
 			changed = true
-			revoked = append(revoked, uuidToString(prev.ID))
 		}
 	}
 	if err := qtx.EndIssueEnvironmentsMissingFromSnapshot(r.Context(), db.EndIssueEnvironmentsMissingFromSnapshotParams{
@@ -299,9 +294,6 @@ func (h *Handler) ReportTaskEnvironments(w http.ResponseWriter, r *http.Request)
 	if err := tx.Commit(r.Context()); err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to report environments")
 		return
-	}
-	for _, id := range revoked {
-		h.revokeEnvironmentSession(id)
 	}
 	// A heartbeat that only refreshes last_seen_at changes nothing a reader
 	// sees, so it stays off the realtime channel.
@@ -439,12 +431,9 @@ func (h *Handler) ListIssueEnvironments(w http.ResponseWriter, r *http.Request) 
 		}
 	}
 
-	previewRuntimes := h.environmentPreviewRuntimes(r.Context(), issue.WorkspaceID, runtimes)
-
 	out := make([]IssueEnvironmentResponse, 0, len(rows))
 	for _, row := range rows {
 		resp := issueEnvironmentToResponse(row, runtimes)
-		h.applyEnvironmentPreviewURL(&resp, row, previewRuntimes)
 		resp.CanControl = row.Controllable && canControl(row.RuntimeID)
 		resp.PendingAction = pending[resp.ID]
 		resp.LastAction = last[resp.ID]
