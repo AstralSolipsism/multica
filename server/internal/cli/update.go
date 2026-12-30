@@ -9,7 +9,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -17,7 +16,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"strings"
 	"time"
@@ -31,35 +29,7 @@ import (
 // changes one place.
 const ChecksumManifestName = "checksums.txt"
 
-// DefaultDownloadBase is the internal Labrastro release source. Every update
-// channel — `multica update`, the daemon auto-update poller, and the
-// server-triggered runtime update — resolves versions and archives from here.
-// The upstream multica-ai/multica GitHub Releases are never consulted: this
-// fork carries internal customizations, and an upstream pull would overwrite
-// them with an uncustomized binary.
-//
-// Layout (same source scripts/install.sh reads):
-//
-//	<base>/latest.json                      → {"version": "v0.4.40-labrastro.2", ...}
-//	<base>/cli/<tag>/checksums.txt          → "<sha256>  <archive>" per line
-//	<base>/cli/<tag>/<archive>              → multica-cli-<ver>-<goos>-<goarch>.<ext>
-const DefaultDownloadBase = DefaultCloudURL + "/downloads"
-
 const DefaultUpdateDownloadTimeout = 120 * time.Second
-
-// downloadBase is the mutable view of DefaultDownloadBase: a package var so
-// tests can point the whole update flow at an httptest server.
-var downloadBase = DefaultDownloadBase
-
-// latestManifestURL and releaseAssetsBase name the two lookup points on the
-// release source: the version manifest and one release's asset directory.
-func latestManifestURL() string {
-	return downloadBase + "/latest.json"
-}
-
-func releaseAssetsBase(tag string) string {
-	return downloadBase + "/cli/" + tag
-}
 
 // IsReleaseVersion accepts Labrastro releases and legacy numeric releases as
 // installed versions. Dev, dirty, describe and placeholder builds stay protected.
@@ -91,54 +61,6 @@ func IsNewerVersion(latest, current string) bool {
 	return false
 }
 
-var releaseVersionPattern = regexp.MustCompile(`^v?(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:-labrastro\.([1-9][0-9]*))?$`)
-
-func parseReleaseVersion(v string) ([4]string, bool) {
-	m := releaseVersionPattern.FindStringSubmatch(strings.TrimSpace(v))
-	if m == nil || (m[1] == "0" && m[2] == "0" && m[3] == "0") {
-		return [4]string{}, false
-	}
-	if m[4] == "" {
-		m[4] = "0"
-	}
-	return [4]string{m[1], m[2], m[3], m[4]}, true
-}
-
-func isLabrastroRelease(v string) bool {
-	parts, ok := parseReleaseVersion(v)
-	return ok && parts[3] != "0"
-}
-
-// latestManifest is the subset of the release source's latest.json we need.
-type latestManifest struct {
-	Version string `json:"version"`
-}
-
-// FetchLatestVersion returns the latest release tag published on the internal
-// release source (e.g. "v0.4.40-labrastro.2").
-func FetchLatestVersion() (string, error) {
-	client := &http.Client{Timeout: 10 * time.Second, Transport: DefaultTransport()}
-	resp, err := client.Get(latestManifestURL())
-	if err != nil {
-		return "", err
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("release manifest returned %d", resp.StatusCode)
-	}
-
-	var manifest latestManifest
-	if err := json.NewDecoder(resp.Body).Decode(&manifest); err != nil {
-		return "", err
-	}
-	tag := strings.TrimSpace(manifest.Version)
-	if tag != manifest.Version || !strings.HasPrefix(tag, "v") || !isLabrastroRelease(tag) {
-		return "", fmt.Errorf("release manifest version must be vX.Y.Z-labrastro.N, got %q", tag)
-	}
-	return tag, nil
-}
-
 func releaseArchiveExtension(goos string) string {
 	if goos == "windows" {
 		return "zip"
@@ -165,26 +87,6 @@ func releaseAssetCandidates(targetVersion, goos, goarch string) []string {
 		fmt.Sprintf("multica_%s_%s.%s", goos, goarch, ext),
 	}
 }
-
-// resolveReleaseAsset picks the archive for goos/goarch out of a release's
-// checksum manifest and returns its name and expected SHA-256. The manifest is
-// authoritative: an archive absent from checksums.txt is never downloaded, so
-// a half-published release fails closed instead of installing unverified
-// bytes — the auto-update poller runs unattended and an unverified binary
-// swap is a supply-chain risk.
-func resolveReleaseAsset(manifest []byte, tag, goos, goarch string) (string, string, error) {
-	for _, candidate := range releaseAssetCandidates(tag, goos, goarch) {
-		if sum, err := parseChecksumManifest(manifest, candidate); err == nil {
-			return candidate, sum, nil
-		} else if !errors.Is(err, errChecksumNotFound) {
-			return "", "", err
-		}
-	}
-	candidates := strings.Join(releaseAssetCandidates(tag, goos, goarch), ", ")
-	return "", "", fmt.Errorf("no checksummed release asset for %s/%s (tried: %s)", goos, goarch, candidates)
-}
-
-var errChecksumNotFound = errors.New("checksum not found")
 
 // parseChecksumManifest reads a GoReleaser-style "<sha256>  <filename>"
 // manifest and returns the lowercase hex SHA-256 for assetName. Returns an
@@ -351,22 +253,12 @@ func updateViaDownload(targetVersion string, downloadTimeout time.Duration, exeP
 		return "", err
 	}
 	tag := normalizeReleaseTag(targetVersion)
-	assetBase := releaseAssetsBase(tag)
-
-	// Pull the checksum manifest first: it is both the asset directory listing
-	// and the integrity source, so a release that is half-published (archives
-	// uploaded but checksums.txt not yet, or the requested archive missing)
-	// fails before we eat the archive's bandwidth.
 	timeout := updateDownloadTimeoutOrDefault(downloadTimeout)
-	manifestData, err := fetchURLBytes(assetBase+"/"+ChecksumManifestName, timeout)
-	if err != nil {
-		return "", fmt.Errorf("download checksum manifest: %w", err)
-	}
-	assetName, expectedSum, err := resolveReleaseAsset(manifestData, tag, runtime.GOOS, runtime.GOARCH)
+	assetName, expectedSum, err := fetchReleaseAsset(tag, timeout)
 	if err != nil {
 		return "", err
 	}
-	downloadURL := assetBase + "/" + assetName
+	downloadURL := releaseAssetsBase(tag) + "/" + assetName
 
 	// Buffer the archive into memory so we can verify the full SHA-256
 	// before writing anything to disk. Release archives are ~10–30 MB; the
@@ -426,20 +318,8 @@ func updateViaDownload(targetVersion string, downloadTimeout time.Duration, exeP
 	if err := os.Chmod(tmpPath, info.Mode()); err != nil {
 		return "", fmt.Errorf("chmod temp file: %w", err)
 	}
-	// A checksummed archive can still contain a stale or wrong-platform binary.
-	// Probe the staged executable before touching the working installation.
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, tmpPath, "--version")
-	cmd.WaitDelay = 2 * time.Second
-	out, err := cmd.Output()
-	if err != nil {
-		return "", fmt.Errorf("verify downloaded binary version: %w", err)
-	}
-	line, _, _ := strings.Cut(string(out), "\n")
-	fields := strings.Fields(line)
-	if len(fields) < 2 || fields[0] != "multica" || normalizeReleaseTag(fields[1]) != tag {
-		return "", fmt.Errorf("downloaded binary does not report %s: %q", tag, line)
+	if err := verifyStagedVersion(tmpPath, tag); err != nil {
+		return "", err
 	}
 
 	// Replace the original binary. On Windows this moves the running executable
