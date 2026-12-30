@@ -418,7 +418,7 @@ describe("composer text surface cursor and click-to-focus", () => {
     expect(screen.getByTestId("editor").parentElement?.className).toContain("cursor-text");
     const surface = screen.getByTestId("reply-text-surface");
     expect(surface.className).toContain("cursor-text");
-    expect(surface.className).toContain("py-2.5");
+    expect(surface.className).toContain("py-3");
     expect(surface.contains(screen.getByTestId("editor"))).toBe(true);
   });
 

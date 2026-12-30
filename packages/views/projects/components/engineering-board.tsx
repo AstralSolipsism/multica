@@ -184,11 +184,11 @@ export function EngineeringBoard({
               <>
                 <span className="shrink-0 font-medium">{t(($) => $.stage.label, { number: stageNumber })}</span>
                 <span className="min-w-0 truncate text-muted-foreground">{selected?.title || t(($) => $.stage.default, { number: stageNumber })}</span>
-                <div className="hidden h-1.5 w-28 shrink-0 overflow-hidden rounded-full bg-muted @[420px]:block" role="progressbar" aria-valuemin={0} aria-valuemax={total} aria-valuenow={closed}>
+                <div className="hidden h-1.5 w-28 shrink-0 overflow-hidden rounded-full bg-muted @[760px]:block" role="progressbar" aria-valuemin={0} aria-valuemax={total} aria-valuenow={closed}>
                   <div className="h-full bg-foreground" style={{ width: `${percent}%` }} />
                 </div>
-                <span className="truncate text-muted-foreground tabular-nums">{t(($) => $.stage.completedCount, { closed, total })}</span>
-                <Badge variant="secondary" className={cn("hidden @[560px]:inline-flex", badgeTone)}>{badgeText}</Badge>
+                <span className="truncate text-muted-foreground tabular-nums @[400px]:shrink-0">{t(($) => $.stage.completedCount, { closed, total })}</span>
+                <Badge variant="secondary" className={cn("hidden @[640px]:inline-flex", badgeTone)}>{badgeText}</Badge>
               </>
             )}
           </div>

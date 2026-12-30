@@ -366,12 +366,9 @@ function ReplyInput({
         hasAllMembersMention={triggerPreview.hasAllMembersMention} draftContent={composedContent} onActionChange={setAction} />,
     })}
     <div className="group/editor flex items-start gap-2">
-      <ActorAvatar
-        actorType={avatarType}
-        actorId={avatarId}
-        size={avatarSize}
-        className="mt-3 shrink-0"
-      />
+      <div className="mt-3 flex h-6 shrink-0 items-center">
+        <ActorAvatar actorType={avatarType} actorId={avatarId} size={avatarSize} />
+      </div>
       <div
         data-testid="reply-text-surface"
         className="flex min-w-0 flex-1 cursor-text flex-col py-3"

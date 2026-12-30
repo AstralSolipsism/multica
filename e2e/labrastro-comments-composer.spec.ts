@@ -125,8 +125,7 @@ test.describe("Comments", () => {
     const replyShell = page.getByTestId("reply-composer-shell").first();
     await replyShell.scrollIntoViewIfNeeded();
     await expect(replyShell).toBeVisible();
-    // The text surface owns the vertical padding bands around the input column
-    // (it is the py-2.5 owner since OL-998; the shell inside is cursor-text).
+    // The text surface owns the vertical padding around the input column.
     const replyShellBox = await boxOf(replyShell);
     await expectTextCursor(replyShellBox.x + 20, replyShellBox.y + replyShellBox.height / 2, "reply shell text");
     const replySurfaceShell = page.getByTestId("reply-text-surface");
