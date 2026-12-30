@@ -253,7 +253,7 @@ describe("buildThinkingEntries", () => {
       LABELS,
     );
 
-    expect(entries.map((entry) => entry.kind === "narration" || entry.kind === "error" ? entry.kind : entry.label)).toEqual([
+    expect(entries.map((entry) => "label" in entry ? entry.label : entry.kind)).toEqual([
       "Skill · review",
       "Read .../src/app.ts",
       "MCP · docs / search · release",
@@ -279,7 +279,7 @@ describe("buildThinkingEntries", () => {
       LABELS,
     );
 
-    expect(entries.map((entry) => entry.kind === "narration" || entry.kind === "error" ? entry.kind : entry.label)).toEqual([
+    expect(entries.map((entry) => "label" in entry ? entry.label : entry.kind)).toEqual([
       "Read .../src/visible.ts",
       "Read",
     ]);
@@ -298,7 +298,7 @@ describe("buildThinkingEntries", () => {
       LABELS,
     );
 
-    expect(entries.map((entry) => entry.kind === "narration" || entry.kind === "error" ? entry.kind : entry.label)).toEqual([
+    expect(entries.map((entry) => "label" in entry ? entry.label : entry.kind)).toEqual([
       "Read .../src/visible.ts",
       "MCP · docs / read_file · b.ts",
       "MCP · git / read_file · c.ts",
@@ -375,5 +375,18 @@ describe("buildThinkingEntries", () => {
         }),
       ],
     });
+  });
+
+  it("lists a runtime notice as its own entry without counting it as a step", () => {
+    const { entries, stepCount } = buildThinkingEntries(
+      [
+        { seq: 1, type: "notice", content: "Warning: MCP server docs failed to start.\n\n" },
+        { seq: 2, type: "thinking", content: "Looking" },
+      ],
+      LABELS,
+    );
+
+    expect(entries[0]).toMatchObject({ kind: "notice", seq: 1 });
+    expect(stepCount).toBe(1);
   });
 });

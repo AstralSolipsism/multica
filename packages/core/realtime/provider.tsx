@@ -186,7 +186,7 @@ export function WSProvider({
   useRealtimeSync(wsClient, stores, onToast);
 
   // Keeps this workspace's local search index attached and caught up.
-  useLocalSearchIndexSync(wsClient, user?.id ?? null, wsId, wsSlug);
+  useLocalSearchIndexSync(wsClient, user?.id ?? null, wsId, wsSlug, isGuest);
 
   // YSK event handling runs through the single onAny handler; reconnect is the
   // one lifecycle seam that needs the client (events may have been missed).

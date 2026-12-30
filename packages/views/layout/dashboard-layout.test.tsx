@@ -4,9 +4,14 @@ import { render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("@multica/core/paths", () => ({ useCurrentWorkspace: () => null }));
+vi.mock("../projects/components/project-chat-activity", () => ({
+  ProjectActivityProvider: ({ children }: { children: React.ReactNode }) => children,
+}));
+vi.mock("./preference-save-failure-toast", () => ({ PreferenceSaveFailureToast: () => null }));
 vi.mock("./dashboard-guard", () => ({
   DashboardGuard: ({ children }: { children: React.ReactNode }) => <>{children}</>,
 }));
+vi.mock("../run-verification", () => ({ HeldRunsNotice: () => null }));
 vi.mock("./bottom-bar", () => ({ AppBottomBar: () => null }));
 vi.mock("@multica/ui/components/ui/sidebar", () => ({
   SidebarProvider: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,

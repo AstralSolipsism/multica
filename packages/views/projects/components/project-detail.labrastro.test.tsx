@@ -72,7 +72,7 @@ vi.mock("@multica/core/workspace/hooks", () => ({ useActorName: () => ({ getActo
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: mocks.toastError } }));
 vi.mock("react-resizable-panels", () => ({
   useDefaultLayout: () => ({ defaultLayout: mocks.defaultLayout, onLayoutChanged: mocks.onLayoutChanged }),
-  usePanelRef: () => ({ current: { isCollapsed: () => false, expand: vi.fn(), collapse: vi.fn() } }),
+  usePanelRef: () => React.useRef({ isCollapsed: () => false, expand: vi.fn(), collapse: vi.fn() }),
 }));
 vi.mock("@multica/ui/hooks/use-mobile", () => ({
   useIsCompact: () => false,
@@ -165,28 +165,12 @@ vi.mock("../../issues/surface/issue-surface", () => ({
     renderHeader?: (ctx: { controller: unknown }) => React.ReactNode;
   }) => {
     mocks.issueSurfaceModes = modes;
-    return <>{renderHeader?.({ controller: {} })}</>;
+    return <ViewStoreProvider store={getIssueSurfaceViewStore(issueScopeKey({ type: "project", projectId: PROJECT.id }))}>{renderHeader?.({ controller: {} })}</ViewStoreProvider>;
   },
 }));
 vi.mock("../../issue-views/view-header", () => ({
   IssueViewHeader: ({ baseMenu, afterTitle, trailing }: { baseMenu?: React.ReactNode; afterTitle?: React.ReactNode; trailing?: React.ReactNode }) =>
     <header>{baseMenu}{afterTitle}{trailing}</header>,
-}));
-vi.mock("../../layout/animated-right-sidebar", () => ({
-  AnimatedRightSidebar: ({ children, open }: { children: React.ReactNode; open: boolean }) => (
-    <aside data-open={String(open)}>{children}</aside>
-  ),
-  getAnimatedRightSidebarInitialOpen: (defaultOpen: boolean, layout?: Record<string, number>) =>
-    (typeof layout?.sidebar === "number" ? layout.sidebar > 0 : defaultOpen),
-  rightSidebarPanelMotionProps: {}, useRightSidebarShortcut: vi.fn(),
-  useAnimatedRightSidebarState: (initialOpen: boolean) => {
-    const [open, setOpen] = React.useState(initialOpen);
-    return {
-      open, visualOpen: open, motionEnabled: false,
-      beginToggle: setOpen,
-      handleResize: (size: { asPercentage: number; inPixels: number }) => setOpen(size.asPercentage > 0 || size.inPixels > 0),
-    };
-  },
 }));
 
 const PROJECT: Project = {
@@ -372,7 +356,8 @@ describe("Lead project engineering", () => {
     const view = IssueViewSchema.parse({ id: "artwork" });
     qc.setQueryData(issueViewListOptions("workspace-1", scope).queryKey, [view]);
     const saved = getIssueSurfaceViewStore(savedViewItemId(view.id));
-    await renderWorkbench("tab=issues");
+    saveWorkbenchTab(PROJECT.id, "issues");
+    await renderWorkbench();
     expect(screen.queryByRole("button", { name: "Remove Milestone filter" })).toBeNull();
     expect(screen.getByTestId("project-workbench-issues-filter-btn")).not.toHaveTextContent("0");
     fireEvent.click(screen.getByTestId("project-workbench-expand-btn"));
@@ -470,10 +455,20 @@ describe("ProjectDetail engineering shell", () => {
     await waitFor(() => expect(mocks.replace).toHaveBeenCalledWith("/test-workspace/projects/project-1?tab=overview"));
   });
 
-  it("mounts the existing Wiki for an enabled deep link", async () => {
+  it.each([
+    ["tab=wiki&page=architecture&section=intro", "engineering-baseline-wiki"],
+    ["tab=star_map&focus=issue-1", "project-star-map"],
+  ])("can collapse the sidebar after returning to Overview from %s", async (search, page) => {
     mocks.engineering = engineeringResponse(true);
-    renderProjectDetail("tab=wiki&page=architecture&section=intro");
-    expect(await screen.findByTestId("engineering-baseline-wiki")).toBeInTheDocument();
+    const view = renderProjectDetail(search);
+    expect(await screen.findByTestId(page)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Toggle right sidebar" })).toBeNull();
+
+    view.navigate("tab=overview");
+    const toggle = await screen.findByRole("button", { name: "Toggle right sidebar" });
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
   });
 
   it("preserves and retries a Wiki deep link when the config request fails", async () => {
@@ -504,30 +499,28 @@ describe("ProjectDetail engineering shell", () => {
     mocks.defaultLayout = { content: 100, sidebar: 0 };
     const view = renderProjectDetail("tab=overview");
     expect(await screen.findByTestId("engineering-board")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Toggle right sidebar" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Toggle right sidebar" })).toHaveAttribute("aria-expanded", "false");
     expect(view.container.querySelector('[data-panel-id="sidebar"]')).toHaveAttribute("data-default-size", "0");
-    expect(screen.getByRole("complementary")).toHaveAttribute("data-open", "false");
     const overviewSection = view.container.querySelector("[data-project-engineering-overview]");
     expect(overviewSection).not.toBeNull();
     expect(overviewSection?.className).not.toContain("h-[620px]");
 
     view.navigate("tab=wiki");
     expect(await screen.findByTestId("engineering-baseline-wiki")).toBeInTheDocument();
-    expect(screen.queryByRole("complementary")).not.toBeInTheDocument();
+    expect(view.container.querySelector('[data-panel-id="sidebar"]')).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Toggle right sidebar" })).not.toBeInTheDocument();
     expect(mocks.onLayoutChanged).not.toHaveBeenCalled();
 
     view.navigate("tab=star_map");
     expect(await screen.findByTestId("project-star-map")).toBeInTheDocument();
-    expect(screen.queryByRole("complementary")).not.toBeInTheDocument();
+    expect(view.container.querySelector('[data-panel-id="sidebar"]')).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Toggle right sidebar" })).not.toBeInTheDocument();
     expect(mocks.onLayoutChanged).not.toHaveBeenCalled();
 
     view.navigate("tab=overview");
     expect(await screen.findByTestId("engineering-board")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Toggle right sidebar" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Toggle right sidebar" })).toHaveAttribute("aria-expanded", "false");
     expect(view.container.querySelector('[data-panel-id="sidebar"]')).toHaveAttribute("data-default-size", "0");
-    expect(screen.getByRole("complementary")).toHaveAttribute("data-open", "false");
     expect(mocks.onLayoutChanged).not.toHaveBeenCalled();
   });
 

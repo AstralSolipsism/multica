@@ -87,7 +87,7 @@ function SkillRowButton({
       aria-pressed={selected}
       style={depth > 0 ? { paddingLeft: `${depth * 14 + 10}px` } : undefined}
       className={cn(
-        "flex w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-left transition-colors",
+        "flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left transition-colors",
         selected ? "bg-accent" : "hover:bg-accent/50",
       )}
     >

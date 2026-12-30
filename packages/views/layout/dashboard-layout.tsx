@@ -3,10 +3,12 @@
 import { lazy, Suspense, useMemo, type ReactNode } from "react";
 import { useV1LayoutOverride } from "@multica/core/navigation";
 import { useCurrentWorkspace } from "@multica/core/paths";
+import { ProjectActivityProvider } from "../projects/components/project-chat-activity";
 import { SidebarProvider } from "@multica/ui/components/ui/sidebar";
 import { cn } from "@multica/ui/lib/utils";
 import { IssueImpactPreview, IssueStatusText, ReleaseWarnings } from "../issues/components/issue-engineering";
 import { WorkspaceTrialNotices } from "../billing/trial-notices";
+import { HeldRunsNotice } from "../run-verification";
 import { AppearanceSync } from "../common/appearance-sync";
 import { ModalRegistry } from "../modals/registry";
 import { SourceBackfillModal } from "../onboarding";
@@ -28,6 +30,7 @@ import { V1CompactNavSheet, V1Sidebar } from "./v1-sidebar";
 import { WorkspacePresencePrefetch } from "./workspace-presence-prefetch";
 import { AppShellSkeleton } from "./workspace-loader";
 import { GlobalShortcuts } from "./global-shortcuts";
+import { PreferenceSaveFailureToast } from "./preference-save-failure-toast";
 
 const ImpactPreview = lazy(() => import("../projects/components/wiki/engineering-impact-preview-drawer")
   .then(module => ({ default: module.ImpactPreviewDrawer })));
@@ -121,6 +124,7 @@ function DashboardShellBody({
     <AppShellProvider v1Enabled={v1Enabled} workspaceV1={workspaceV1}>
       <ShellRouteDataPrefetch>
         <GlobalShortcuts />
+        <PreferenceSaveFailureToast />
         <WorkspacePresencePrefetch />
         {v1Enabled ? (
           <>
@@ -138,6 +142,7 @@ function DashboardShellBody({
             <NavigationProgress />
             <YouShouldKnowProvider>
               <WorkspaceTrialNotices />
+              <HeldRunsNotice />
               {children}
             </YouShouldKnowProvider>
             <ModalRegistry />
@@ -172,9 +177,11 @@ function DashboardShellFrame({
       )}
     >
       <ReleaseWarnings workspaceId={workspace?.id} />
-      <DashboardShellBody extra={extra} v1Enabled={v1Enabled} workspaceV1={workspaceV1}>
-        {children}
-      </DashboardShellBody>
+      <ProjectActivityProvider>
+        <DashboardShellBody extra={extra} v1Enabled={v1Enabled} workspaceV1={workspaceV1}>
+          {children}
+        </DashboardShellBody>
+      </ProjectActivityProvider>
     </SidebarProvider>
   );
 }

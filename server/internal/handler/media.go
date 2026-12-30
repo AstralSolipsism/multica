@@ -138,14 +138,14 @@ func (h *Handler) CreateMediaJob(w http.ResponseWriter, r *http.Request) {
 	// The job is claimable now: wake the workspace's media workers instead
 	// of letting the claim wait out their idle backoff.
 	h.notifyMediaAvailable(uuidToString(ws))
-	writeJSON(w, 202, h.mediaJobResponse(r, job))
+	writeJSON(w, 202, h.mediaJobResponse(r, h.Queries, job))
 }
 
-func (h *Handler) mediaJobResponse(r *http.Request, job db.MediaJob) protocol.MediaJob {
+func (h *Handler) mediaJobResponse(r *http.Request, q *db.Queries, job db.MediaJob) protocol.MediaJob {
 	result := protocol.MediaJob{ID: uuidToString(job.ID), State: job.State, RuntimeID: uuidToString(job.RuntimeID), Error: job.Error, ExpiresAt: job.ExpiresAt.Time}
 	_ = json.Unmarshal(job.Request, &result.Request)
 	if job.AttachmentID.Valid && job.State == "completed" {
-		if att, err := h.Queries.GetAttachment(r.Context(), db.GetAttachmentParams{ID: job.AttachmentID, WorkspaceID: job.WorkspaceID}); err == nil {
+		if att, err := q.GetAttachment(r.Context(), db.GetAttachmentParams{ID: job.AttachmentID, WorkspaceID: job.WorkspaceID}); err == nil {
 			out := h.attachmentToResponse(att, attachmentURLModeFromRequest(r))
 			result.AttachmentID, result.MarkdownURL = out.ID, out.MarkdownURL
 			label := strings.NewReplacer("\\", "\\\\", "[", "\\[", "]", "\\]", "(", "\\(", ")", "\\)").Replace(att.Filename)
@@ -185,7 +185,7 @@ func (h *Handler) GetMediaJob(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	writeJSON(w, 200, h.mediaJobResponse(r, job))
+	writeJSON(w, 200, h.mediaJobResponse(r, h.Queries, job))
 }
 
 func (h *Handler) CancelMediaJob(w http.ResponseWriter, r *http.Request) {
@@ -208,7 +208,7 @@ func (h *Handler) CancelMediaJob(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 500, "cancel failed")
 		return
 	}
-	writeJSON(w, 200, h.mediaJobResponse(r, job))
+	writeJSON(w, 200, h.mediaJobResponse(r, h.Queries, job))
 }
 
 func (h *Handler) ClaimMediaJob(w http.ResponseWriter, r *http.Request) {
@@ -236,7 +236,9 @@ func (h *Handler) ClaimMediaJob(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 500, "claim failed")
 		return
 	}
-	if !h.requireDaemonRuntimeAuthorized(w, r, uuidToString(rt.WorkspaceID), rt.DaemonID, rt.OwnerID, "runtime not found") {
+	access := *h
+	access.Queries, access.DB = q, tx
+	if !access.requireDaemonRuntimeAuthorized(w, r, uuidToString(rt.WorkspaceID), rt.DaemonID, rt.OwnerID, "runtime not found") {
 		return
 	}
 	// The daemon has one serial worker per runtime. Another claim means the
@@ -294,8 +296,6 @@ func (h *Handler) ClaimMediaJob(w http.ResponseWriter, r *http.Request) {
 		if selected == nil {
 			continue
 		}
-		access := *h
-		access.Queries = q
 		visible, err := access.mediaInputsVisible(r.Context(), job, rt)
 		if err != nil {
 			writeError(w, 500, "resolve media input access failed")
@@ -315,7 +315,7 @@ func (h *Handler) ClaimMediaJob(w http.ResponseWriter, r *http.Request) {
 			writeError(w, 500, "claim failed")
 			return
 		}
-		writeJSON(w, 200, protocol.MediaClaimResponse{Assignment: &protocol.MediaAssignment{Job: h.mediaJobResponse(r, job), Attempt: attempt, Token: token}})
+		writeJSON(w, 200, protocol.MediaClaimResponse{Assignment: &protocol.MediaAssignment{Job: h.mediaJobResponse(r, h.Queries, job), Attempt: attempt, Token: token}})
 		return
 	}
 	if tx.Commit(r.Context()) != nil {
@@ -360,7 +360,7 @@ func (h *Handler) ReportMediaJob(w http.ResponseWriter, r *http.Request) {
 	}
 	// Receipts are idempotent. A transport retry cannot requeue an old attempt.
 	if job.State != "running" {
-		writeJSON(w, 200, h.mediaJobResponse(r, job))
+		writeJSON(w, 200, h.mediaJobResponse(r, q, job))
 		return
 	}
 	state, message := "failed", req.Error
@@ -401,5 +401,5 @@ func (h *Handler) ReportMediaJob(w http.ResponseWriter, r *http.Request) {
 		// wake the workers so the takeover does not wait out a backoff.
 		h.notifyMediaAvailable(uuidToString(rt.WorkspaceID))
 	}
-	writeJSON(w, 200, h.mediaJobResponse(r, job))
+	writeJSON(w, 200, h.mediaJobResponse(r, h.Queries, job))
 }

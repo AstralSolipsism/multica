@@ -18,7 +18,7 @@ import { Box, ChevronUp, LocateFixed, Pause, Play, RotateCcw, X } from "@multica
 import { copyText } from "@multica/ui/lib/clipboard";
 import { cn } from "@multica/ui/lib/utils";
 import { ShortcutKeycaps } from "../common/shortcut-keycaps";
-import { useT } from "../i18n";
+import { useLocale, useT } from "../i18n";
 import {
   INLINE_BLOB_GC_MS, recoverFailedPreview, retryAttachmentPreview, useResignedInlineMedia,
 } from "./hooks/use-inline-media-url";
@@ -105,6 +105,7 @@ function useGlbArrayBuffer({
 export default function LabrastroGlbViewer(props: LabrastroGlbViewerProps) {
   const { filename, loading, renderFallback } = props;
   const { t } = useT("editor");
+  const locale = useLocale();
   const containerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const markerRef = useRef<HTMLDivElement>(null);
@@ -256,7 +257,7 @@ export default function LabrastroGlbViewer(props: LabrastroGlbViewerProps) {
         <div className="pointer-events-none absolute inset-0 flex flex-col justify-between p-3 @max-3xl/stage:p-2">
           <div className="flex min-w-0 items-start justify-between gap-2">
             <div className={cn(GLASS_CLASS, "inline-flex h-7 items-center gap-2 rounded-full px-3 text-caption whitespace-nowrap tabular-nums text-muted-foreground")}>
-              <span><strong className="font-medium text-foreground">{modelInfo.triangles.toLocaleString()}</strong> {t(($) => $.attachment.glb_triangles)}</span>
+              <span><strong className="font-medium text-foreground">{modelInfo.triangles.toLocaleString(locale)}</strong> {t(($) => $.attachment.glb_triangles)}</span>
               <i className="size-0.5 rounded-full bg-faint-foreground" aria-hidden />
               <span>{modelInfo.clips.length > 0
                 ? <><strong className="font-medium text-foreground">{modelInfo.clips.length}</strong> {t(($) => $.attachment.glb_clips)}</>
@@ -291,7 +292,7 @@ export default function LabrastroGlbViewer(props: LabrastroGlbViewerProps) {
             {pick && (
               <div className={cn(GLASS_CLASS, "flex max-w-full animate-in fade-in-0 slide-in-from-bottom-1.5 items-center gap-0.5 rounded-lg p-0.75 duration-200 ease-ui-out motion-reduce:animate-none @max-3xl/stage:w-full @max-3xl/stage:flex-wrap @max-3xl/stage:gap-1.5 @max-3xl/stage:p-1.5")}>
                 <LocateFixed className="h-4 w-7 shrink-0 text-brand @max-3xl/stage:hidden" />
-                <div className="flex items-center gap-3.5 pr-2.5 pl-0.5 font-mono text-label font-medium whitespace-nowrap tabular-nums @max-3xl/stage:flex-[1_0_100%] @max-3xl/stage:justify-between @max-3xl/stage:gap-1.5 @max-3xl/stage:px-1.5 @max-3xl/stage:pt-0.5 @max-3xl/stage:pb-0">
+                <div className="flex items-center gap-3 pr-2.5 pl-0.5 font-mono text-label font-medium whitespace-nowrap tabular-nums @max-3xl/stage:flex-[1_0_100%] @max-3xl/stage:justify-between @max-3xl/stage:gap-1.5 @max-3xl/stage:px-1.5 @max-3xl/stage:pt-0.5 @max-3xl/stage:pb-0">
                   {pick.map((value, index) => (
                     <span className="inline-flex gap-1.25" key={index}>
                       <span className="text-muted-foreground">{"XYZ"[index]}</span>{formatGlbCoordinate(value)}

@@ -724,7 +724,7 @@ function EmptyNotice({
     <div
       role="note"
       className={cn(
-        "flex gap-2.5 rounded-lg bg-muted p-3 text-body text-muted-foreground",
+        "flex gap-2 rounded-lg bg-muted p-3 text-body text-muted-foreground",
         compact && "items-center px-3 py-2",
         className,
       )}

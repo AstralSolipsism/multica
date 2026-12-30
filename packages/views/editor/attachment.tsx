@@ -384,6 +384,22 @@ export function Attachment({
     (attachmentIdFromDownloadURL(attachment.url) !== undefined ||
       attachmentIdFromLocalUploadURL(attachment.url) !== undefined ||
       attachmentIdFromStorageURL(attachment.url, cdnDomain) !== undefined);
+  // An image that reaches the reader without a pixel size keeps one box for as
+  // long as it is mounted: loading, failing, or a record that arrives later (a
+  // streamed reply gets its attachments when it settles) must not move the text
+  // around it. A chosen display width alone does not give the height, so it
+  // only sets the width of that box. An editor lets the image find its own
+  // shape, to resize it.
+  const imageKey = attachment.kind === "url" ? attachment.url : attachment.attachment.id;
+  const [boxedKey, setBoxedKey] = useState<string | null>(null);
+  const lacksSize = !(state.width && state.height);
+  if (
+    kind === "image" && lacksSize && !editable && !state.uploading && !awaitingRecord &&
+    boxedKey !== imageKey
+  ) {
+    setBoxedKey(imageKey);
+  }
+  const boxed = !editable && boxedKey === imageKey;
   // The picked URL may still be the auth-gated API endpoint (reopened drafts
   // whose persisted record has no signed download_url). Upgrade it to a
   // freshly signed URL on clients that can't load the endpoint natively, or —
@@ -525,8 +541,9 @@ export function Attachment({
           linkUrl={shareUrl}
           alt={state.filename}
           uploading={state.uploading}
-          width={state.width}
-          height={state.height}
+          width={boxed ? undefined : state.width}
+          height={boxed ? undefined : state.height}
+          boxed={boxed}
           displayWidth={state.displayWidth}
           caption={state.caption}
           editable={editable}
@@ -639,6 +656,8 @@ interface ImageAttachmentViewProps {
   uploading: boolean;
   width?: number;
   height?: number;
+  /** Pixel size unknown: hold the fixed box, whatever loads into it. */
+  boxed?: boolean;
   displayWidth?: number;
   caption?: string;
   editable?: boolean;
@@ -668,6 +687,7 @@ function ImageAttachmentView({
   uploading,
   width,
   height,
+  boxed,
   displayWidth,
   caption,
   editable = false,
@@ -851,7 +871,7 @@ function ImageAttachmentView({
   const activeWidth = failed ? undefined : (dragState?.width ?? displayWidth);
   const clickable = !editable && !uploading && !failed;
   const sized = !!width && !!height && !failed;
-  const pending = !loaded && !failed && !sized && !activeWidth;
+  const pending = !failed && (boxed || (!loaded && !sized && !activeWidth));
   const sizeStyle: CSSProperties | undefined = (() => {
     const vars: Record<string, string> = {};
     if (sized) {
@@ -886,6 +906,8 @@ function ImageAttachmentView({
         data-sized={sized || undefined}
         data-display-sized={activeWidth ? "" : undefined}
         data-pending={pending || undefined}
+        data-boxed={(!failed && boxed) || undefined}
+        data-failed={failed || undefined}
         data-error={failed || undefined}
         data-loading={!loaded && !failed ? true : undefined}
         style={sizeStyle}

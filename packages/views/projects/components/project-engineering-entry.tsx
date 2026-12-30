@@ -87,6 +87,10 @@ const RETIRED_PARAMS = ["stage", "group", "feed"] as const;
 export function cleanProjectTabParams(params: URLSearchParams, next: ProjectTab | "chat"): URLSearchParams {
   const cleaned = new URLSearchParams(params);
   if (next !== "overview") cleaned.delete("milestone");
+  if (next === "wiki" || next === "star_map") {
+    for (const key of ["chat", "alert", "layout", "mode"]) cleaned.delete(key);
+    if (params.get("tab") !== "wiki") cleaned.delete("view");
+  }
   if (next !== "wiki") for (const key of WIKI_PARAMS) cleaned.delete(key);
   if (next !== "star_map") for (const key of STAR_MAP_PARAMS) cleaned.delete(key);
   for (const key of RETIRED_PARAMS) cleaned.delete(key);

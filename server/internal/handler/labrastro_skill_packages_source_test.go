@@ -102,7 +102,11 @@ func TestLabrastroMarkdownParagraphLimitResponses(t *testing.T) {
 			fx := labrastroPackageDBFixture(t)
 			const header = "---\nname: demo\n---\n"
 			files := map[string]string{"skills/demo/SKILL.md": header + "[guide](../../references/guide.md)"}
-			files[file] = strings.Repeat("[x]:a\n", (maxImportFileSize-len(header))/6)
+			limit := maxImportFileSize
+			if file == "skills/demo/SKILL.md" {
+				limit = maxImportSkillMdSize
+			}
+			files[file] = strings.Repeat("[x]:a\n", (limit-len(header))/6)
 			location := "at line 1 "
 			if file == "skills/demo/SKILL.md" {
 				files[file] = header + files[file]

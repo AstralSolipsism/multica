@@ -336,6 +336,16 @@ type Attachment struct {
 	BaselineRevisionID pgtype.UUID        `json:"baseline_revision_id"`
 }
 
+type AuthLoginChallenge struct {
+	TokenHash   string             `json:"token_hash"`
+	UserID      pgtype.UUID        `json:"user_id"`
+	FirstFactor string             `json:"first_factor"`
+	Attempts    int32              `json:"attempts"`
+	ExpiresAt   pgtype.Timestamptz `json:"expires_at"`
+	ConsumedAt  pgtype.Timestamptz `json:"consumed_at"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+}
+
 type Autopilot struct {
 	ID                  pgtype.UUID        `json:"id"`
 	WorkspaceID         pgtype.UUID        `json:"workspace_id"`
@@ -354,6 +364,7 @@ type Autopilot struct {
 	ProjectID           pgtype.UUID        `json:"project_id"`
 	PauseReason         pgtype.Text        `json:"pause_reason"`
 	TargetChatSessionID pgtype.UUID        `json:"target_chat_session_id"`
+	QuietHours          []byte             `json:"quiet_hours"`
 }
 
 type AutopilotCollaborator struct {
@@ -458,15 +469,29 @@ type AutopilotTrigger struct {
 	ScheduleChangedAt pgtype.Timestamptz `json:"schedule_changed_at"`
 }
 
-type ChannelBindingToken struct {
-	TokenHash      string             `json:"token_hash"`
-	WorkspaceID    pgtype.UUID        `json:"workspace_id"`
-	InstallationID pgtype.UUID        `json:"installation_id"`
-	ChannelType    string             `json:"channel_type"`
-	ChannelUserID  string             `json:"channel_user_id"`
+type BrowserPush struct {
+	Endpoint       string             `json:"endpoint"`
+	UserID         pgtype.UUID        `json:"user_id"`
+	LoginID        string             `json:"login_id"`
+	P256dh         string             `json:"p256dh"`
+	AuthSecret     string             `json:"auth_secret"`
+	ApplicationKey string             `json:"application_key"`
 	ExpiresAt      pgtype.Timestamptz `json:"expires_at"`
-	ConsumedAt     pgtype.Timestamptz `json:"consumed_at"`
-	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+	FocusedTab     string             `json:"focused_tab"`
+	FocusedUntil   pgtype.Timestamptz `json:"focused_until"`
+	Classic        bool               `json:"classic"`
+}
+
+type ChannelBindingToken struct {
+	TokenHash       string             `json:"token_hash"`
+	WorkspaceID     pgtype.UUID        `json:"workspace_id"`
+	InstallationID  pgtype.UUID        `json:"installation_id"`
+	ChannelType     string             `json:"channel_type"`
+	ChannelUserID   string             `json:"channel_user_id"`
+	ExpiresAt       pgtype.Timestamptz `json:"expires_at"`
+	ConsumedAt      pgtype.Timestamptz `json:"consumed_at"`
+	CreatedAt       pgtype.Timestamptz `json:"created_at"`
+	ChannelUserName string             `json:"channel_user_name"`
 }
 
 type ChannelChatContextGeneration struct {
@@ -642,12 +667,13 @@ type ChannelUserBinding struct {
 }
 
 type ChatDraftRestore struct {
-	ID            pgtype.UUID        `json:"id"`
-	ChatSessionID pgtype.UUID        `json:"chat_session_id"`
-	TaskID        pgtype.UUID        `json:"task_id"`
-	Content       string             `json:"content"`
-	AttachmentIds []pgtype.UUID      `json:"attachment_ids"`
-	CreatedAt     pgtype.Timestamptz `json:"created_at"`
+	ID              pgtype.UUID        `json:"id"`
+	ChatSessionID   pgtype.UUID        `json:"chat_session_id"`
+	TaskID          pgtype.UUID        `json:"task_id"`
+	Content         string             `json:"content"`
+	AttachmentIds   []pgtype.UUID      `json:"attachment_ids"`
+	CreatedAt       pgtype.Timestamptz `json:"created_at"`
+	QuotedMessageID pgtype.UUID        `json:"quoted_message_id"`
 }
 
 type ChatMessage struct {
@@ -670,6 +696,7 @@ type ChatMessage struct {
 	ChannelOutboundMessageIds     []string           `json:"channel_outbound_message_ids"`
 	ChannelTypingSettled          bool               `json:"channel_typing_settled"`
 	WakeupID                      pgtype.UUID        `json:"wakeup_id"`
+	QuotedMessageID               pgtype.UUID        `json:"quoted_message_id"`
 }
 
 type ChatPinnedAgent struct {
@@ -705,6 +732,7 @@ type ChatSession struct {
 	RollingSummaryCursorID  pgtype.UUID        `json:"rolling_summary_cursor_id"`
 	RollingSummaryUpdatedAt pgtype.Timestamptz `json:"rolling_summary_updated_at"`
 	SessionRolloverAt       pgtype.Timestamptz `json:"session_rollover_at"`
+	IsProjectChannel        bool               `json:"is_project_channel"`
 }
 
 type ChatSessionAgentState struct {
@@ -1093,18 +1121,19 @@ type EntitlementFeatureAttempt struct {
 }
 
 type EntitlementLimitOverage struct {
-	WorkspaceID     pgtype.UUID        `json:"workspace_id"`
-	Gate            string             `json:"gate"`
-	PeriodStart     pgtype.Timestamptz `json:"period_start"`
-	PeriodEnd       pgtype.Timestamptz `json:"period_end"`
-	LimitValue      int64              `json:"limit_value"`
-	PeakUsage       int64              `json:"peak_usage"`
-	ObservedCount   int64              `json:"observed_count"`
-	EnforcedCount   int64              `json:"enforced_count"`
-	FirstExceededAt pgtype.Timestamptz `json:"first_exceeded_at"`
-	LastExceededAt  pgtype.Timestamptz `json:"last_exceeded_at"`
-	CreatedAt       pgtype.Timestamptz `json:"created_at"`
-	UpdatedAt       pgtype.Timestamptz `json:"updated_at"`
+	WorkspaceID             pgtype.UUID        `json:"workspace_id"`
+	Gate                    string             `json:"gate"`
+	PeriodStart             pgtype.Timestamptz `json:"period_start"`
+	PeriodEnd               pgtype.Timestamptz `json:"period_end"`
+	LimitValue              int64              `json:"limit_value"`
+	PeakUsage               int64              `json:"peak_usage"`
+	ObservedCount           int64              `json:"observed_count"`
+	EnforcedCount           int64              `json:"enforced_count"`
+	FirstExceededAt         pgtype.Timestamptz `json:"first_exceeded_at"`
+	LastExceededAt          pgtype.Timestamptz `json:"last_exceeded_at"`
+	CreatedAt               pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt               pgtype.Timestamptz `json:"updated_at"`
+	RejectionNotifiedLimits []int64            `json:"rejection_notified_limits"`
 }
 
 type Feedback struct {
@@ -1226,6 +1255,8 @@ type InboxItem struct {
 	SnoozedUntil  pgtype.Timestamptz `json:"snoozed_until"`
 	SnoozedAt     pgtype.Timestamptz `json:"snoozed_at"`
 	ReturnedAt    pgtype.Timestamptz `json:"returned_at"`
+	SettledAt     pgtype.Timestamptz `json:"settled_at"`
+	ResultAt      pgtype.Timestamptz `json:"result_at"`
 }
 
 type InstanceTelemetryState struct {
@@ -1272,6 +1303,7 @@ type Issue struct {
 	DuplicateOfIssueID  pgtype.UUID        `json:"duplicate_of_issue_id"`
 	RequesterUserID     pgtype.UUID        `json:"requester_user_id"`
 	DescriptionRevision int64              `json:"description_revision"`
+	StatusChangedAt     pgtype.Timestamptz `json:"status_changed_at"`
 }
 
 type IssueBaselineClauseBinding struct {
@@ -1301,15 +1333,18 @@ type IssueBlocker struct {
 }
 
 type IssueChildEvent struct {
-	ID           pgtype.UUID        `json:"id"`
-	WorkspaceID  pgtype.UUID        `json:"workspace_id"`
-	ParentID     pgtype.UUID        `json:"parent_id"`
-	ChildID      pgtype.UUID        `json:"child_id"`
-	Kind         string             `json:"kind"`
-	SourceTaskID pgtype.UUID        `json:"source_task_id"`
-	CreatedAt    pgtype.Timestamptz `json:"created_at"`
-	ClaimedAt    pgtype.Timestamptz `json:"claimed_at"`
-	ProcessedAt  pgtype.Timestamptz `json:"processed_at"`
+	ID             pgtype.UUID        `json:"id"`
+	WorkspaceID    pgtype.UUID        `json:"workspace_id"`
+	ParentID       pgtype.UUID        `json:"parent_id"`
+	ChildID        pgtype.UUID        `json:"child_id"`
+	Kind           string             `json:"kind"`
+	SourceTaskID   pgtype.UUID        `json:"source_task_id"`
+	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+	ClaimedAt      pgtype.Timestamptz `json:"claimed_at"`
+	ProcessedAt    pgtype.Timestamptz `json:"processed_at"`
+	ActorType      pgtype.Text        `json:"actor_type"`
+	ActorID        pgtype.UUID        `json:"actor_id"`
+	PreviousStatus pgtype.Text        `json:"previous_status"`
 }
 
 type IssueContractAssemblyReceipt struct {
@@ -1448,6 +1483,16 @@ type IssueNotifySweepState struct {
 	AfterPendingSince pgtype.Timestamptz `json:"after_pending_since"`
 	AfterIssueID      pgtype.UUID        `json:"after_issue_id"`
 	UpdatedAt         pgtype.Timestamptz `json:"updated_at"`
+}
+
+type IssuePendingReport struct {
+	IssueID       pgtype.UUID        `json:"issue_id"`
+	CommentID     pgtype.UUID        `json:"comment_id"`
+	WorkspaceID   pgtype.UUID        `json:"workspace_id"`
+	RequestTaskID pgtype.UUID        `json:"request_task_id"`
+	OwedByTaskID  pgtype.UUID        `json:"owed_by_task_id"`
+	ReplyPosted   bool               `json:"reply_posted"`
+	CreatedAt     pgtype.Timestamptz `json:"created_at"`
 }
 
 type IssuePrAutomation struct {
@@ -1657,43 +1702,44 @@ type IssueViewPreference struct {
 }
 
 type IssueWakeup struct {
-	ID              pgtype.UUID        `json:"id"`
-	WorkspaceID     pgtype.UUID        `json:"workspace_id"`
-	IssueID         pgtype.UUID        `json:"issue_id"`
-	AgentID         pgtype.UUID        `json:"agent_id"`
-	CreatedBy       pgtype.UUID        `json:"created_by"`
-	SourceTaskID    pgtype.UUID        `json:"source_task_id"`
-	ParentCommentID pgtype.UUID        `json:"parent_comment_id"`
-	Instruction     string             `json:"instruction"`
-	Kind            string             `json:"kind"`
-	Mode            string             `json:"mode"`
-	EventTypes      []string           `json:"event_types"`
-	FilterAgentID   pgtype.UUID        `json:"filter_agent_id"`
-	FilterTaskID    pgtype.UUID        `json:"filter_task_id"`
-	IntervalSeconds pgtype.Int8        `json:"interval_seconds"`
-	CronExpression  pgtype.Text        `json:"cron_expression"`
-	Timezone        string             `json:"timezone"`
-	NextFireAt      pgtype.Timestamptz `json:"next_fire_at"`
-	Enabled         bool               `json:"enabled"`
-	DisabledAt      pgtype.Timestamptz `json:"disabled_at"`
-	Revision        int64              `json:"revision"`
-	LastTaskID      pgtype.UUID        `json:"last_task_id"`
-	LastError       pgtype.Text        `json:"last_error"`
-	CreatedAt       pgtype.Timestamptz `json:"created_at"`
-	UpdatedAt       pgtype.Timestamptz `json:"updated_at"`
-	FilterActorType pgtype.Text        `json:"filter_actor_type"`
-	FilterActorID   pgtype.UUID        `json:"filter_actor_id"`
-	ExpiresAt       pgtype.Timestamptz `json:"expires_at"`
-	ExpirySeconds   pgtype.Int8        `json:"expiry_seconds"`
-	OnTimeout       pgtype.Text        `json:"on_timeout"`
-	TimedOutAt      pgtype.Timestamptz `json:"timed_out_at"`
-	SystemRule      pgtype.Text        `json:"system_rule"`
-	CustomizedAt    pgtype.Timestamptz `json:"customized_at"`
-	Condition       json.RawMessage    `json:"condition"`
-	ConditionState  string             `json:"condition_state"`
-	MaxFires        pgtype.Int4        `json:"max_fires"`
-	FireCount       int32              `json:"fire_count"`
-	PausedReason    pgtype.Text        `json:"paused_reason"`
+	ID                   pgtype.UUID        `json:"id"`
+	WorkspaceID          pgtype.UUID        `json:"workspace_id"`
+	IssueID              pgtype.UUID        `json:"issue_id"`
+	AgentID              pgtype.UUID        `json:"agent_id"`
+	CreatedBy            pgtype.UUID        `json:"created_by"`
+	SourceTaskID         pgtype.UUID        `json:"source_task_id"`
+	ParentCommentID      pgtype.UUID        `json:"parent_comment_id"`
+	Instruction          string             `json:"instruction"`
+	Kind                 string             `json:"kind"`
+	Mode                 string             `json:"mode"`
+	EventTypes           []string           `json:"event_types"`
+	FilterAgentID        pgtype.UUID        `json:"filter_agent_id"`
+	FilterTaskID         pgtype.UUID        `json:"filter_task_id"`
+	IntervalSeconds      pgtype.Int8        `json:"interval_seconds"`
+	CronExpression       pgtype.Text        `json:"cron_expression"`
+	Timezone             string             `json:"timezone"`
+	NextFireAt           pgtype.Timestamptz `json:"next_fire_at"`
+	Enabled              bool               `json:"enabled"`
+	DisabledAt           pgtype.Timestamptz `json:"disabled_at"`
+	Revision             int64              `json:"revision"`
+	LastTaskID           pgtype.UUID        `json:"last_task_id"`
+	LastError            pgtype.Text        `json:"last_error"`
+	CreatedAt            pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt            pgtype.Timestamptz `json:"updated_at"`
+	FilterActorType      pgtype.Text        `json:"filter_actor_type"`
+	FilterActorID        pgtype.UUID        `json:"filter_actor_id"`
+	ExpiresAt            pgtype.Timestamptz `json:"expires_at"`
+	ExpirySeconds        pgtype.Int8        `json:"expiry_seconds"`
+	OnTimeout            pgtype.Text        `json:"on_timeout"`
+	TimedOutAt           pgtype.Timestamptz `json:"timed_out_at"`
+	SystemRule           pgtype.Text        `json:"system_rule"`
+	CustomizedAt         pgtype.Timestamptz `json:"customized_at"`
+	Condition            json.RawMessage    `json:"condition"`
+	ConditionState       string             `json:"condition_state"`
+	MaxFires             pgtype.Int4        `json:"max_fires"`
+	FireCount            int32              `json:"fire_count"`
+	PausedReason         pgtype.Text        `json:"paused_reason"`
+	InstructionUpdatedBy pgtype.UUID        `json:"instruction_updated_by"`
 }
 
 type IssueWakeupReceipt struct {
@@ -2174,12 +2220,15 @@ type MediaJob struct {
 }
 
 type Member struct {
-	ID          pgtype.UUID        `json:"id"`
-	WorkspaceID pgtype.UUID        `json:"workspace_id"`
-	UserID      pgtype.UUID        `json:"user_id"`
-	Role        string             `json:"role"`
-	CreatedAt   pgtype.Timestamptz `json:"created_at"`
-	PinnedAt    pgtype.Timestamptz `json:"pinned_at"`
+	ID           pgtype.UUID        `json:"id"`
+	WorkspaceID  pgtype.UUID        `json:"workspace_id"`
+	UserID       pgtype.UUID        `json:"user_id"`
+	Role         string             `json:"role"`
+	CreatedAt    pgtype.Timestamptz `json:"created_at"`
+	PinnedAt     pgtype.Timestamptz `json:"pinned_at"`
+	JoinSource   pgtype.Text        `json:"join_source"`
+	JoinSourceID pgtype.UUID        `json:"join_source_id"`
+	InvitedBy    pgtype.UUID        `json:"invited_by"`
 }
 
 type MemberDelegationDay struct {
@@ -2367,6 +2416,9 @@ type Project struct {
 	CheckinLastOverviewHash  pgtype.Text        `json:"checkin_last_overview_hash"`
 	CheckinLastResourcesHash pgtype.Text        `json:"checkin_last_resources_hash"`
 	CheckinQuietHours        []byte             `json:"checkin_quiet_hours"`
+	CheckinInstructions      pgtype.Text        `json:"checkin_instructions"`
+	CheckinDailyTime         []byte             `json:"checkin_daily_time"`
+	ChannelCheckinUserID     pgtype.UUID        `json:"channel_checkin_user_id"`
 }
 
 type ProjectBaselineClause struct {
@@ -2514,6 +2566,32 @@ type ProjectBaselineThread struct {
 	CreatedByID          pgtype.UUID        `json:"created_by_id"`
 	CreatedAt            pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt            pgtype.Timestamptz `json:"updated_at"`
+}
+
+type ProjectChannelPost struct {
+	WorkspaceID pgtype.UUID        `json:"workspace_id"`
+	ProjectID   pgtype.UUID        `json:"project_id"`
+	ID          pgtype.UUID        `json:"id"`
+	AuthorID    pgtype.UUID        `json:"author_id"`
+	RequestID   pgtype.UUID        `json:"request_id"`
+	RootID      pgtype.UUID        `json:"root_id"`
+	ReplyID     pgtype.UUID        `json:"reply_id"`
+	Body        string             `json:"body"`
+	Excerpt     string             `json:"excerpt"`
+	Broadcast   bool               `json:"broadcast"`
+	SessionID   pgtype.UUID        `json:"session_id"`
+	LeadID      pgtype.UUID        `json:"lead_id"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+	Proactive   bool               `json:"proactive"`
+}
+
+type ProjectChannelReader struct {
+	WorkspaceID pgtype.UUID        `json:"workspace_id"`
+	ProjectID   pgtype.UUID        `json:"project_id"`
+	UserID      pgtype.UUID        `json:"user_id"`
+	RootID      pgtype.UUID        `json:"root_id"`
+	Following   pgtype.Bool        `json:"following"`
+	SeenAt      pgtype.Timestamptz `json:"seen_at"`
 }
 
 type ProjectEngineering struct {
@@ -2686,6 +2764,31 @@ type ProjectMember struct {
 	UserID      pgtype.UUID        `json:"user_id"`
 	AddedBy     pgtype.UUID        `json:"added_by"`
 	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+}
+
+type ProjectMemberChat struct {
+	ProjectID                pgtype.UUID        `json:"project_id"`
+	UserID                   pgtype.UUID        `json:"user_id"`
+	WorkspaceID              pgtype.UUID        `json:"workspace_id"`
+	LeadAgentID              pgtype.UUID        `json:"lead_agent_id"`
+	ChatSessionID            pgtype.UUID        `json:"chat_session_id"`
+	CheckinEnabled           bool               `json:"checkin_enabled"`
+	CheckinIntervalSeconds   int32              `json:"checkin_interval_seconds"`
+	CheckinPausedReason      pgtype.Text        `json:"checkin_paused_reason"`
+	CheckinLastCheckedAt     pgtype.Timestamptz `json:"checkin_last_checked_at"`
+	CheckinLastOutcome       pgtype.Text        `json:"checkin_last_outcome"`
+	CheckinLastNote          pgtype.Text        `json:"checkin_last_note"`
+	CheckinLastTaskID        pgtype.UUID        `json:"checkin_last_task_id"`
+	CheckinLastSilentTaskID  pgtype.UUID        `json:"checkin_last_silent_task_id"`
+	CheckinNextAt            pgtype.Timestamptz `json:"checkin_next_at"`
+	CheckinLastActivityAt    pgtype.Timestamptz `json:"checkin_last_activity_at"`
+	CheckinLastOverviewHash  pgtype.Text        `json:"checkin_last_overview_hash"`
+	CheckinLastResourcesHash pgtype.Text        `json:"checkin_last_resources_hash"`
+	CheckinQuietHours        []byte             `json:"checkin_quiet_hours"`
+	CheckinInstructions      pgtype.Text        `json:"checkin_instructions"`
+	CheckinDailyTime         []byte             `json:"checkin_daily_time"`
+	CreatedAt                pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt                pgtype.Timestamptz `json:"updated_at"`
 }
 
 type ProjectResource struct {
@@ -3021,6 +3124,7 @@ type StorageCleanupPreviewAttachment struct {
 	AttachmentID pgtype.UUID `json:"attachment_id"`
 	IssueID      pgtype.UUID `json:"issue_id"`
 	CommentID    pgtype.UUID `json:"comment_id"`
+	Unused       bool        `json:"unused"`
 }
 
 type SysCronExecution struct {
@@ -3177,6 +3281,38 @@ type ThemeStoreDownload struct {
 	UpdatedAt pgtype.Timestamptz `json:"updated_at"`
 }
 
+type TwoFactorGrant struct {
+	ID         pgtype.UUID        `json:"id"`
+	UserID     pgtype.UUID        `json:"user_id"`
+	PeriodID   pgtype.UUID        `json:"period_id"`
+	TargetType string             `json:"target_type"`
+	OwnerID    pgtype.UUID        `json:"owner_id"`
+	TargetID   string             `json:"target_id"`
+	Method     string             `json:"method"`
+	CreatedAt  pgtype.Timestamptz `json:"created_at"`
+	ExpiresAt  pgtype.Timestamptz `json:"expires_at"`
+	RevokedAt  pgtype.Timestamptz `json:"revoked_at"`
+}
+
+type TwoFactorPolicy struct {
+	TargetType    string             `json:"target_type"`
+	OwnerID       pgtype.UUID        `json:"owner_id"`
+	TargetID      string             `json:"target_id"`
+	WindowSeconds int32              `json:"window_seconds"`
+	CreatedAt     pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt     pgtype.Timestamptz `json:"updated_at"`
+}
+
+type TwoFactorPolicyChange struct {
+	ID            pgtype.UUID        `json:"id"`
+	TargetType    string             `json:"target_type"`
+	OwnerID       pgtype.UUID        `json:"owner_id"`
+	TargetID      string             `json:"target_id"`
+	WindowSeconds pgtype.Int4        `json:"window_seconds"`
+	ChangedBy     pgtype.UUID        `json:"changed_by"`
+	CreatedAt     pgtype.Timestamptz `json:"created_at"`
+}
+
 type User struct {
 	ID                      pgtype.UUID        `json:"id"`
 	Name                    string             `json:"name"`
@@ -3202,6 +3338,25 @@ type User struct {
 	GithubLogin           pgtype.Text        `json:"github_login"`
 	GitName               pgtype.Text        `json:"git_name"`
 	GitEmail              pgtype.Text        `json:"git_email"`
+	LayoutTourSeenAt      pgtype.Timestamptz `json:"layout_tour_seen_at"`
+	SuspendedAt           pgtype.Timestamptz `json:"suspended_at"`
+	SuspendedBy           pgtype.Text        `json:"suspended_by"`
+	SuspendedReason       pgtype.Text        `json:"suspended_reason"`
+}
+
+type UserAcquisition struct {
+	UserID        pgtype.UUID        `json:"user_id"`
+	Channel       string             `json:"channel"`
+	UtmSource     pgtype.Text        `json:"utm_source"`
+	UtmMedium     pgtype.Text        `json:"utm_medium"`
+	UtmCampaign   pgtype.Text        `json:"utm_campaign"`
+	UtmContent    pgtype.Text        `json:"utm_content"`
+	UtmTerm       pgtype.Text        `json:"utm_term"`
+	ReferrerHost  pgtype.Text        `json:"referrer_host"`
+	LandingPath   pgtype.Text        `json:"landing_path"`
+	SignupSurface string             `json:"signup_surface"`
+	RawSource     pgtype.Text        `json:"raw_source"`
+	CreatedAt     pgtype.Timestamptz `json:"created_at"`
 }
 
 type UserComposioConnection struct {
@@ -3217,6 +3372,53 @@ type UserComposioConnection struct {
 	CreatedAt          pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt          pgtype.Timestamptz `json:"updated_at"`
 	WorkspaceID        pgtype.UUID        `json:"workspace_id"`
+}
+
+type UserPasskey struct {
+	ID           pgtype.UUID        `json:"id"`
+	UserID       pgtype.UUID        `json:"user_id"`
+	RpID         string             `json:"rp_id"`
+	CredentialID []byte             `json:"credential_id"`
+	Credential   []byte             `json:"credential"`
+	Name         string             `json:"name"`
+	LastUsedAt   pgtype.Timestamptz `json:"last_used_at"`
+	CreatedAt    pgtype.Timestamptz `json:"created_at"`
+}
+
+type UserPasskeyCeremony struct {
+	ID             pgtype.UUID        `json:"id"`
+	UserID         pgtype.UUID        `json:"user_id"`
+	Purpose        string             `json:"purpose"`
+	LoginTokenHash pgtype.Text        `json:"login_token_hash"`
+	Session        []byte             `json:"session"`
+	ExpiresAt      pgtype.Timestamptz `json:"expires_at"`
+	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+}
+
+type UserRecoveryCode struct {
+	ID        pgtype.UUID        `json:"id"`
+	UserID    pgtype.UUID        `json:"user_id"`
+	CodeHash  string             `json:"code_hash"`
+	UsedAt    pgtype.Timestamptz `json:"used_at"`
+	CreatedAt pgtype.Timestamptz `json:"created_at"`
+}
+
+type UserTotp struct {
+	UserID       pgtype.UUID        `json:"user_id"`
+	SecretSealed []byte             `json:"secret_sealed"`
+	ConfirmedAt  pgtype.Timestamptz `json:"confirmed_at"`
+	LastUsedStep int64              `json:"last_used_step"`
+	CreatedAt    pgtype.Timestamptz `json:"created_at"`
+}
+
+type UserTwoFactor struct {
+	UserID              pgtype.UUID        `json:"user_id"`
+	EnabledAt           pgtype.Timestamptz `json:"enabled_at"`
+	ConsecutiveFailures int32              `json:"consecutive_failures"`
+	LockedUntil         pgtype.Timestamptz `json:"locked_until"`
+	CreatedAt           pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt           pgtype.Timestamptz `json:"updated_at"`
+	PeriodID            pgtype.UUID        `json:"period_id"`
 }
 
 type VcsCommitStatus struct {
@@ -3286,6 +3488,14 @@ type VerificationCodeLockout struct {
 	ConsecutiveFailures int32              `json:"consecutive_failures"`
 	LockedUntil         pgtype.Timestamptz `json:"locked_until"`
 	UpdatedAt           pgtype.Timestamptz `json:"updated_at"`
+}
+
+type VerificationCodeSend struct {
+	Email           string             `json:"email"`
+	Purpose         string             `json:"purpose"`
+	WindowStartedAt pgtype.Timestamptz `json:"window_started_at"`
+	SentCount       int32              `json:"sent_count"`
+	NextSendAt      pgtype.Timestamptz `json:"next_send_at"`
 }
 
 type WebhookDelivery struct {
@@ -3444,7 +3654,7 @@ type WorkspaceObjectPurge struct {
 type WorkspaceShareLink struct {
 	ID          pgtype.UUID        `json:"id"`
 	WorkspaceID pgtype.UUID        `json:"workspace_id"`
-	Code        string             `json:"code"`
+	Code        pgtype.Text        `json:"code"`
 	CreatedBy   pgtype.UUID        `json:"created_by"`
 	Role        string             `json:"role"`
 	ExpiresAt   pgtype.Timestamptz `json:"expires_at"`
@@ -3452,4 +3662,8 @@ type WorkspaceShareLink struct {
 	UseCount    int32              `json:"use_count"`
 	IsActive    bool               `json:"is_active"`
 	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+	// Hex SHA-256 of the invite code; joins and previews look links up by it.
+	CodeHash pgtype.Text `json:"code_hash"`
+	// AES-256-GCM sealed invite code (agentsecret v1). Authoritative when non-NULL; code then holds NULL.
+	CodeSealed []byte `json:"code_sealed"`
 }

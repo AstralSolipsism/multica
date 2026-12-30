@@ -18,7 +18,7 @@ The client reads:
 
 - `schema_version`: only version 1 is accepted.
 - `policy_revision`: the effective-instruction generation, currently fixed at
-  `10` by Cloud and not deployment configuration. Cloud advances it when the
+  `17` by Cloud and not deployment configuration. Cloud advances it when the
   meaning or set of actionable instructions changes, including additive
   instructions; `schema_version` changes only for incompatible wire parsing.
 - `subscription_version`: the workspace's monotonic subscription revision. A
@@ -102,6 +102,10 @@ gate alone, leaving the `guests` feature in the same policy untouched. See
 malformed gate, including a `limit` below 1 or one carrying a period, is `off`
 with reason `gate_missing` or `gate_invalid` for that gate alone. See
 [API request limit](#api-request-limit).
+
+Revision 17 adds `notifications` to an enforced `gates.storage_bytes`. It is
+safe in either order: a consumer released before it ignores the policy, and
+this consumer refuses uploads without a notice until Cloud sends it.
 
 Responses tolerate unknown JSON fields and gates for additive compatibility.
 Unknown schema/action, malformed fields, a missing `autopilot_runs` gate, HTTP
@@ -259,8 +263,9 @@ admitted and counted as `fail_open`.
 ## Attachment storage limit
 
 `storage_bytes` caps the attachment bytes a workspace holds, on every plan:
-Cloud sends Free's flat limit or the paid plan's per-seat limit. It carries a
-`limit` and no period. `service.StorageQuota`
+Cloud sends Free's flat limit, the paid plan's per-seat limit, or a trial's
+own limit. It carries a `limit`, no period, and under `enforce` a
+`first_rejection_per_limit` notification policy. `service.StorageQuota`
 (`server/internal/service/storage_quota.go`) checks it.
 
 Usage is not stored: it is `SUM(size_bytes)` over the workspace's attachment
@@ -284,6 +289,16 @@ workspace crosses its limit all pass. Attempts are recorded in
 `entitlement_limit_overage` under gate `storage_bytes`, grouped by UTC
 calendar month.
 
+Owners and admins get one `storage_quota_exceeded` Inbox item per limit and
+UTC calendar month, for refused uploads and refused sub-issue copies alike,
+also when the limit returns to one already notified. The notified limits are
+marked in `rejection_notified_limits` on the month's `entitlement_limit_overage`
+row, claimed under its row lock in the transaction that writes the items, so
+concurrent refusals send one notice. A delivery that fails or finds no
+recipient leaves the limit unmarked for the next refusal and never changes the
+`403`. `observe` and files from a messaging channel refuse nothing and send
+nothing.
+
 Clients read `GET /api/workspaces/{id}/storage-usage` (member-readable), which
 returns `action` and, while a limit applies, `used_bytes` and `limit_bytes`;
 `reached` is present only under `enforce`.
@@ -291,7 +306,9 @@ returns `action` and, while a limit applies, `used_bytes` and `limit_bytes`;
 ## Monthly app call limit
 
 `app_tool_calls` caps the Connected Apps tool calls a workspace sends to
-Composio in a Cloud-defined period (a UTC calendar month). Like
+Composio in a Cloud-defined period: a UTC calendar month, or a whole trial
+when the trial has its own allowance. Usage is counted within whatever period
+the gate carries, so a different period starts a new count. Like
 `autopilot_runs` it carries a `limit`, the period, and under `enforce` a
 `first_rejection_per_limit` notification policy. `service.AppToolCallQuota`
 (`server/internal/service/app_tool_call_quota.go`) checks it; the gateway
@@ -335,39 +352,6 @@ quota returns the period it counted a call in and the gateway records it, so
 the breakdown matches the counter even for a call that finishes after the
 month turned. Refused calls, an approved call that fails its checks before
 running, Remote MCP calls and every call while the gate is off have none.
-
-## Environment proxy limit
-
-`environment_proxy` caps how many remote environments a workspace previews at
-once through the environment proxy
-(`server/internal/handler/issue_environment_proxy.go`). It carries a `limit`
-and no period: it is a ceiling on concurrent previews, not a budget that
-resets.
-
-Only `enforce` limits anything:
-
-| Action | Preview |
-| --- | --- |
-| `off` | every member who can see the issue launches and proxies a preview |
-| `observe` | the same, even past the limit |
-| `enforce` | a further environment only while the workspace holds fewer active environments than `limit`; one that already holds a lease keeps previewing when the workspace is full. A `limit` of 0 refuses every preview and leaves environments on their direct URLs |
-
-An enforcing refusal answers `402`: `environment_proxy_disabled` for a
-`limit` of 0, `environment_proxy_limit_reached` past it, each carrying
-`limit` and `policy_revision`. `off`, `observe` (including a stale `enforce`
-served downgraded) and self-hosted deployments never refuse. The gate is read
-when a launch ticket is issued and travels inside the sealed preview session,
-so a proxied request never waits on Cloud: the session's limit is counted
-against the workspace's leases, one per environment, held while the
-environment is in use and for two idle minutes after. A launch refused past
-the limit releases its ticket and takes no lease. Attempts are not recorded
-in `entitlement_limit_overage`.
-
-A session lasts ten minutes and ends at once when its environment or runtime
-is revoked, or when its member leaves the workspace or becomes a guest. The
-revocations live in the proxy's memory, so a session signed before the proxy
-was last started is refused as well; a later launch is authorized again from
-the member's current access.
 
 ## Paid features
 

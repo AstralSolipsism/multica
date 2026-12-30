@@ -154,7 +154,7 @@ export function QoderSection({
       </div>
       {children}
       {footer && (
-        <div className="border-t px-4 py-2.5 text-caption text-muted-foreground">
+        <div className="border-t px-4 py-3 text-caption text-muted-foreground">
           {footer}
         </div>
       )}
@@ -583,7 +583,7 @@ export function QoderRepositoriesCard({
     >
       <QoderGitHubAuthNotice
         accountsLabel={accountsLabel}
-        className="mx-4 mt-3 flex items-start gap-2 rounded-lg border border-success/30 bg-success/5 px-3 py-2.5"
+        className="mx-4 mt-3 flex items-start gap-2 rounded-lg border border-success/30 bg-success/5 px-3 py-3"
       />
       {repositories.length === 0 ? (
         <p className="px-4 py-6 text-center text-caption text-muted-foreground">
@@ -895,13 +895,13 @@ export function QoderLimitsCard({
       }
     >
       <dl className="divide-y text-body">
-        <div className="flex items-center gap-3 px-4 py-2.5">
+        <div className="flex items-center gap-3 px-4 py-3">
           <dt className="flex-1 text-muted-foreground">
             {t(($) => $.qoder.concurrency)}
           </dt>
           <dd className="tabular-nums">{data.maxConcurrency}</dd>
         </div>
-        <div className="flex items-center gap-3 px-4 py-2.5">
+        <div className="flex items-center gap-3 px-4 py-3">
           <dt className="flex-1 text-muted-foreground">
             {t(($) => $.qoder.page.run_timeout)}
           </dt>

@@ -42,10 +42,10 @@ export function EngineeringReleasePolicy({ wsId, projectId, canDecide }: {
         ))}
       </div>
       <p className="text-caption text-muted-foreground" aria-live="polite">{t(($) => $.release.hint[current])}</p>
-      <fieldset className="grid gap-2.5" disabled={readOnly || current === "off"}>
+      <fieldset className="grid gap-2" disabled={readOnly || current === "off"}>
         <legend className="mb-2 text-label font-medium">{t(($) => $.release.conditions)}</legend>
         {requirements.map(key => (
-          <label key={key} className="flex items-center gap-2.5 text-label">
+          <label key={key} className="flex items-center gap-2 text-label">
             <Checkbox checked={data[key]} disabled={readOnly || current === "off"}
               onCheckedChange={checked => update.mutate({ [key]: checked })} />
             {t(($) => $.release[key])}
@@ -53,7 +53,7 @@ export function EngineeringReleasePolicy({ wsId, projectId, canDecide }: {
         ))}
       </fieldset>
       {workflowStep(workflow, "qa") && <p className="text-caption text-muted-foreground">{t(($) => $.release.qaHint)}</p>}
-      <p className="flex items-start gap-2 rounded-md bg-muted p-2.5 text-caption text-muted-foreground">
+      <p className="flex items-start gap-2 rounded-md bg-muted p-2 text-caption text-muted-foreground">
         <Info className="mt-0.5 size-3.5 shrink-0" />{t(($) => $.release.notice)}
       </p>
       {update.isError && <p role="alert" className="text-caption text-destructive">{t(($) => $.release.failed)}</p>}

@@ -511,7 +511,7 @@ it.each([
 });
 
 it("revalidates on project access changes and hides stale titles until the response is verified", async () => {
-  client.setDefaultOptions({ queries: { retry: false } });
+  client.setQueryDefaults(["projects"], { retry: false });
   const refresh = Promise.withResolvers<{ items: []; restrictedCount: number }>();
   bindings.mockResolvedValueOnce({ items: [clauseBinding], restrictedCount: 0 });
   bindings.mockImplementationOnce(() => refresh.promise);
@@ -528,7 +528,7 @@ it("revalidates on project access changes and hides stale titles until the respo
 });
 
 it("refetches on remount and never revives cached titles after a failed permission check", async () => {
-  client.setDefaultOptions({ queries: { retry: false } });
+  client.setQueryDefaults(["projects"], { retry: false });
   bindings.mockResolvedValueOnce({ items: [clauseBinding], restrictedCount: 0 });
   const first = renderRefs("project");
   expect(await screen.findByRole("link", { name: "Rules § Release rule" })).toBeInTheDocument();
@@ -610,7 +610,7 @@ it("roundtrips handler verifies basis and server-defaulted follows targets", asy
 });
 
 it.each(["project", "engineering"] as const)("clears an open add dialog throughout %s access revalidation and a 404", async (root) => {
-  client.setDefaultOptions({ queries: { retry: false } });
+  client.setQueryDefaults(["projects"], { retry: false });
   const restricted: WikiClause = {
     id: "restricted-clause", clause_key: "BR-9", title: "Restricted rule",
     effective: { id: "version-9", revision_number: 9, version_state: "effective" }, approved_pending: null, versions: [],
@@ -705,7 +705,7 @@ it("Enter confirms the highlighted clause and submits its id", async () => {
 });
 
 it("offers retry after a binding read failure", async () => {
-  client.setDefaultOptions({ queries: { retry: false } });
+  client.setQueryDefaults(["projects"], { retry: false });
   bindings.mockRejectedValueOnce(new Error("offline"));
   renderRefs("project");
   expect(await screen.findByText("Couldn't load clause bindings. Try again.")).toBeInTheDocument();

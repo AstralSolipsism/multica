@@ -11,17 +11,13 @@ the issue sidebar's **Environments** section. It comes from one of two places:
   inside an issue run's directory, seen on two scans about 30 seconds apart.
   Members can only stop it; there is no log and no restart.
 
-Both work on macOS and Linux. A `localhost` URL opens on the machine running
-the environment. For direct LAN/VPN links, set the daemon's
-`MULTICA_ENV_PUBLIC_HOST` to a reachable hostname or IP. Declared URLs can use
-`$MULTICA_HOST`. With a host override, implicit readiness probes use
-`127.0.0.1`. Explicit `ready` addresses keep their configured values.
-
-The server can relay loopback links when `MULTICA_ENV_PROXY_BASE_URL` is a
-dedicated wildcard origin and the daemon supports environment tunnels. The
-relay requires a single API replica. The browser exchanges a one-time ticket
-for a host-only preview cookie while `COOKIE_DOMAIN` stays unset. Direct
-LAN/VPN links remain available when Cloud disables the relay.
+Both work on macOS and Linux only. A `localhost` URL opens only on the machine
+running it. The person who runs the daemon can set `MULTICA_ENV_PUBLIC_HOST` to
+a hostname or IP address that members reach over a LAN or VPN; `localhost` URLs
+are then reported with that host. Such a link opens only if the server listens
+on the network (`npx vite --host`, for example), and then for anyone who can
+reach the machine, with no Labrastro sign-in. Do not expose a server that way
+unless the task asks for it. From inside the run, keep using `localhost:<port>`.
 
 ## CLI
 
@@ -73,8 +69,8 @@ ttl = "24h"                         # 1m to 168h, default 24h
 | Field | Contract |
 |---|---|
 | `start` | Run with `/bin/sh -c` from the directory that holds `.multica/`, as the leader of a new process group. The environment lives as long as any process in that group does, and stopping it signals that group. A command that hands its work to something outside the group, such as `docker compose up -d`, a system service, or `setsid`, ends the environment as `exited` at once, and stopping it would not reach that work. |
-| `url` | Where a member opens it. `$MULTICA_PORT` and `$MULTICA_HOST` (also `${...}` forms) are substituted; other variables and arithmetic are not. Set `url = ""` for a worker or a desktop app. |
-| `ready` | Polled once a second until it answers with any status below 500 (a 404 counts). With no `ready` and no `url`, the environment is running as soon as `start` launches. |
+| `url` | Where a member opens it. `$MULTICA_PORT` and `$MULTICA_HOST` (or `${...}`) are substituted; no other variable or arithmetic is. Write `localhost` for the host: the daemon replaces it when a public host is set, and older daemons do not know `$MULTICA_HOST`. Any other host is kept. Set `url = ""` for a worker or a desktop app. |
+| `ready` | Polled once a second until it answers with any status below 500 (a 404 counts). Defaults to `url` on `localhost`, whatever the public host. With no `ready` and no `url`, the environment is running as soon as `start` launches. |
 | `stop` | Run with the same directory and variables, with a one-minute limit. Afterwards the process group gets `SIGTERM`, then `SIGKILL` 10 seconds later. Needed whenever `start` creates something the process group does not own, such as containers. |
 | `ttl` | A Go duration: `30m`, `8h`, `168h`. `7d` is rejected. |
 
@@ -85,7 +81,8 @@ The start and stop commands receive:
   runs on one machine must not collide. Derive extra ports in the shell, for
   example `API_PORT=$((MULTICA_PORT + 1))`.
 - `MULTICA_ENVIRONMENT`: the environment's name.
-- `MULTICA_HOST`: the daemon's `MULTICA_ENV_PUBLIC_HOST`, or `localhost`.
+- `MULTICA_HOST`: the host in the environment's URL, `localhost` unless the
+  daemon has a public host. Use it for a dev server's allowed-hosts setting.
 - The caller's `PATH`, and the daemon's other variables. No other
   `MULTICA_*` variable is passed, credentials included, so the environment
   cannot act as the run.
@@ -134,8 +131,5 @@ stop = "docker compose -p env-$MULTICA_PORT down"
 - After writing one, verify it: `multica env start <name>` from the checkout,
   open the URL or `ready` endpoint, read the log, then `multica env stop <name>`
   unless the user wants it kept running.
-- When the repository declares nothing and the user wants a service kept
-  running, start it yourself under the runtime brief's persistent-service
-  rules; the daemon only reports it as a detected server.
 - Do not start environments to test something you can test inside your own
   run. Each one holds ports and keeps running until its TTL.

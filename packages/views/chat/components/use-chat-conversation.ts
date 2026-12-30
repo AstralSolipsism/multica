@@ -38,7 +38,12 @@ import {
 import { useChatDraftRestore } from "./use-chat-draft-restore";
 import { useChatTaskActions } from "./use-chat-task-actions";
 import type { ChatInputHandle } from "./chat-input";
-import { markSteeredMessageId } from "./chat-view-memory";
+import {
+  bindSentRow,
+  isBoundToOtherSend,
+  markSteeredMessageId,
+  unmarkSteeredMessageId,
+} from "./chat-view-memory";
 import { createLogger } from "@multica/core/logger";
 import type {
   Agent,
@@ -48,6 +53,7 @@ import type {
   ChatMessagesPage,
   ChatPendingTask,
   ChatQueuedTask,
+  ChatQuotedMessage,
   ChatSendOptions,
   ChatWakeup,
 } from "@multica/core/types";
@@ -58,7 +64,6 @@ import { useAppForeground } from "../../common/use-app-foreground";
 const uiLogger = createLogger("chat.ui");
 const apiLogger = createLogger("chat.api");
 
-export const CHAT_VIRTUOSO_INITIAL_FIRST_ITEM_INDEX = 1_000_000;
 const EMPTY_WAKEUPS: ChatWakeup[] = [];
 const EMPTY_QUEUED_TASKS: ChatQueuedTask[] = [];
 const EMPTY_MESSAGE_PAGES: readonly ChatMessagesPage[] = [];
@@ -90,7 +95,9 @@ function preloadAttachmentImages(attachments: readonly Attachment[]): void {
 /**
  * Merge optimistic user messages onto server messages without ever producing
  * duplicate bubbles when realtime WebSocket delivers the authoritative message
- * (or a queued fallback) before the HTTP send response settles.
+ * (or a queued fallback) before the HTTP send response settles. A matched
+ * server message takes over the optimistic row (`bindSentRow`) and keeps its
+ * attachments, which the realtime event does not carry.
  */
 export function mergeOptimisticMessages(
   messages: ChatMessage[],
@@ -100,10 +107,23 @@ export function mergeOptimisticMessages(
     serverQueuedTasks?: readonly ChatQueuedTask[];
   },
 ): ChatMessage[] {
-  if (optimisticMessages.length === 0) return messages;
-  const existingIds = new Set(messages.map((m) => m.id));
   const baselineById = options?.baselineById;
   const serverQueued = options?.serverQueuedTasks ?? EMPTY_QUEUED_TASKS;
+  const isNewServerMessage = (m: ChatMessage, optimisticId: string, content: string) =>
+    m.role === "user" &&
+    !baselineById?.get(optimisticId)?.has(m.id) &&
+    !isBoundToOtherSend(m.id, optimisticId) &&
+    m.content.trim() === content;
+  // The realtime message can arrive before the queue that says it is waiting.
+  // Its optimistic queued bubble already shows it.
+  for (const queued of serverQueued) {
+    const content = queued.content?.trim();
+    if (!content || !baselineById?.has(queued.task_id)) continue;
+    const early = messages.find((m) => isNewServerMessage(m, queued.task_id, content));
+    if (early) messages = messages.filter((m) => m !== early);
+  }
+  if (optimisticMessages.length === 0) return messages;
+  const existingIds = new Set(messages.map((m) => m.id));
   // Consume matching server messages / queued tasks 1-to-1 so intentionally
   // sending identical text twice in a row still renders both turns.
   const consumedServerMsgIds = new Set<string>();
@@ -117,13 +137,19 @@ export function mergeOptimisticMessages(
     if (baseline && trimmed) {
       const matchedServerMsg = messages.find(
         (m) =>
-          m.role === "user" &&
-          !baseline.has(m.id) &&
-          !consumedServerMsgIds.has(m.id) &&
-          m.content.trim() === trimmed,
+          !consumedServerMsgIds.has(m.id) && isNewServerMessage(m, opt.id, trimmed),
       );
       if (matchedServerMsg) {
         consumedServerMsgIds.add(matchedServerMsg.id);
+        // A steered message carries the ID of the run it joined, whose row
+        // already exists.
+        const taskId = matchedServerMsg.task_id;
+        bindSentRow(opt.id, [matchedServerMsg.id, taskId && !baseline.has(taskId) ? taskId : null]);
+        if (opt.attachments?.length && !matchedServerMsg.attachments?.length) {
+          messages = messages.map((m) =>
+            m === matchedServerMsg ? { ...m, attachments: opt.attachments } : m,
+          );
+        }
         continue;
       }
       const matchedServerQueued = serverQueued.find(
@@ -164,10 +190,12 @@ export function dedupeOptimisticQueuedTasks(
         (q) =>
           !baseline.has(q.task_id) &&
           !consumedServerIds.has(q.task_id) &&
+          !isBoundToOtherSend(q.task_id, opt.task_id) &&
           (q.content ?? "").trim() === trimmed,
       );
       if (match) {
         consumedServerIds.add(match.task_id);
+        bindSentRow(opt.task_id, [match.message_id, match.task_id]);
         continue;
       }
     }
@@ -238,6 +266,7 @@ export function seedAcceptedPendingTask(
     created_at: string;
     message_id: string;
     content: string;
+    quoted_message?: ChatQuotedMessage;
     supports_queue?: boolean;
     queued?: boolean;
     queue_after_task_id?: string;
@@ -252,6 +281,7 @@ export function seedAcceptedPendingTask(
         created_at: task.created_at,
         message_id: task.message_id,
         content: task.content,
+        quoted_message: task.quoted_message,
         queue_after_task_id: task.queue_after_task_id,
       }, task.queued);
       if (task.supports_queue === true || old?.supports_queue === true) {
@@ -383,17 +413,6 @@ export function useChatSessionMessages({
     () => messages.filter(isVisibleChatMessage),
     [messages],
   );
-  const olderMessageCount = useMemo(
-    () =>
-      messagePages
-        .slice(1)
-        .reduce((sum, page) => sum + page.messages.length, 0),
-    [messagePages],
-  );
-  const firstItemIndex =
-    messages.length > 0
-      ? CHAT_VIRTUOSO_INITIAL_FIRST_ITEM_INDEX - olderMessageCount
-      : 0;
   const hasMessages = visibleMessages.length > 0 || Boolean(pendingTaskId);
 
   const messagePagesSource = useMemo<ChatAnnotationPagesSource>(
@@ -410,7 +429,6 @@ export function useChatSessionMessages({
     visibleMessages,
     showSkeleton,
     hasMessages,
-    firstItemIndex,
     hasOlderMessages: Boolean(hasOlderMessages),
     isFetchingOlderMessages,
     fetchOlderMessages,
@@ -577,6 +595,7 @@ export function useChatConversationCore(options: UseChatConversationCoreOptions)
       created_at: entry.createdAt,
       message_id: entry.id,
       content: entry.message.content,
+      quoted_message: entry.message.quoted_message,
       queue_after_task_id: entry.queueAfterTaskId,
     }));
   }, [currentSessionKey, optimisticEntries]);
@@ -834,6 +853,7 @@ export function useChatConversationCore(options: UseChatConversationCoreOptions)
                   chat_session_id: sessionId,
                   content: restored.content,
                   attachments: restored.attachments,
+                  quoted_message: restored.quoted_message,
                 },
               }
             : current,
@@ -1107,6 +1127,7 @@ export function useChatConversationCore(options: UseChatConversationCoreOptions)
       for (const q of livePendingAtStart?.queued_tasks ?? []) {
         if (!q.task_id.startsWith("optimistic:")) baselineIds.add(q.task_id);
       }
+      if (liveServerPendingId) baselineIds.add(liveServerPendingId);
 
       const hasPendingRun = Boolean(liveServerPendingId || hasOptimisticPending);
       const hasOptimisticOrdered = optimisticEntriesRef.current.some(
@@ -1147,10 +1168,11 @@ export function useChatConversationCore(options: UseChatConversationCoreOptions)
           task_id: null,
           created_at: optimisticCreatedAt,
           attachments: draftAttachments,
+          quoted_message: sendOptions?.quotedMessage,
         },
       };
       updateOptimisticEntries((prev) => [...prev, optimisticEntry]);
-      if (!willOptimisticallyQueue) {
+      if (!willOptimisticallyQueue && !sendOptions?.keepReadingPosition) {
         setSendScrollTarget({
           nonce: ++sendScrollNonceRef.current,
           sessionKey: originSessionKey,
@@ -1246,6 +1268,7 @@ export function useChatConversationCore(options: UseChatConversationCoreOptions)
           result = await api.sendChatMessage(targetSessionId, finalContent, attachmentIds, attempt.submissionId, {
             queue: sendOptions?.queue,
             preserveOrder: sendOptions?.preserveOrder,
+            quotedMessage: sendOptions?.quotedMessage,
             workspace: { workspaceId: wsId },
           });
         } catch (err) {
@@ -1259,7 +1282,9 @@ export function useChatConversationCore(options: UseChatConversationCoreOptions)
                 ? t(($) => $.input.runtime_required_toast)
                 : reason === "runtime_access_denied"
                   ? t(($) => $.input.runtime_access_denied_toast)
-                  : t(($) => $.input.send_failed_toast),
+                  : reason === "quoted_message_unavailable"
+                    ? t(($) => $.quote.send_failed_toast)
+                    : t(($) => $.input.send_failed_toast),
           );
           return false;
         }
@@ -1285,6 +1310,7 @@ export function useChatConversationCore(options: UseChatConversationCoreOptions)
               created_at: result.created_at,
               message_id: result.message_id,
               content: finalContent,
+              quoted_message: sendOptions?.quotedMessage,
               supports_queue: result.supports_queue,
               queued: result.queued,
               queue_after_task_id: result.queue_after_task_id,
@@ -1303,10 +1329,17 @@ export function useChatConversationCore(options: UseChatConversationCoreOptions)
           task_id: result.message_task_id ?? result.task_id,
           created_at: result.message_created_at ?? result.created_at,
           attachments: draftAttachments,
+          quoted_message: sendOptions?.quotedMessage,
         };
         if (result.steered === true) {
           markSteeredMessageId(result.message_id);
+        } else {
+          unmarkSteeredMessageId(optimisticId);
         }
+        bindSentRow(optimisticId, [
+          result.message_id,
+          result.steered === true ? null : result.task_id,
+        ]);
         upsertChatMessageToCaches(qc, targetSessionId, sent, { seedIfMissing: true });
         if (result.steered !== true) {
           seedAcceptedPendingTask(qc, targetSessionId, {
@@ -1314,6 +1347,7 @@ export function useChatConversationCore(options: UseChatConversationCoreOptions)
             created_at: result.created_at,
             message_id: result.message_id,
             content: finalContent,
+            quoted_message: sendOptions?.quotedMessage,
             supports_queue: result.supports_queue,
             queued: result.queued,
             queue_after_task_id: result.queue_after_task_id,

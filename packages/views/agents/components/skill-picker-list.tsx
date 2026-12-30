@@ -128,7 +128,7 @@ function FlatSkillPickerList({
                 onClick={() => onToggle(skill)}
                 aria-pressed={isSelected}
                 className={cn(
-                  "flex w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-left transition-colors",
+                  "flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left transition-colors",
                   isSelected ? "bg-accent" : "hover:bg-accent/50",
                 )}
               >

@@ -12,6 +12,7 @@ import { InlineCommentRun } from "./inline-comment-run";
 vi.mock("@multica/core/api", () => ({ api: {
   getIssue: vi.fn(), listTaskMessages: vi.fn(), cancelTask: vi.fn(), rerunIssue: vi.fn(), listTasksByIssue: vi.fn(),
 }, dispatchReasonCode: vi.fn() }));
+vi.mock("@multica/core/auth", () => ({ useAuthStore: () => "user" }));
 vi.mock("@multica/core/hooks", () => ({ useWorkspaceId: () => "workspace" }));
 vi.mock("@multica/core/workspace/hooks", () => ({ useActorName: () => ({ getActorName: () => "Reviewer" }) }));
 vi.mock("../../common/actor-avatar", () => ({ ActorAvatar: () => <span /> }));

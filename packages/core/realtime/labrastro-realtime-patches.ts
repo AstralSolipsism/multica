@@ -318,20 +318,20 @@ export function createLabrastroRealtimeMessageHandler(
         refreshEngineeringQuestions(qc, msg.payload as WSEventPayload<typeof msg.type>);
         return false;
     }
-    if (msg.type === "inbox:read" || msg.type === "inbox:unread") {
+    if (msg.type === "inbox:unread") {
       const payload = msg.payload as {
         item_id?: string; workspace_id?: string;
       };
       const wsId = payload.workspace_id ?? getCurrentWsId();
       if (wsId && payload.item_id) {
-        void onInboxReadState(qc, wsId, payload.item_id, msg.type === "inbox:read");
+        void onInboxReadState(qc, wsId, payload.item_id, false);
       } else if (wsId) {
         void onInboxInvalidate(qc, wsId);
       }
       void onInboxSummaryInvalidate(qc);
       return true;
     }
-    if (msg.type === "agent:status") {
+    if (msg.type === "agent:status" && !(msg.payload as AgentStatusPayload)?.status_only) {
       const wsId = getCurrentWsId();
       if (wsId && applyAgentStatusPatch(qc, wsId, msg.payload)) {
         scheduleWorkingAgentRefresh(wsId);

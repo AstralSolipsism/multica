@@ -816,7 +816,7 @@ func (h *Handler) wakeWikiComment(r *http.Request, s *engineeringState, page db.
 		out := []CommentTriggerOutcome{}
 		for _, m := range mentions {
 			if m.Type == "agent" || m.Type == "squad" {
-				out = append(out, CommentTriggerOutcome{m.Type, m.ID, DispatchBlocked, ReasonInternalError})
+				out = append(out, CommentTriggerOutcome{TargetType: m.Type, TargetID: m.ID, Status: DispatchBlocked, ReasonCode: ReasonInternalError})
 			}
 		}
 		return out

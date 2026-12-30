@@ -2,7 +2,7 @@ package main
 
 import (
 	"log/slog"
-	"net"
+	"net/netip"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -33,12 +33,6 @@ func mountPublicLabrastroRoutes(r chi.Router, h *handler.Handler) {
 	r.Post("/api/media/jobs/{id}/output", h.UploadMediaOutput)
 	r.Get("/api/media/jobs/{id}/status", h.MediaAttemptStatus)
 	r.Get("/api/media/jobs/{id}/inputs/{attachmentID}", h.DownloadMediaInput)
-
-	// Preview launch handles the browser's initial cross-site navigation
-	// before requiring authentication. The tunnel rendezvous verifies the
-	// one-time credential sent to an already authenticated daemon socket.
-	r.Get("/api/environment-proxy/{environmentId}/launch", h.LaunchEnvironmentProxy)
-	r.Get("/api/daemon/runtimes/{runtimeId}/environment-tunnel/{streamId}", h.ConnectEnvironmentTunnel)
 }
 
 func mountDaemonMediaRoutes(r chi.Router, h *handler.Handler) {
@@ -46,7 +40,7 @@ func mountDaemonMediaRoutes(r chi.Router, h *handler.Handler) {
 	r.Post("/media/result", h.ReportMediaJob)
 }
 
-func mountRuntimeQuotaPush(r chi.Router, h *handler.Handler, rdb redis.UniversalClient, trustedProxies []*net.IPNet) {
+func mountRuntimeQuotaPush(r chi.Router, h *handler.Handler, rdb redis.UniversalClient, trustedProxies []netip.Prefix) {
 	// External plan-quota push (BYO reporter extension surface): a
 	// reporter outside the daemon publishes a runtime's provider
 	// rate-limit snapshot here; daemon heartbeats carry the same shape

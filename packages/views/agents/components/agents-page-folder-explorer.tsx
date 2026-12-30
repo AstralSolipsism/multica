@@ -18,7 +18,6 @@ import { useQuery } from "@tanstack/react-query";
 import type { AgentSquadFolder } from "@multica/core/api/schemas";
 import type { Agent } from "@multica/core/types";
 import type { AgentListFilters } from "@multica/core/agents/stores";
-import { VISIBILITY_TOOLTIP } from "@multica/core/agents";
 import { agentFolderTreeOptions } from "@multica/core/agents/folder-queries";
 import { useWorkspacePaths } from "@multica/core/paths";
 import { resolvePublicFileUrl } from "@multica/core/workspace/avatar-url";
@@ -89,6 +88,8 @@ export type AgentExplorerAgentRow = AgentExplorerRowBase & {
   kind: "agent";
   row: AgentListRow;
   pathHints?: string[];
+  showStatusDot?: boolean;
+  showYouTag?: boolean;
   leaderLabel?: string;
 };
 
@@ -131,11 +132,15 @@ export interface AgentsPageFolderExplorer {
 export function AgentNameCell({
   row,
   pathHints,
+  showStatusDot = true,
+  showYouTag = true,
   leaderLabel,
   depth = 0,
 }: {
   row: AgentListRow;
   pathHints?: string[];
+  showStatusDot?: boolean;
+  showYouTag?: boolean;
   leaderLabel?: string;
   depth?: number;
 }) {
@@ -153,7 +158,7 @@ export function AgentNameCell({
             actorId={agent.id}
             size="sm"
             className={`shrink-0 ${isArchived ? "opacity-50 grayscale" : ""}`}
-            showStatusDot
+            showStatusDot={showStatusDot}
           />
         </>
       }
@@ -164,12 +169,12 @@ export function AgentNameCell({
           {isPrivate && !isArchived && (
             <Tooltip>
               <TooltipTrigger
-                render={<Lock className="h-3 w-3 shrink-0 text-faint-foreground" />}
+                render={<Lock aria-label={t(($) => $.visibility.private.label)} className="h-3 w-3 shrink-0 text-faint-foreground" />}
               />
-              <TooltipContent>{VISIBILITY_TOOLTIP.private}</TooltipContent>
+              <TooltipContent>{t(($) => $.visibility.private.tooltip)}</TooltipContent>
             </Tooltip>
           )}
-          {isOwnedByMe && <CollectionTag>{t(($) => $.row.you)}</CollectionTag>}
+          {isOwnedByMe && showYouTag && <CollectionTag>{t(($) => $.row.you)}</CollectionTag>}
           {leaderLabel && <CollectionTag>{leaderLabel}</CollectionTag>}
           {pathHints && pathHints.length > 1 && (
             <Tooltip>
@@ -321,6 +326,7 @@ export function useAgentsPageFolderExplorer({
   wsId,
   currentUserId,
   isAdmin,
+  showStatusDot,
   scope,
   search,
   filters,
@@ -331,6 +337,7 @@ export function useAgentsPageFolderExplorer({
   wsId: string;
   currentUserId: string | null;
   isAdmin: boolean;
+  showStatusDot: boolean;
   scope: AgentsScope;
   search: string;
   filters: AgentListFilters;
@@ -537,6 +544,8 @@ export function useAgentsPageFolderExplorer({
             return index === 0 ? (
               <AgentNameCell
                 row={listRow.row}
+                showStatusDot={showStatusDot}
+                showYouTag={scope !== "mine"}
                 pathHints={listRow.pathHints}
                 leaderLabel={listRow.leaderLabel}
                 depth={listRow.depth}
@@ -552,7 +561,7 @@ export function useAgentsPageFolderExplorer({
           return null;
         },
       })),
-    [renderFolderName],
+    [renderFolderName, scope, showStatusDot],
   );
 
   const treeActions = useMemo<AgentTreeActions | undefined>(

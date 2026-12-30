@@ -208,6 +208,9 @@ func (h *Handler) environmentRuntime(w http.ResponseWriter, r *http.Request, iss
 		writeError(w, http.StatusConflict, "the machine is offline")
 		return db.AgentRuntime{}, false
 	}
+	if control && !h.requireMachineGrant(w, r, rt.ID) {
+		return db.AgentRuntime{}, false
+	}
 	return rt, true
 }
 
@@ -359,9 +362,6 @@ func (h *Handler) queueEnvironmentCommand(w http.ResponseWriter, r *http.Request
 		slog.Warn("queue environment command failed", append(logger.RequestAttrs(r), "error", err, "action", params.Action)...)
 		writeError(w, http.StatusInternalServerError, "failed to queue the command")
 		return
-	}
-	if params.Action == "stop" || params.Action == "restart" {
-		h.revokeEnvironmentSession(uuidToString(params.EnvironmentID))
 	}
 	h.requestDaemonPendingWork(uuidToString(rt.ID), protocol.PendingWorkKindEnvironmentCommand)
 	if params.Action != "logs" {

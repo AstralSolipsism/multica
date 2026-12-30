@@ -567,6 +567,6 @@ func labrastroCompleteFromTree(ctx context.Context, client *http.Client, result 
 		e, ok := entries[p]
 		return e, ok, nil
 	}, func(ctx context.Context, p string) ([]byte, error) {
-		return fetchRawFile(ctx, client, buildRawGitHubURL(rawPrefix, p))
+		return fetchRawFile(ctx, client, buildRawGitHubURL(rawPrefix, p), maxImportFileSize)
 	})
 }

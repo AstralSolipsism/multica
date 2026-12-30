@@ -82,6 +82,12 @@ export type ThinkingStepEntry =
       content: string;
     }
   | {
+      kind: "notice";
+      key: string;
+      seq: number;
+      content: string;
+    }
+  | {
       kind: "error";
       key: string;
       seq: number;
@@ -515,12 +521,12 @@ export function buildThinkingEntries(
       continue;
     }
 
-    if (step.kind === "text") {
+    if (step.kind === "text" || step.kind === "notice") {
       const content = (step.item.content ?? "").trim();
       if (content.length > 0) {
         entries.push({
-          kind: "narration",
-          key: `text:${step.seq}`,
+          kind: step.kind === "text" ? "narration" : "notice",
+          key: `${step.kind}:${step.seq}`,
           seq: step.seq,
           content: step.item.content ?? "",
         });

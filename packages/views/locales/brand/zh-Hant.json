@@ -3,6 +3,9 @@
     "notifications": {
       "system": {
         "label": "Labrastro 在背景時顯示系統通知"
+      },
+      "browser": {
+        "install": "在分享選單中選擇\"加入主畫面\"，再從主畫面開啟 Labrastro 啟用通知。"
       }
     },
     "github": {
@@ -73,33 +76,14 @@
     }
   },
   "common": {
-    "lark_bind": {
-      "needs_auth_description": "登入以將你的飛書 / Lark 帳號連線至你的 Labrastro 帳號。",
-      "error_already_bound": "此飛書 / Lark 帳號已關聯到另一個 Labrastro 帳號。請先從該帳號解除關聯，再於此處重新關聯。",
-      "error_not_member": "你登入的 Labrastro 帳號不是當前工作區成員。"
-    },
-    "slack_bind": {
-      "needs_auth_description": "登入以將你的 Slack 帳號連線至你的 Labrastro 帳號。",
-      "error_already_bound": "此 Slack 帳號已關聯到另一個 Labrastro 帳號。請先從該帳號解除關聯，再於此處重新關聯。",
-      "error_not_member": "你登入的 Labrastro 帳號不是當前工作區成員。"
-    },
-    "dingtalk_bind": {
-      "needs_auth_description": "登入以將你的釘釘帳號連線至你的 Labrastro 帳號。",
-      "error_already_bound": "此釘釘帳號已關聯到另一個 Labrastro 帳號。請先從該帳號解除關聯，再於此處重新關聯。",
-      "error_not_member": "你登入的 Labrastro 帳號不是當前工作區成員。"
-    },
-    "telegram_bind": {
-      "needs_auth_description": "登入以將你的 Telegram 帳號連線至你的 Labrastro 帳號。",
-      "error_already_bound": "此 Telegram 帳號已關聯到另一個 Labrastro 帳號。請先從該帳號解除關聯，再於此處重新關聯。",
-      "error_not_member": "當前登入的 Labrastro 帳號不是該工作區的成員。"
-    },
-    "wecom_bind": {
-      "needs_auth_description": "登入以將你的企業微信帳號連線至你的 Labrastro 帳號。",
-      "error_already_bound": "此企業微信帳號已關聯到另一個 Labrastro 帳號。請先從該帳號解除關聯，再於此處重新關聯。",
-      "error_not_member": "你登入的 Labrastro 帳號不是當前工作區成員。"
-    },
     "not_found": {
       "back_to_multica": "返回 Labrastro"
+    },
+    "channel_bind": {
+      "needs_auth_description": "請登入要綁定的 Labrastro 帳號。",
+      "multica_account_label": "Labrastro 帳號",
+      "error_already_bound": "此聊天帳號已綁定到其他 Labrastro 帳號，請先在那個帳號的個人資料設定中解除綁定。",
+      "error_not_member": "目前登入的 Labrastro 帳號不是該工作區的成員。"
     }
   },
   "layout": {
@@ -138,6 +122,9 @@
       "art": {
         "connected": "{{name}} 已連接到 Labrastro"
       }
+    },
+    "run_verification": {
+      "scope": "每個人為自己發起的執行驗證，對這台機器接入的所有工作區生效。在這台電腦上換用其他系統使用者、其他 Labrastro 帳號或自訂 MULTICA_DAEMON_ID，會被視為另一台機器，不受保護。"
     }
   },
   "workspace": {
@@ -198,7 +185,8 @@
       "desktop_handoff": {
         "opening_title": "正在開啟 Labrastro",
         "opening_description": "沒有自動開啟？點選“開啟 Labrastro Desktop”。",
-        "open_button": "開啟 Labrastro 桌面應用"
+        "open_button": "開啟 Labrastro 桌面應用",
+        "account_title": "登入 Labrastro 桌面應用"
       }
     },
     "desktop": {
@@ -271,6 +259,10 @@
     },
     "resources": {
       "mode_worktree_needs_server_upgrade": "Labrastro 服務端版本過舊，並行執行會退回到直接修改這個資料夾。請先升級服務端。"
+    },
+    "feature_intro": {
+      "title": "Labrastro Projects",
+      "sr_description": "介紹新版 Labrastro Projects 的專案主管對話與團隊共享任務功能。"
     }
   },
   "docs": {
@@ -294,8 +286,11 @@
         "managed_title": "由 Labrastro 管理",
         "managed_empty": "暫無由 Labrastro 管理的 MCP Server。",
         "runtime_overridden_badge": "已由 Labrastro 覆蓋",
-        "runtime_always_loaded_hint": "Antigravity 每次執行都會載入這些 MCP Server，無法在此關閉。如果 Labrastro 中有同名的 MCP Server，執行會失敗。"
+        "runtime_always_loaded_hint": "Antigravity 每次執行都會載入這些 MCP Server，無法在此關閉。如果你在 Labrastro 中新增了同名的 MCP Server，執行會使用這裡列出的 MCP Server。"
       }
+    },
+    "inspector": {
+      "minimal_brief_desc": "處理任務時，執行說明只保留一句使用 Labrastro CLI 的說明、AI 代理的指令和儲存庫清單，不再包含 Labrastro 的工作流程指引。"
     }
   }
 }

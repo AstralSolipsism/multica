@@ -1,0 +1,92 @@
+// @vitest-environment jsdom
+
+import { describe, expect, it, vi } from "vitest";
+import { screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import type { Agent } from "@multica/core/types";
+import { renderWithI18n } from "../../../test/i18n";
+import { RuntimeConfigTab } from "./runtime-config-tab";
+
+function agentWithConfig(runtimeConfig: Record<string, unknown>): Agent {
+  return {
+    id: "agent-1",
+    workspace_id: "ws-1",
+    runtime_id: "runtime-1",
+    name: "Runner",
+    description: "",
+    conversation_starters: [],
+    avatar_url: null,
+    runtime_mode: "local",
+    runtime_config: runtimeConfig,
+    custom_args: [],
+    visibility: "workspace",
+    permission_mode: "public_to",
+    invocation_targets: [{ target_type: "workspace", target_id: null }],
+    status: "idle",
+    max_concurrent_tasks: 1,
+    model: "",
+    owner_id: "user-1",
+    skills: [],
+    created_at: "2026-08-24T00:00:00Z",
+    updated_at: "2026-08-24T00:00:00Z",
+    archived_at: null,
+    archived_by: null,
+  };
+}
+
+function renderTab(agent: Agent) {
+  const onSave = vi.fn().mockResolvedValue(undefined);
+  renderWithI18n(<RuntimeConfigTab agent={agent} onSave={onSave} />);
+  return { onSave };
+}
+
+describe("RuntimeConfigTab gateway guidance", () => {
+  it("explains the leave-blank-to-inherit semantics in gateway mode", () => {
+    renderTab(agentWithConfig({ mode: "gateway" }));
+
+    expect(screen.getByText("Only used in Gateway mode", { exact: false })).toBeVisible();
+    expect(screen.getByText("Every field is optional", { exact: false })).toBeVisible();
+    expect(
+      screen.getByText("from your deployment admin. Blank inherits", { exact: false }),
+    ).toBeVisible();
+    expect(screen.getByText("Issued by the gateway", { exact: false })).toBeVisible();
+    expect(screen.getByLabelText("Host")).toBeEnabled();
+    expect(screen.getByLabelText("Auth token")).toBeEnabled();
+  });
+
+  it("keeps the endpoint fields inert in local mode", async () => {
+    const user = userEvent.setup();
+    const { onSave } = renderTab(agentWithConfig({ mode: "local" }));
+
+    expect(screen.getByLabelText("Host")).toBeDisabled();
+    expect(screen.getByLabelText("Port")).toBeDisabled();
+    expect(screen.getByLabelText("Auth token")).toBeDisabled();
+
+    // The hint stays readable in local mode — it is documentation, not a
+    // control — so switching modes is never a surprise.
+    expect(screen.getByText("Only used in Gateway mode", { exact: false })).toBeVisible();
+    expect(onSave).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "Gateway" }));
+    expect(screen.getByLabelText("Host")).toBeEnabled();
+  });
+
+  it("distinguishes a saved token (blank keeps) from an unset one (blank inherits)", () => {
+    renderTab(
+      agentWithConfig({
+        mode: "gateway",
+        gateway: { host: "gw.internal", token: "***" },
+      }),
+    );
+
+    // Saved token: blank means KEEP, and the hint must not promise inherit.
+    expect(screen.getByText("A token is saved", { exact: false })).toBeVisible();
+    expect(screen.queryByText("When none is set, blank inherits", { exact: false })).toBeNull();
+  });
+
+  it("offers the inherit wording only when no token is saved", () => {
+    renderTab(agentWithConfig({ mode: "gateway", gateway: { host: "gw.internal" } }));
+
+    expect(screen.getByText("When none is set, blank inherits", { exact: false })).toBeVisible();
+    expect(screen.queryByText("A token is saved", { exact: false })).toBeNull();
+  });
+});

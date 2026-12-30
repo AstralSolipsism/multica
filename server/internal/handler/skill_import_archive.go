@@ -17,7 +17,7 @@ import (
 
 // maxImportArchiveUploadSize bounds the compressed upload accepted by the
 // archive import path. The decompressed bundle is still held to the existing
-// per-file / total / file-count caps (maxImportFileSize, maxImportTotalSize,
+// per-file / total / file-count caps (maxImportSkillMdSize, maxImportFileSize, maxImportTotalSize,
 // maxImportFileCount); this outer cap just stops a client from streaming an
 // unbounded compressed body before those decompression limits can apply. It is
 // a variable so tests can lower it rather than send 16 MiB bodies.
@@ -168,7 +168,7 @@ func parseSkillArchive(data []byte, filename string) (*importedSkill, error) {
 		}
 	}
 
-	content, err := readZipFile(skillMd, maxImportFileSize)
+	content, err := readZipFile(skillMd, maxImportSkillMdSize)
 	if err != nil {
 		return nil, fmt.Errorf("read SKILL.md: %w", err)
 	}

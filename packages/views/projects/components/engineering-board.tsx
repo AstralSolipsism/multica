@@ -184,11 +184,11 @@ export function EngineeringBoard({
               <>
                 <span className="shrink-0 font-medium">{t(($) => $.stage.label, { number: stageNumber })}</span>
                 <span className="min-w-0 truncate text-muted-foreground">{selected?.title || t(($) => $.stage.default, { number: stageNumber })}</span>
-                <div className="hidden h-1.5 w-28 shrink-0 overflow-hidden rounded-full bg-muted @[420px]:block" role="progressbar" aria-valuemin={0} aria-valuemax={total} aria-valuenow={closed}>
+                <div className="hidden h-1.5 w-28 shrink-0 overflow-hidden rounded-full bg-muted @[760px]:block" role="progressbar" aria-valuemin={0} aria-valuemax={total} aria-valuenow={closed}>
                   <div className="h-full bg-foreground" style={{ width: `${percent}%` }} />
                 </div>
-                <span className="truncate text-muted-foreground tabular-nums">{t(($) => $.stage.completedCount, { closed, total })}</span>
-                <Badge variant="secondary" className={cn("hidden @[560px]:inline-flex", badgeTone)}>{badgeText}</Badge>
+                <span className="truncate text-muted-foreground tabular-nums @[400px]:shrink-0">{t(($) => $.stage.completedCount, { closed, total })}</span>
+                <Badge variant="secondary" className={cn("hidden @[640px]:inline-flex", badgeTone)}>{badgeText}</Badge>
               </>
             )}
           </div>
@@ -239,7 +239,7 @@ export function EngineeringBoard({
         <div className="flex flex-col p-4 md:px-5">
           <div className="grid shrink-0 grid-cols-2 overflow-hidden rounded-md border @[560px]:grid-cols-4" data-board-buckets>
             {buckets.map((bucket) => (
-              <button key={bucket.key} type="button" className="border-b border-r px-4 py-2.5 text-left even:border-r-0 [&:nth-last-child(-n+2)]:border-b-0 hover:bg-muted/40 @[560px]:border-b-0 @[560px]:even:border-r @[560px]:last:border-r-0" onClick={() => openBucket(bucket.key)} data-board-bucket={bucket.key}>
+              <button key={bucket.key} type="button" className="border-b border-r px-4 py-3 text-left even:border-r-0 [&:nth-last-child(-n+2)]:border-b-0 hover:bg-muted/40 @[560px]:border-b-0 @[560px]:even:border-r @[560px]:last:border-r-0" onClick={() => openBucket(bucket.key)} data-board-bucket={bucket.key}>
                 <span className="block text-h2 font-semibold tabular-nums">{bucket.count}</span>
                 <span className="mt-0.5 block text-caption text-muted-foreground">{bucket.label}</span>
               </button>

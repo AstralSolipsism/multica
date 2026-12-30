@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { I18nProvider } from "@multica/core/i18n/react";
 import { RESOURCES } from "@multica/views/locales";
 import type { DaemonStatus } from "../../../shared/daemon-types";
@@ -21,6 +21,8 @@ vi.mock("../platform/daemon-reauth", () => ({
 vi.mock("./daemon-activity", () => ({
   useLocalDaemonActivity: () => ({ runtimeCount: 0, affectedTasks: [] }),
 }));
+
+afterEach(() => { vi.unstubAllGlobals(); });
 
 let emitLogLine: (line: string) => void = () => {};
 
@@ -55,6 +57,10 @@ function renderInSimplifiedChinese(element: ReactNode) {
   );
 }
 
+function openAdvanced() {
+  fireEvent.click(screen.getByRole("button", { name: "高级" }));
+}
+
 beforeEach(() => {
   emitLogLine = () => {};
 });
@@ -75,9 +81,30 @@ describe("Desktop daemon localization with real zh-Hans resources", () => {
     expect(command.closest("p")).toHaveTextContent(/multica daemon stop。$/);
   });
 
+  it("keeps the main card to everyday switches until Advanced is opened", async () => {
+    installDaemonAPI({ state: "running", profile: "desktop-local", codexInheritUserHooks: false });
+    renderInSimplifiedChinese(<DaemonSettingsTab />);
+    expect(await screen.findByText("退出应用时自动停止")).toBeInTheDocument();
+    await waitFor(() => expect(window.daemonAPI.isCliInstalled).toHaveBeenCalled());
+    expect(screen.queryByText("CLI 状态")).not.toBeInTheDocument();
+    expect(screen.queryByText("继承 Codex 用户级 Hooks")).not.toBeInTheDocument();
+    openAdvanced();
+    expect(await screen.findByText("继承 Codex 用户级 Hooks")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "复制诊断信息" })).toBeInTheDocument();
+  });
+
+  it("surfaces a missing CLI without opening Advanced", async () => {
+    vi.stubGlobal("desktopAPI", { appInfo: { os: "linux" } });
+    installDaemonAPI({ state: "stopped" });
+    vi.mocked(window.daemonAPI.isCliInstalled).mockResolvedValue(false);
+    renderInSimplifiedChinese(<DaemonSettingsTab />);
+    expect(await screen.findByRole("button", { name: "安装指南" })).toBeInTheDocument();
+  });
+
   it("saves the active Codex profile without restarting during a run", async () => {
     installDaemonAPI({ state: "running", profile: "desktop-local", activeTaskCount: 1, codexInheritUserHooks: false });
     renderInSimplifiedChinese(<DaemonSettingsTab />);
+    openAdvanced();
     const toggle = await waitFor(() => {
       const row = screen.getByRole("switch", { name: "继承 Codex 用户级 Hooks" });
       expect(row).not.toHaveAttribute("data-disabled");
@@ -95,6 +122,7 @@ describe("Desktop daemon localization with real zh-Hans resources", () => {
     installDaemonAPI({ state: "running", profile: "desktop-local", codexInheritUserHooks: true, codexHooksEnvOverride: true });
     vi.mocked(window.daemonAPI.codexHooks).mockResolvedValue({ enabled: true, managed: true });
     renderInSimplifiedChinese(<DaemonSettingsTab />);
+    openAdvanced();
     expect(await screen.findByText("MULTICA_CODEX_INHERIT_USER_HOOKS")).toBeInTheDocument();
     const toggle = screen.getByRole("switch", { name: "继承 Codex 用户级 Hooks" });
     expect(toggle).toHaveAttribute("data-disabled");

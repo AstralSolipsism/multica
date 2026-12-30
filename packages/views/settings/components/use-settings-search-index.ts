@@ -17,11 +17,13 @@ import { wecomInstallationsOptions } from "@multica/core/wecom";
 import { weixinInstallationsOptions } from "@multica/core/weixin";
 import { useT } from "../../i18n";
 import enSettings from "../../locales/en/settings.json";
+import { isDesktopShell } from "../../platform/local-directory";
 import { localVoiceAPI } from "../../platform/local-voice";
 import type { SettingsSearchEntry } from "./settings-search";
 import {
   CHANNEL_INTEGRATIONS,
   canAccessWorkspaceMcp,
+  showWecomInSettings,
   type ChannelIntegration,
 } from "./settings-navigation";
 import { useYouShouldKnowSearchEntries } from "../../you-should-know/settings/use-ysk-search-entries";
@@ -157,17 +159,17 @@ export function useSettingsSearchIndex(
   const wecomCached = useQuery({ ...wecomInstallationsOptions(wsId), enabled: false }).data;
   const telegramCached = useQuery({ ...telegramInstallationsOptions(wsId), enabled: false }).data;
   const weixinCached = useQuery({ ...weixinInstallationsOptions(wsId), enabled: false }).data;
-  const channelConfigured: Record<ChannelIntegration, boolean | undefined> = {
+  const channelConfigured = {
     lark: larkCached?.configured,
     slack: slackCached?.configured,
     dingtalk: dingtalkCached?.configured,
-    wecom: wecomCached?.configured,
     telegram: telegramCached?.configured,
     weixin: weixinCached?.configured,
   };
-  const visibleChannelsKey = CHANNEL_INTEGRATIONS.filter(
-    (channel) => canManageWorkspace || channelConfigured[channel] !== false,
-  ).join(",");
+  const visibleChannelsKey = CHANNEL_INTEGRATIONS.filter((channel) => {
+    if (channel === "wecom") return showWecomInSettings(wecomCached);
+    return canManageWorkspace || channelConfigured[channel] !== false;
+  }).join(",");
 
   const commentsOn =
     notificationPreferenceValue(notificationPreferences?.preferences ?? {}, "comments") !== "muted";
@@ -196,6 +198,12 @@ export function useSettingsSearchIndex(
       },
       {
         tab: "profile",
+        anchor: "linked-chat-accounts",
+        title: tr(($) => $.account.linked_chats.title),
+        description: tr(($) => $.account.linked_chats.description),
+      },
+      {
+        tab: "profile",
         anchor: "delete-account",
         title: tr(($) => $.account.delete.title),
         description: tr(($) => $.account.delete.description),
@@ -207,6 +215,16 @@ export function useSettingsSearchIndex(
         title: tr(($) => $.preferences.timezone.title),
         description: tr(($) => $.preferences.timezone.hint),
       },
+      ...(!isDesktopShell()
+        ? [
+            {
+              tab: "preferences",
+              anchor: "auto-open-in-desktop",
+              title: tr(($) => $.preferences.auto_open_in_desktop.title),
+              description: tr(($) => $.preferences.auto_open_in_desktop.hint),
+            },
+          ]
+        : []),
       { tab: "appearance", anchor: "mode", title: tr(($) => $.appearance.mode.title) },
       {
         tab: "appearance",
@@ -338,6 +356,16 @@ export function useSettingsSearchIndex(
         title: tr(($) => $.issue.opening.title),
         description: `${tr(($) => $.issue.opening.page)} · ${tr(($) => $.issue.opening.peek)}`,
       },
+      ...(isDesktopShell()
+        ? [
+            {
+              tab: "preferences",
+              anchor: "new-tab",
+              title: tr(($) => $.issue.new_tab.label),
+              description: [tr(($) => $.issue.new_tab.create), tr(($) => $.issue.new_tab.issues)].join(" · "),
+            },
+          ]
+        : []),
       {
         tab: "preferences",
         anchor: "issue",
@@ -456,7 +484,7 @@ export function useSettingsSearchIndex(
         : []),
       { tab: "members", anchor: "invitations", title: tr(($) => $.members.pending_label) },
       ...(canManageWorkspace
-        ? [{ tab: "members", anchor: "links", title: tr(($) => $.members.share_links_label) }]
+        ? [{ tab: "members", anchor: "links", title: tr(($) => $.members.share_links_label), keywords: ["Share links"] }]
         : []),
       {
         tab: "taxonomy",

@@ -85,6 +85,7 @@ export class TestApiClient {
       // Keep each E2E login isolated so previous test runs do not trip the
       // per-email send-code rate limit or email lockout.
       await client.query("DELETE FROM verification_code WHERE email = $1", [email]);
+      await client.query("DELETE FROM verification_code_send WHERE email = $1", [email]);
       await client.query("DELETE FROM verification_code_lockout WHERE email = $1", [email]);
 
       // Step 1: Send verification code
@@ -142,6 +143,7 @@ export class TestApiClient {
       }
 
       await client.query("DELETE FROM verification_code WHERE email = $1", [email]);
+      await client.query("DELETE FROM verification_code_send WHERE email = $1", [email]);
       await client.query("DELETE FROM verification_code_lockout WHERE email = $1", [email]);
 
       return data;
@@ -221,8 +223,8 @@ export class TestApiClient {
     }
   }
 
-  async createDoc(title: string, content: string, folderId?: string) {
-    const res = await this.authedFetch("/api/docs", {method: "POST", body: JSON.stringify({title, content, folder_id: folderId})});
+  async createDoc(title: string, content: string, folderId?: string, visibility?: "workspace" | "private") {
+    const res = await this.authedFetch("/api/docs", {method: "POST", body: JSON.stringify({title, content, folder_id: folderId, visibility})});
     if (!res.ok) throw new Error(`create doc: ${res.status} ${await res.text()}`);
     const doc = await res.json() as {id: string; revision: number; title: string; content: string};
     this.createdDocIds.push(doc.id); return doc;

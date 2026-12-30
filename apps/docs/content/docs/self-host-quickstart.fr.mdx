@@ -68,6 +68,8 @@ Relancer `make selfhost` réutilise le `.env` et les volumes existants ; les sec
 <Callout type="info">
 `make selfhost` et `make selfhost-build` compilent les deux applications localement avec la même version `dev-<sha>[-dirty]` et le SHA source complet. Les images applicatives ne sont jamais téléchargées. Cette commande démarre les services et les migrations du stack de développement.
 
+Si les sources de paquets Go, npm ou Alpine par défaut sont lentes ou bloquées sur votre réseau, définissez `MULTICA_BUILD_GOPROXY`, `MULTICA_BUILD_NPM_REGISTRY` ou `MULTICA_BUILD_ALPINE_MIRROR`. Pour une première compilation, passez-les comme variables d'environnement, par exemple `MULTICA_BUILD_GOPROXY=<url> make selfhost-build`. Ne créez pas un `.env` contenant uniquement ces réglages : `make` ne générerait alors pas les secrets obligatoires et le démarrage échouerait. Ne les ajoutez à `.env` qu'une fois celui-ci initialisé. [SELF_HOSTING.md](https://github.com/AstralSolipsism/multica/blob/main/SELF_HOSTING.md) indique les valeurs par défaut et ce que ces réglages ne couvrent pas.
+
 Avant une commande Compose directe, exportez le `MULTICA_IMAGE_TAG` affiché au démarrage, ou inscrivez-le dans `.env`. Retirez un ancien tag épinglé avant un nouveau build de développement. Les candidats examinés utilisent `make candidate-images` avec le tag et le SHA approuvés, selon la [procédure de build local](https://github.com/AstralSolipsism/multica/blob/main/docs/local-builds.md).
 </Callout>
 
@@ -142,7 +144,7 @@ handle @auth {
 }
 ```
 
-Dans `.env`, indiquez aussi dans [`RATE_LIMIT_TRUSTED_PROXIES`](/environment-variables) l'adresse du proxy de confiance vue par le backend (`/32` pour une adresse IPv4 ou `/128` pour une IPv6). Sinon, les clients derrière ce proxy partagent la même limite, même sans Redis. Le chemin `/collab` sert à la coédition des documents.
+Dans `.env`, indiquez aussi dans [`MULTICA_TRUSTED_PROXIES`](/environment-variables) l'adresse du proxy de confiance vue par le backend (`/32` pour une adresse IPv4 ou `/128` pour une IPv6). Sinon, les clients derrière ce proxy partagent la même limite, même sans Redis. Le chemin `/collab` sert à la coédition des documents.
 
 <Tabs items={["Deux domaines", "Origine unique"]}>
 <Tab value="Deux domaines">

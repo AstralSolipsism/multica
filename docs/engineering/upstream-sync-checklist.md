@@ -126,8 +126,13 @@ its sync PR and upgrade issue, not in per-sync ledger files under
   update the expected filenames. Point `TestLabrastroWakeupCaptureMatchesUpstream`
   at the new pair and verify both fresh-install and upgrade order.
 
-- [ ] Run `TestLegacyForeignKeysMatchList` and check the application cascades for
-  tables without foreign keys. `DeleteChatSessionRows` must delete the tip source
+- [ ] Run `TestDatabaseHasNoForeignKeys` and the `TestLabrastroWakeupCapture`
+  tests in `server/internal/migrations`. Exercise both a fresh database and
+  a database migrated from the pre-sync fork. Roll back and reapply just the
+  incoming versions (993–1081 for v0.19.1) on disposable databases, then
+  verify that neither database has foreign keys in the public schema.
+- [ ] Verify application cascades for the fork tables.
+  `DeleteChatSessionRows` must delete the tip source
   (9025) for both session and account deletion. Issue deletion must clear tips
   and milestone assignments (9083), and skill deletion must clear placements
   (9001). Exercise `TestLabrastroTipChatLifecycle`, `TestLabrastroDeleteIssueMilestone`
@@ -213,8 +218,16 @@ its sync PR and upgrade issue, not in per-sync ledger files under
 - Use upstream Antigravity MCP handling (#13126), terminal tool steps and
   billing (#13130), Codex pool safety (#13132), skill Markdown links (#13506),
   table behavior (#13539) and Composio fixtures (#13540). Do not replay these
-  patches. Keep the independent branding, stdin and supplemental prompt
-  behavior, explicit-zero usage accounting, Wiki links and math coverage.
+  patches. Follow v0.19.1 for Antigravity stdin, stop handling and upload
+  parsing. Verify exact attachment counts, native media execution, explicit-zero
+  usage accounting, branding, Wiki links and math coverage.
+- Use `MULTICA_ENV_PUBLIC_HOST` for direct LAN or VPN access to declared
+  and detected environments. Keep the preview proxy and daemon tunnel retired.
+- Keep `FF_TWO_FACTOR_RUNS` off by default. Check passkeys, TOTP, disabled
+  accounts, security headers and Wiki Agent token epoch isolation.
+- Check same-head reruns alongside `TestSnapshotAttemptPins`. Verify that
+  `snapshotTestPins` resolves the expected tests and superseded checks cannot
+  supply evidence.
 - Leave `FF_MULTICA_V1` off by default. Keep the flat mention picker with
   cached Wiki suggestions and reserved search slots. Check localized release
   copy for 0.17.0–0.17.2 and the self-hosted exclusion of `workspace-plans`.

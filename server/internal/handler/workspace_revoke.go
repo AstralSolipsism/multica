@@ -429,6 +429,17 @@ func (h *Handler) revokeMember(ctx context.Context, workspaceID, userID, memberI
 		}
 	}
 
+	// A link the person has seen would let them straight back in, or up from
+	// guest, with the role it grants. Someone who leaves on their own (or whose
+	// account is deleted) is not being kept out, so the link stays for the
+	// others. After the member row write, in the order CreateShareLink takes
+	// the two.
+	if demote || archivedBy != userID {
+		if err := qtx.DeactivateWorkspaceShareLinks(ctx, workspaceID); err != nil {
+			return empty, err
+		}
+	}
+
 	// Settle autopilot runs and quota reservations once at the end of the
 	// transaction across all three cancellation batches (own runtimes, retired
 	// member assets, and shared runtimes) so we never hold the workspace-wide
@@ -444,10 +455,6 @@ func (h *Handler) revokeMember(ctx context.Context, workspaceID, userID, memberI
 	if err := tx.Commit(ctx); err != nil {
 		return empty, err
 	}
-	// The preview sessions a removed or demoted member still holds are
-	// refused in memory once the membership change is final, whether or not
-	// the member owned a runtime (publishRevocation returns early then).
-	h.revokeEnvironmentMember(workspaceID, userID)
 	limitAdmission.record(ctx)
 	// After commit, like publishRevocation: admins are told about what is
 	// still waiting only once the cancellations are final.

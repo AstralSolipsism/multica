@@ -203,7 +203,7 @@ func createClaimReclaimAgentAndIssue(t *testing.T, ctx context.Context, runtimeI
 		)
 		RETURNING id
 	`, testWorkspaceID, name+" issue", testUserID).Scan(&issueID)
-	t.Cleanup(func() { testPool.Exec(ctx, `DELETE FROM issue WHERE id = $1`, issueID) })
+	t.Cleanup(func() { testPool.Exec(ctx, testutil.DeleteIssueByID, issueID) })
 
 	return agentID, issueID
 }
@@ -219,7 +219,7 @@ func createDispatchedClaimFixtureTask(t *testing.T, ctx context.Context, agentID
 		VALUES ($1, $2, $3, 'dispatched', 0, now() - ($4::interval), CASE WHEN $5::boolean THEN now() ELSE NULL END)
 		RETURNING id
 	`, agentID, runtimeID, issueID, dispatchedAge, started).Scan(&taskID)
-	t.Cleanup(func() { testPool.Exec(ctx, `DELETE FROM agent_task_queue WHERE id = $1`, taskID) })
+	t.Cleanup(func() { testPool.Exec(ctx, testutil.DeleteTaskByID, taskID) })
 
 	return taskID
 }
@@ -798,7 +798,7 @@ func TestDaemonRegister_WithDaemonToken(t *testing.T) {
 	// Clean up: deregister the runtime.
 	rt := runtimes[0].(map[string]any)
 	runtimeID := rt["id"].(string)
-	testPool.Exec(context.Background(), `DELETE FROM agent_runtime WHERE id = $1`, runtimeID)
+	testPool.Exec(context.Background(), testutil.DeleteRuntimeByID, runtimeID)
 }
 
 func TestDaemonRegister_RecordsRuntimeProfileRegistrationFailure(t *testing.T) {
@@ -824,7 +824,7 @@ func TestDaemonRegister_RecordsRuntimeProfileRegistrationFailure(t *testing.T) {
 	req.Header.Set("X-Client-Capabilities", protocol.DaemonCapabilityLocalWorktreeV1)
 	testutil.Call(t, testHandler.DaemonRegister, req).Want(http.StatusOK)
 	t.Cleanup(func() {
-		testPool.Exec(ctx, `DELETE FROM agent_runtime WHERE profile_id = $1`, profileID)
+		testPool.Exec(ctx, testutil.DeleteRuntimesWhere(`profile_id = $1`), profileID)
 	})
 
 	var status string
@@ -904,7 +904,7 @@ func TestDaemonHeartbeat_WithDaemonToken_CrossWorkspace(t *testing.T) {
 	json.NewDecoder(w.Body).Decode(&regResp)
 	runtimes := regResp["runtimes"].([]any)
 	runtimeID := runtimes[0].(map[string]any)["id"].(string)
-	defer testPool.Exec(context.Background(), `DELETE FROM agent_runtime WHERE id = $1`, runtimeID)
+	defer testPool.Exec(context.Background(), testutil.DeleteRuntimeByID, runtimeID)
 
 	// Try heartbeat with a daemon token from a DIFFERENT workspace — should fail.
 	req = newDaemonTokenRequest("POST", "/api/daemon/heartbeat", map[string]any{
@@ -1095,7 +1095,7 @@ func TestGetTaskStatus_WithDaemonToken_CrossWorkspace(t *testing.T) {
 	if err != nil {
 		t.Fatalf("setup: create issue: %v", err)
 	}
-	defer testPool.Exec(context.Background(), `DELETE FROM issue WHERE id = $1`, issueID)
+	defer testPool.Exec(context.Background(), testutil.DeleteIssueByID, issueID)
 
 	// Get an agent and runtime from the test workspace.
 	var agentID, runtimeID string
@@ -1117,7 +1117,7 @@ func TestGetTaskStatus_WithDaemonToken_CrossWorkspace(t *testing.T) {
 	if err != nil {
 		t.Fatalf("setup: create task: %v", err)
 	}
-	defer testPool.Exec(context.Background(), `DELETE FROM agent_task_queue WHERE id = $1`, taskID)
+	defer testPool.Exec(context.Background(), testutil.DeleteTaskByID, taskID)
 
 	// Try GetTaskStatus with a daemon token from a DIFFERENT workspace — should fail.
 	w := httptest.NewRecorder()
@@ -1196,7 +1196,7 @@ func TestGetIssueGCCheck_WithDaemonToken_CrossWorkspace(t *testing.T) {
 	if err != nil {
 		t.Fatalf("setup: create issue: %v", err)
 	}
-	defer testPool.Exec(context.Background(), `DELETE FROM issue WHERE id = $1`, issueID)
+	defer testPool.Exec(context.Background(), testutil.DeleteIssueByID, issueID)
 
 	// Cross-workspace daemon token must be rejected with 404 — same status
 	// code as "issue not found" so there is no UUID enumeration oracle.
@@ -1238,7 +1238,7 @@ func TestBatchIssueGCCheck_WithDaemonToken(t *testing.T) {
 	if err != nil {
 		t.Fatalf("setup: create issue: %v", err)
 	}
-	defer testPool.Exec(context.Background(), `DELETE FROM issue WHERE id = $1`, issueID)
+	defer testPool.Exec(context.Background(), testutil.DeleteIssueByID, issueID)
 
 	missingID := "00000000-0000-0000-0000-000000000099"
 	req := newDaemonTokenRequest("POST", "/api/daemon/workspaces/"+testWorkspaceID+"/issues/gc-check", map[string]any{
@@ -1416,14 +1416,14 @@ func TestCancelTask_TaskBelongsToDifferentIssue_Returns404(t *testing.T) {
 		VALUES ($1, 'cancel-crossissue-x', 'todo', 'medium', $2, 'member', 91001, 0)
 		RETURNING id
 	`, testWorkspaceID, testUserID).Scan(&issueXID)
-	t.Cleanup(func() { testPool.Exec(context.Background(), `DELETE FROM issue WHERE id = $1`, issueXID) })
+	t.Cleanup(func() { testPool.Exec(context.Background(), testutil.DeleteIssueByID, issueXID) })
 
 	dbfx.QueryRow(t, `
 		INSERT INTO agent_task_queue (agent_id, issue_id, status, runtime_id)
 		VALUES ($1, $2, 'queued', $3)
 		RETURNING id
 	`, agentID, issueXID, runtimeID).Scan(&taskID)
-	t.Cleanup(func() { testPool.Exec(context.Background(), `DELETE FROM agent_task_queue WHERE id = $1`, taskID) })
+	t.Cleanup(func() { testPool.Exec(context.Background(), testutil.DeleteTaskByID, taskID) })
 
 	// Issue Y — a sibling in the same workspace, used only as the URL cover.
 	issueYID := dbfx.Issue(t, "cancel-crossissue-y", testutil.Cols{
@@ -1463,14 +1463,14 @@ func TestCancelTask_SameIssue_Succeeds(t *testing.T) {
 		VALUES ($1, 'cancel-happy-path', 'todo', 'medium', $2, 'member', 91003, 0)
 		RETURNING id
 	`, testWorkspaceID, testUserID).Scan(&issueID)
-	t.Cleanup(func() { testPool.Exec(context.Background(), `DELETE FROM issue WHERE id = $1`, issueID) })
+	t.Cleanup(func() { testPool.Exec(context.Background(), testutil.DeleteIssueByID, issueID) })
 
 	dbfx.QueryRow(t, `
 		INSERT INTO agent_task_queue (agent_id, issue_id, status, runtime_id)
 		VALUES ($1, $2, 'queued', $3)
 		RETURNING id
 	`, agentID, issueID, runtimeID).Scan(&taskID)
-	t.Cleanup(func() { testPool.Exec(context.Background(), `DELETE FROM agent_task_queue WHERE id = $1`, taskID) })
+	t.Cleanup(func() { testPool.Exec(context.Background(), testutil.DeleteTaskByID, taskID) })
 
 	req := newRequest("POST", "/api/issues/"+issueID+"/tasks/"+taskID+"/cancel", nil)
 	req = withURLParams(req, "id", issueID, "taskId", taskID)
@@ -1704,7 +1704,7 @@ func TestDaemonRegister_CACerts(t *testing.T) {
 	var resp map[string]any
 	testutil.Call(t, testHandler.DaemonRegister, req).Want(http.StatusOK).JSON(&resp)
 	t.Cleanup(func() {
-		testPool.Exec(context.Background(), `DELETE FROM agent_runtime WHERE daemon_id = $1`, "test-daemon-ca")
+		testPool.Exec(context.Background(), testutil.DeleteRuntimesWhere(`daemon_id = $1`), "test-daemon-ca")
 	})
 
 	if got := resp["ca_certs"]; got != pemCerts {
@@ -1800,7 +1800,7 @@ func TestDaemonRegister_MergesLegacyDaemonIDRuntime(t *testing.T) {
 		VALUES ($1, 'legacy-task-owner', 'todo', 'medium', $2, 'member', 97501, 0)
 		RETURNING id
 	`, testWorkspaceID, testUserID).Scan(&legacyIssueID)
-	t.Cleanup(func() { testPool.Exec(context.Background(), `DELETE FROM issue WHERE id = $1`, legacyIssueID) })
+	t.Cleanup(func() { testPool.Exec(context.Background(), testutil.DeleteIssueByID, legacyIssueID) })
 
 	dbfx.QueryRow(t, `
 		INSERT INTO agent_task_queue (agent_id, issue_id, status, runtime_id)
@@ -1808,7 +1808,7 @@ func TestDaemonRegister_MergesLegacyDaemonIDRuntime(t *testing.T) {
 		RETURNING id
 	`, legacyAgentID, legacyIssueID, legacyRuntimeID).Scan(&legacyTaskID)
 	t.Cleanup(func() {
-		testPool.Exec(context.Background(), `DELETE FROM agent_task_queue WHERE id = $1`, legacyTaskID)
+		testPool.Exec(context.Background(), testutil.DeleteTaskByID, legacyTaskID)
 	})
 
 	// Register under the new stable UUID, declaring the prior hostname-derived
@@ -1829,7 +1829,7 @@ func TestDaemonRegister_MergesLegacyDaemonIDRuntime(t *testing.T) {
 	runtimes := resp["runtimes"].([]any)
 	newRuntimeID := runtimes[0].(map[string]any)["id"].(string)
 	t.Cleanup(func() {
-		testPool.Exec(context.Background(), `DELETE FROM agent_runtime WHERE id = $1`, newRuntimeID)
+		testPool.Exec(context.Background(), testutil.DeleteRuntimeByID, newRuntimeID)
 	})
 
 	if newRuntimeID == legacyRuntimeID {
@@ -1902,7 +1902,7 @@ func TestDaemonRegister_MergesLegacyDaemonIDRuntime_ReverseDotLocal(t *testing.T
 	json.NewDecoder(w.Body).Decode(&resp)
 	newRuntimeID := resp["runtimes"].([]any)[0].(map[string]any)["id"].(string)
 	t.Cleanup(func() {
-		testPool.Exec(context.Background(), `DELETE FROM agent_runtime WHERE id = $1`, newRuntimeID)
+		testPool.Exec(context.Background(), testutil.DeleteRuntimeByID, newRuntimeID)
 	})
 
 	var legacyCount int
@@ -1948,7 +1948,7 @@ func TestDaemonRegister_MergesLegacyDaemonIDRuntime_CaseDrift(t *testing.T) {
 	json.NewDecoder(w.Body).Decode(&resp)
 	newRuntimeID := resp["runtimes"].([]any)[0].(map[string]any)["id"].(string)
 	t.Cleanup(func() {
-		testPool.Exec(context.Background(), `DELETE FROM agent_runtime WHERE id = $1`, newRuntimeID)
+		testPool.Exec(context.Background(), testutil.DeleteRuntimeByID, newRuntimeID)
 	})
 
 	var legacyCount int
@@ -1988,14 +1988,14 @@ func TestDaemonRegister_MergesAllCaseDuplicateLegacyRuntimes(t *testing.T) {
 		VALUES ($1, $2, 'legacy-upper', 'local', 'claude', 'offline', '', '{}'::jsonb, $3, now() - interval '2 hours')
 		RETURNING id
 	`, testWorkspaceID, storedUpperID, testUserID).Scan(&legacyUpperID)
-	t.Cleanup(func() { testPool.Exec(context.Background(), `DELETE FROM agent_runtime WHERE id = $1`, legacyUpperID) })
+	t.Cleanup(func() { testPool.Exec(context.Background(), testutil.DeleteRuntimeByID, legacyUpperID) })
 
 	dbfx.QueryRow(t, `
 		INSERT INTO agent_runtime (workspace_id, daemon_id, name, runtime_mode, provider, status, device_info, metadata, owner_id, last_seen_at)
 		VALUES ($1, $2, 'legacy-lower', 'local', 'claude', 'offline', '', '{}'::jsonb, $3, now() - interval '1 hour')
 		RETURNING id
 	`, testWorkspaceID, storedLowerID, testUserID).Scan(&legacyLowerID)
-	t.Cleanup(func() { testPool.Exec(context.Background(), `DELETE FROM agent_runtime WHERE id = $1`, legacyLowerID) })
+	t.Cleanup(func() { testPool.Exec(context.Background(), testutil.DeleteRuntimeByID, legacyLowerID) })
 
 	// Bind one agent to each legacy row to verify both sides get reassigned.
 	var upperAgentID, lowerAgentID string
@@ -2027,7 +2027,7 @@ func TestDaemonRegister_MergesAllCaseDuplicateLegacyRuntimes(t *testing.T) {
 	json.NewDecoder(w.Body).Decode(&resp)
 	newRuntimeID := resp["runtimes"].([]any)[0].(map[string]any)["id"].(string)
 	t.Cleanup(func() {
-		testPool.Exec(context.Background(), `DELETE FROM agent_runtime WHERE id = $1`, newRuntimeID)
+		testPool.Exec(context.Background(), testutil.DeleteRuntimeByID, newRuntimeID)
 	})
 
 	// Both case-duplicate legacy rows must be gone — not just one.
@@ -2074,7 +2074,7 @@ func TestDaemonRegister_LegacyIDNoMatchIsNoop(t *testing.T) {
 	json.NewDecoder(w.Body).Decode(&resp)
 	runtimeID := resp["runtimes"].([]any)[0].(map[string]any)["id"].(string)
 	t.Cleanup(func() {
-		testPool.Exec(context.Background(), `DELETE FROM agent_runtime WHERE id = $1`, runtimeID)
+		testPool.Exec(context.Background(), testutil.DeleteRuntimeByID, runtimeID)
 	})
 
 	var legacy *string
@@ -2107,7 +2107,7 @@ func TestStartTask_AutopilotRunOnlyTask_ResolvesWorkspace(t *testing.T) {
 		"created_by_type": "member",
 		"created_by_id":   testUserID,
 	})
-	defer testPool.Exec(ctx, `DELETE FROM autopilot WHERE id = $1`, autopilotID)
+	defer testPool.Exec(ctx, testutil.DeleteAutopilotByID, autopilotID)
 
 	runID := dbfx.Insert(t, "autopilot_run", testutil.Cols{
 		"autopilot_id": autopilotID,
@@ -2122,7 +2122,7 @@ func TestStartTask_AutopilotRunOnlyTask_ResolvesWorkspace(t *testing.T) {
 		"status":           "dispatched",
 		"autopilot_run_id": runID,
 	})
-	defer testPool.Exec(ctx, `DELETE FROM agent_task_queue WHERE id = $1`, taskID)
+	defer testPool.Exec(ctx, testutil.DeleteTaskByID, taskID)
 
 	// Cross-workspace daemon token must still 404.
 	w := httptest.NewRecorder()
@@ -2557,7 +2557,7 @@ func TestClaimTask_AutopilotRunOnly_PopulatesWorkspaceAndProjectContext(t *testi
 		"created_by_type": "member",
 		"created_by_id":   testUserID,
 	})
-	defer testPool.Exec(ctx, `DELETE FROM autopilot WHERE id = $1`, autopilotID)
+	defer testPool.Exec(ctx, testutil.DeleteAutopilotByID, autopilotID)
 
 	runID := dbfx.Insert(t, "autopilot_run", testutil.Cols{
 		"autopilot_id": autopilotID,
@@ -2571,7 +2571,7 @@ func TestClaimTask_AutopilotRunOnly_PopulatesWorkspaceAndProjectContext(t *testi
 		"issue_id":         nil,
 		"autopilot_run_id": runID,
 	})
-	defer testPool.Exec(ctx, `DELETE FROM agent_task_queue WHERE id = $1`, taskID)
+	defer testPool.Exec(ctx, testutil.DeleteTaskByID, taskID)
 
 	w := httptest.NewRecorder()
 	req := newOwnerDaemonRequest("POST", "/api/daemon/runtimes/"+runtimeID+"/claim", nil)
@@ -3051,7 +3051,7 @@ func createRuntimeGuardAgent(t *testing.T, _ context.Context) (agentID, runtimeI
 	runtimeID = runtimes[0].(map[string]any)["id"].(string)
 	// Cleanups run after the test, when a caller's t.Context() is already
 	// cancelled; a cancelled DELETE would silently leave the guard rows behind.
-	dbfx.Cleanup(t, `DELETE FROM agent_runtime WHERE id = $1`, runtimeID)
+	dbfx.Cleanup(t, testutil.DeleteRuntimeByID, runtimeID)
 	dbfx.Exec(t, `UPDATE agent_runtime SET owner_id = $1 WHERE id = $2`, testUserID, runtimeID)
 
 	dbfx.QueryRow(t, `
@@ -3474,7 +3474,7 @@ func createAutoRetryForTest(t *testing.T, ctx context.Context, parentID string) 
 		t.Fatalf("setup: CreateRetryTask: %v", err)
 	}
 	t.Cleanup(func() {
-		testPool.Exec(context.Background(), `DELETE FROM agent_task_queue WHERE id = $1`, child.ID)
+		testPool.Exec(context.Background(), testutil.DeleteTaskByID, child.ID)
 	})
 }
 
@@ -3956,12 +3956,12 @@ func TestClaimTask_SourceContextQuickCreateBecomesTopLevelWhenSourceWasDeleted(t
 	`, contextID, testWorkspaceID, taskID, parentIssueID, uuid.NewString(), testUserID)
 	t.Cleanup(func() {
 		_, _ = testPool.Exec(context.Background(), `DELETE FROM issue_source_context WHERE id = $1`, contextID)
-		_, _ = testPool.Exec(context.Background(), `DELETE FROM agent_task_queue WHERE id = $1`, taskID)
+		_, _ = testPool.Exec(context.Background(), testutil.DeleteTaskByID, taskID)
 	})
 
 	// Direct deletion isolates the claim-time race: the immutable pending
 	// context intentionally has no FK to the live source and must survive.
-	dbfx.Exec(t, `DELETE FROM issue WHERE id = $1`, parentIssueID)
+	dbfx.Exec(t, testutil.DeleteIssueByID, parentIssueID)
 
 	task := claimTaskForRuntimeGuard(t, runtimeID, daemonID)
 	if task.ParentIssueID != "" {
@@ -4160,7 +4160,7 @@ func TestGetAutopilotRunGCCheck(t *testing.T) {
 		"created_by_type": "member",
 		"created_by_id":   testUserID,
 	})
-	defer testPool.Exec(ctx, `DELETE FROM autopilot WHERE id = $1`, autopilotID)
+	defer testPool.Exec(ctx, testutil.DeleteAutopilotByID, autopilotID)
 
 	runID := dbfx.Insert(t, "autopilot_run", testutil.Cols{
 		"autopilot_id": autopilotID,
@@ -4221,7 +4221,7 @@ func TestGetTaskGCCheck(t *testing.T) {
 		"context":      quickContext,
 		"completed_at": testutil.Raw("NOW()"),
 	})
-	defer testPool.Exec(ctx, `DELETE FROM agent_task_queue WHERE id = $1`, taskID)
+	defer testPool.Exec(ctx, testutil.DeleteTaskByID, taskID)
 
 	// Cross-workspace probe.
 	req := newDaemonTokenRequest("GET", "/api/daemon/tasks/"+taskID+"/gc-check", nil,
@@ -5111,7 +5111,7 @@ func TestAckTaskCancelled(t *testing.T) {
 	t.Cleanup(func() {
 		testPool.Exec(ctx, `DELETE FROM task_message WHERE task_id = $1`, taskID)
 		testPool.Exec(ctx, `DELETE FROM chat_message WHERE task_id = $1`, taskID)
-		testPool.Exec(ctx, `DELETE FROM agent_task_queue WHERE id = $1`, taskID)
+		testPool.Exec(ctx, testutil.DeleteTaskByID, taskID)
 	})
 	dbfx.Exec(t, `
 		INSERT INTO task_message (task_id, seq, type, content)
@@ -5372,7 +5372,7 @@ func TestDaemonRegister_ProfileUsesStoredRuntimeIdentity(t *testing.T) {
 		"runtimes": []map[string]any{{"name": "Custom OMP", "type": "pi", "profile_id": profileID, "status": "online"}},
 	})
 	testutil.Call(t, testHandler.DaemonRegister, req).Want(http.StatusOK)
-	t.Cleanup(func() { testPool.Exec(ctx, `DELETE FROM agent_runtime WHERE profile_id = $1`, profileID) })
+	t.Cleanup(func() { testPool.Exec(ctx, testutil.DeleteRuntimesWhere(`profile_id = $1`), profileID) })
 	var provider string
 	dbfx.QueryRow(t, `SELECT provider FROM agent_runtime WHERE profile_id = $1`, profileID).Scan(&provider)
 	if provider != "omp" {

@@ -146,8 +146,8 @@ func TestIssueSearchPlans(t *testing.T) {
 			}
 		}
 	}
-	// Capture the real handler's list, count, enrichment and open-only SQL.
-	for _, params := range []string{"", "&project_id=" + project, "&status=todo", "&project_id=" + project + "&status=todo", "&open_only=true", "&project_id=" + project + "&open_only=true", "&q=needle", "&project_id=" + project + "&q=needle", "&q=needle+delta", "&project_id=" + project + "&q=needle+delta"} {
+	// Capture the real handler's list, count, enrichment and status category SQL.
+	for _, params := range []string{"", "&project_id=" + project, "&status=todo", "&project_id=" + project + "&status=todo", "&status_categories=unstarted,started", "&project_id=" + project + "&status_categories=unstarted,started", "&q=needle", "&project_id=" + project + "&q=needle", "&q=needle+delta", "&project_id=" + project + "&q=needle+delta"} {
 		for _, offset := range []int{0, 20, 5000} {
 			recorder := &searchPlanRecorder{dbExecutor: testPool}
 			h := *testHandler

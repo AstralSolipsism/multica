@@ -1475,7 +1475,7 @@ func (q *Queries) LabrastroLockBaselinePage(ctx context.Context, arg LabrastroLo
 }
 
 const labrastroLockEngineeringMember = `-- name: LabrastroLockEngineeringMember :one
-SELECT id, workspace_id, user_id, role, created_at, pinned_at FROM member WHERE workspace_id = $1 AND user_id = $2 FOR SHARE
+SELECT id, workspace_id, user_id, role, created_at, pinned_at, join_source, join_source_id, invited_by FROM member WHERE workspace_id = $1 AND user_id = $2 FOR SHARE
 `
 
 type LabrastroLockEngineeringMemberParams struct {
@@ -1493,12 +1493,15 @@ func (q *Queries) LabrastroLockEngineeringMember(ctx context.Context, arg Labras
 		&i.Role,
 		&i.CreatedAt,
 		&i.PinnedAt,
+		&i.JoinSource,
+		&i.JoinSourceID,
+		&i.InvitedBy,
 	)
 	return i, err
 }
 
 const labrastroLockEngineeringProject = `-- name: LabrastroLockEngineeringProject :one
-SELECT id, workspace_id, title, description, icon, status, lead_type, lead_id, created_at, updated_at, priority, start_date, due_date, workflow_id, creator_type, creator_id, visibility, archived_at, archived_by_type, archived_by_id, folder_id, lead_agent_id, chat_session_id, description_revision, overview_updated_at, resources_updated_at, checkin_enabled, checkin_interval_seconds, checkin_paused_reason, checkin_last_checked_at, checkin_last_outcome, checkin_last_note, checkin_last_task_id, checkin_last_silent_task_id, checkin_next_at, checkin_last_activity_at, checkin_last_overview_hash, checkin_last_resources_hash, checkin_quiet_hours FROM project WHERE workspace_id = $1 AND id = $2 FOR UPDATE
+SELECT id, workspace_id, title, description, icon, status, lead_type, lead_id, created_at, updated_at, priority, start_date, due_date, workflow_id, creator_type, creator_id, visibility, archived_at, archived_by_type, archived_by_id, folder_id, lead_agent_id, chat_session_id, description_revision, overview_updated_at, resources_updated_at, checkin_enabled, checkin_interval_seconds, checkin_paused_reason, checkin_last_checked_at, checkin_last_outcome, checkin_last_note, checkin_last_task_id, checkin_last_silent_task_id, checkin_next_at, checkin_last_activity_at, checkin_last_overview_hash, checkin_last_resources_hash, checkin_quiet_hours, checkin_instructions, checkin_daily_time, channel_checkin_user_id FROM project WHERE workspace_id = $1 AND id = $2 FOR UPDATE
 `
 
 type LabrastroLockEngineeringProjectParams struct {
@@ -1550,6 +1553,9 @@ func (q *Queries) LabrastroLockEngineeringProject(ctx context.Context, arg Labra
 		&i.CheckinLastOverviewHash,
 		&i.CheckinLastResourcesHash,
 		&i.CheckinQuietHours,
+		&i.CheckinInstructions,
+		&i.CheckinDailyTime,
+		&i.ChannelCheckinUserID,
 	)
 	return i, err
 }
@@ -1626,7 +1632,7 @@ func (q *Queries) LabrastroPutEngineering(ctx context.Context, arg LabrastroPutE
 }
 
 const labrastroReadEngineeringProject = `-- name: LabrastroReadEngineeringProject :one
-SELECT id, workspace_id, title, description, icon, status, lead_type, lead_id, created_at, updated_at, priority, start_date, due_date, workflow_id, creator_type, creator_id, visibility, archived_at, archived_by_type, archived_by_id, folder_id, lead_agent_id, chat_session_id, description_revision, overview_updated_at, resources_updated_at, checkin_enabled, checkin_interval_seconds, checkin_paused_reason, checkin_last_checked_at, checkin_last_outcome, checkin_last_note, checkin_last_task_id, checkin_last_silent_task_id, checkin_next_at, checkin_last_activity_at, checkin_last_overview_hash, checkin_last_resources_hash, checkin_quiet_hours FROM project WHERE workspace_id = $1 AND id = $2 FOR SHARE
+SELECT id, workspace_id, title, description, icon, status, lead_type, lead_id, created_at, updated_at, priority, start_date, due_date, workflow_id, creator_type, creator_id, visibility, archived_at, archived_by_type, archived_by_id, folder_id, lead_agent_id, chat_session_id, description_revision, overview_updated_at, resources_updated_at, checkin_enabled, checkin_interval_seconds, checkin_paused_reason, checkin_last_checked_at, checkin_last_outcome, checkin_last_note, checkin_last_task_id, checkin_last_silent_task_id, checkin_next_at, checkin_last_activity_at, checkin_last_overview_hash, checkin_last_resources_hash, checkin_quiet_hours, checkin_instructions, checkin_daily_time, channel_checkin_user_id FROM project WHERE workspace_id = $1 AND id = $2 FOR SHARE
 `
 
 type LabrastroReadEngineeringProjectParams struct {
@@ -1677,6 +1683,9 @@ func (q *Queries) LabrastroReadEngineeringProject(ctx context.Context, arg Labra
 		&i.CheckinLastOverviewHash,
 		&i.CheckinLastResourcesHash,
 		&i.CheckinQuietHours,
+		&i.CheckinInstructions,
+		&i.CheckinDailyTime,
+		&i.ChannelCheckinUserID,
 	)
 	return i, err
 }

@@ -256,13 +256,20 @@ func (s *labrastroSkillSource) fetch(ctx context.Context, p string) ([]byte, err
 	if !ok || !labrastroRegularBlob(e) || len(e.SHA) != 40 {
 		return nil, fmt.Errorf("source file %s has no regular blob identity", p)
 	}
+	maxSize := maxImportFileSize
+	if path.Base(p) == "SKILL.md" {
+		maxSize = maxImportSkillMdSize
+	}
+	if e.size() > int64(maxSize) {
+		return nil, fmt.Errorf("%w: file exceeds %d byte limit", errImportCapExceeded, maxSize)
+	}
 	key := labrastroBlobKey{s.workspace, s.spec.owner + "/" + s.spec.repo, e.SHA}
 	return s.blobs.get(ctx, key, func() ([]byte, error) {
 		if err := s.acquire(ctx); err != nil {
 			return nil, err
 		}
 		defer func() { <-s.semaphore }()
-		return fetchRawFile(ctx, s.client, buildRawGitHubURL(s.rawPrefix, p))
+		return fetchRawFile(ctx, s.client, buildRawGitHubURL(s.rawPrefix, p), maxSize)
 	})
 }
 

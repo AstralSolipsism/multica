@@ -2,6 +2,7 @@
 # Bookworm (not alpine) so builder and runtime share one libc family; official
 # golang bookworm images already include git.
 FROM golang:1.27.4-bookworm AS builder
+ARG GOPROXY=https://proxy.golang.org,direct
 
 WORKDIR /src
 
@@ -33,11 +34,13 @@ RUN --mount=type=cache,target=/root/.cache/go-build \
       -o bin/ \
       ./cmd/server ./cmd/multica ./cmd/migrate ./cmd/maintenance \
       ./cmd/backfill_task_usage_hourly ./cmd/backfill_codex_usage_cache \
-      ./cmd/agent_secrets ./cmd/rekey_secrets && \
+      ./cmd/agent_secrets ./cmd/rekey_secrets ./cmd/reset_two_factor && \
     go version -m bin/* > bin/go-build-info.txt
 
 # Install only the locked, in-memory LikeC4 compiler for the API.
 FROM node:24-bookworm-slim AS c4
+ARG NPM_REGISTRY=https://registry.npmjs.org
+ENV npm_config_registry=$NPM_REGISTRY
 WORKDIR /app
 COPY server/package*.json ./
 RUN npm ci --ignore-scripts --omit=dev
@@ -68,6 +71,7 @@ COPY --from=builder /src/server/bin/backfill_codex_usage_cache .
 COPY --from=builder /src/server/bin/agent_secrets .
 COPY --from=builder /src/server/bin/rekey_secrets .
 COPY --from=builder /src/server/bin/go-build-info.txt .
+COPY --from=builder /src/server/bin/reset_two_factor .
 COPY server/migrations/ ./migrations/
 COPY LICENSE NOTICE ./
 # /app is the server root (/app/server is the server binary), so the ee
@@ -75,7 +79,7 @@ COPY LICENSE NOTICE ./
 COPY server/ee/LICENSE ./ee/LICENSE
 COPY docker/entrypoint.sh .
 RUN sed -i 's/\r$//' entrypoint.sh && chmod +x entrypoint.sh && \
-    sha256sum server multica migrate maintenance backfill_task_usage_hourly backfill_codex_usage_cache agent_secrets rekey_secrets \
+    sha256sum server multica migrate maintenance backfill_task_usage_hourly backfill_codex_usage_cache agent_secrets rekey_secrets reset_two_factor \
       LICENSE NOTICE ee/LICENSE entrypoint.sh go-build-info.txt migrations/* > checksums.txt
 
 EXPOSE 8080

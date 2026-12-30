@@ -82,6 +82,7 @@ var routeParamsOutsideProjects = map[string]outsideProjectParam{
 	"share-links/{code}":             {why: "a workspace join link"},
 	"share-links/{linkId}":           {why: "a workspace join link"},
 	"tokens/{id}":                    {why: "the caller's own access token"},
+	"passkeys/{id}":                  {why: "the caller's own passkey"},
 	"grants/{id}":                    {why: "the caller's own MCP OAuth grant"},
 	"checkout-sessions/{sessionId}":  {why: "a billing checkout"},
 	"themes/{themeId}":               {why: "a theme store entry"},
@@ -131,6 +132,7 @@ var routeParamsOutsideProjects = map[string]outsideProjectParam{
 	"pins/{itemId}":                  {why: "the caller's own pin, removed without reading what it names"},
 	"app-requests/{id}":              {why: "an app action request, answered only by the human it was raised for"},
 	"connections/{id}":               {why: "an app or Composio connection"},
+	"channel-bindings/{bindingId}":   {why: "the caller's own chat account link"},
 	"connections/{connectionId}":     {why: "a VCS connection"},
 	"installations/{installationId}": {why: "a chat or VCS integration installation"},
 	"plugins/{installationId}":       {why: "a plugin installation"},
@@ -487,8 +489,8 @@ func TestEveryRouteByProjectObjectIDHidesPrivateProjects(t *testing.T) {
 	fx.Member(t, fx.WorkspaceID, fx.UserID, "owner")
 	// The insider's control calls create rows no fixture names.
 	fx.Cleanup(t, `DELETE FROM project WHERE workspace_id = $1`, fx.WorkspaceID)
-	fx.Cleanup(t, `DELETE FROM autopilot WHERE workspace_id = $1`, fx.WorkspaceID)
-	fx.Cleanup(t, `DELETE FROM issue WHERE workspace_id = $1`, fx.WorkspaceID)
+	fx.Cleanup(t, dbfx.DeleteAutopilotsWhere(`workspace_id = $1`), fx.WorkspaceID)
+	fx.Cleanup(t, dbfx.DeleteIssuesWhere(`workspace_id = $1`), fx.WorkspaceID)
 	fx.Cleanup(t, `DELETE FROM issue_source_context WHERE workspace_id = $1`, fx.WorkspaceID)
 
 	// Both callers are admins, so role checks pass and only project

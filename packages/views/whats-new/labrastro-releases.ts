@@ -1,6 +1,51 @@
-import { BookOpenText, Box, Flag } from "@multica/ui/icons";
-import { LABRASTRO_3D_MODELING_HERO, LABRASTRO_BASELINE_WIKI_HERO, LABRASTRO_ENGINEERING_HERO } from "./labrastro-heroes";
+import { BookOpenText, Box, CircleCheck, Flag } from "@multica/ui/icons";
+import { LABRASTRO_3D_MODELING_HERO, LABRASTRO_BASELINE_WIKI_HERO, LABRASTRO_ENGINEERING_HERO, LABRASTRO_GOVERNANCE_HERO } from "./labrastro-heroes";
 import type { CompleteWhatsNewRelease } from "./releases";
+
+const GOVERNANCE: CompleteWhatsNewRelease["highlights"][number] = {
+  id: "engineering-governance",
+  icon: CircleCheck,
+  hero: LABRASTRO_GOVERNANCE_HERO,
+  action: { kind: "route", to: (p) => p.projects() },
+  copy: {
+    en: {
+      title: "Trace engineering decisions to CI results",
+      body: "Assemble contracts from baseline clauses and explore native LikeC4 diagrams in the Wiki. Check PR boundaries, review the verdict across four axes and reuse test evidence from project CI.",
+    },
+    "zh-Hans": {
+      title: "形式化工程治理与 CI 证据追溯",
+      body: "从基线条款组装契约，在 Wiki 中查看原生 LikeC4 架构图。审阅 PR 时核验变更边界，查看四轴审阅裁决，并复用项目 CI 的测试证据。",
+    },
+    "zh-Hant": {
+      title: "形式化工程治理與 CI 證據追溯",
+      body: "從基線條款組裝契約，在 Wiki 中查看原生 LikeC4 架構圖。審閱 PR 時核對變更邊界，查看四軸審閱裁決，並重用專案 CI 的測試證據。",
+    },
+    ja: {
+      title: "設計判断から CI の証跡までを追跡",
+      body: "ベースラインの条項から契約を組み立て、Wiki でネイティブの LikeC4 構成図を確認できます。PR の変更範囲を検証し、4 軸のレビュー判定を確認して、プロジェクト CI のテスト証跡を再利用しましょう。",
+    },
+    ko: {
+      title: "설계 결정부터 CI 근거까지 추적하세요",
+      body: "기준선 조항으로 계약을 구성하고 Wiki에서 기본 제공 LikeC4 아키텍처 다이어그램을 확인하세요. PR 변경 범위를 검증하고 네 가지 축의 검토 결과를 확인한 뒤 프로젝트 CI의 테스트 근거를 재사용하세요.",
+    },
+    fr: {
+      title: "Reliez les décisions aux résultats de CI",
+      body: "Composez des contrats à partir des clauses de référence et consultez les diagrammes LikeC4 natifs du Wiki. Vérifiez le périmètre des PR, consultez le verdict sur quatre axes et réutilisez les preuves de test de la CI du projet.",
+    },
+    es: {
+      title: "Rastrea decisiones hasta las pruebas de CI",
+      body: "Crea contratos a partir de cláusulas de referencia y consulta diagramas nativos de LikeC4 en la Wiki. Verifica el alcance de cada PR, consulta el dictamen en cuatro ejes y reutiliza las evidencias de pruebas de la CI del proyecto.",
+    },
+    ru: {
+      title: "От решений по проекту до результатов CI",
+      body: "Соберите контракты из положений базовой документации и изучите встроенные схемы LikeC4 в Wiki. Проверьте границы PR, изучите итоги ревью по четырём осям и используйте результаты тестов из CI проекта повторно.",
+    },
+    "pt-BR": {
+      title: "Rastreie decisões até os testes da CI",
+      body: "Monte contratos com cláusulas da linha de base e veja diagramas nativos do LikeC4 na Wiki. Confira os limites de cada PR, veja o parecer em quatro eixos e reutilize as evidências de testes da CI do projeto.",
+    },
+  },
+};
 
 const LABRASTRO_0_16_HIGHLIGHTS: CompleteWhatsNewRelease["highlights"] = [
   {
@@ -137,15 +182,17 @@ const LABRASTRO_0_16_HIGHLIGHTS: CompleteWhatsNewRelease["highlights"] = [
 ];
 
 export function withLabrastroWhatsNewReleases(releases: CompleteWhatsNewRelease[]): CompleteWhatsNewRelease[] {
-  return releases.map((release) =>
-    release.version === "0.16.0"
-      ? {
-          ...release,
-          highlights: [
-            ...LABRASTRO_0_16_HIGHLIGHTS,
-            ...release.highlights.filter((highlight) => highlight.id !== "workspace-plans"),
-          ],
-        }
-      : release,
-  );
+  return releases.map((release) => {
+    if (release.version === "0.19.0") {
+      return { ...release, highlights: [GOVERNANCE, ...release.highlights] };
+    }
+    if (release.version !== "0.16.0") return release;
+    return {
+      ...release,
+      highlights: [
+        ...LABRASTRO_0_16_HIGHLIGHTS,
+        ...release.highlights.filter((highlight) => highlight.id !== "workspace-plans"),
+      ],
+    };
+  });
 }

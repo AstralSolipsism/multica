@@ -7,7 +7,7 @@ import { cn } from "@multica/ui/lib/utils";
 import { useLocale, useT } from "../i18n";
 import type { WhatsNewHero } from "./heroes";
 
-const ART_SAMPLE = { milestone: "M2", issue: "OL-142", agent: "Builder" } as const;
+const ART_SAMPLE = { milestone: "M2", issue: "OL-142", agent: "Builder", clause: "C4-1", pullRequest: "PR #42", checks: "CI · 4/4" } as const;
 
 type ArtCopy = {
   coreFlow: string;
@@ -75,6 +75,37 @@ function ArtSurface({ className, children }: { className?: string; children: Rea
     </div>
   );
 }
+
+function GovernanceArt() {
+  const copy = useArtCopy();
+  const { t } = useT("engineering");
+  return (
+    <ArtSurface className="inset-x-6 top-6 text-caption">
+      <div className="flex items-center gap-2 border-b px-3 py-2 font-medium">
+        <FileText className="size-3.5 text-muted-foreground" />
+        {t(($) => $.views.wiki)}
+        <span className="ml-auto font-mono text-muted-foreground">{ART_SAMPLE.clause}</span>
+      </div>
+      <div className="flex items-center gap-2 px-3 py-3">
+        <span className="truncate">{copy.pages[0]}</span>
+        <div className="ml-auto flex items-center text-micro font-medium">
+          {["Wiki", "LikeC4", "PR"].map((step) => (
+            <span key={step} className="flex items-center before:h-px before:w-3 before:bg-current first:before:hidden">
+              <span className="rounded-sm border bg-muted px-1.5 py-1">{step}</span>
+            </span>
+          ))}
+        </div>
+      </div>
+      <div className="flex items-center gap-2 border-t bg-muted/40 px-3 py-2 font-mono">
+        {ART_SAMPLE.pullRequest}
+        <CircleCheck className="ml-auto size-3.5 text-success" />
+        {ART_SAMPLE.checks}
+      </div>
+    </ArtSurface>
+  );
+}
+
+export const LABRASTRO_GOVERNANCE_HERO: WhatsNewHero = { ground: "ice", Art: GovernanceArt };
 
 function EngineeringArt() {
   const copy = useArtCopy();

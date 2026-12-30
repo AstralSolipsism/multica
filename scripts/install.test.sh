@@ -111,9 +111,10 @@ run_case() {
     chmod +x "$case_dir/path-bin/multica"
     cp "$case_dir/path-bin/multica" "$case_dir/path-original"
   fi
-  local status=0
+  local status=0 bin_dir="$case_dir/bin"
+  if [ "$mode" = upgrade-in-place ]; then bin_dir=""; fi
   env -i PATH="$case_dir/path-bin:$case_dir/bin:$test_dir/stubs:/usr/bin:/bin" HOME="$case_dir/home" \
-    MULTICA_BIN_DIR="$case_dir/bin" MULTICA_DOWNLOAD_BASE="$base" \
+    MULTICA_BIN_DIR="$bin_dir" MULTICA_DOWNLOAD_BASE="$base" \
     INSTALL_TEST_OS="$os" INSTALL_TEST_ARCH="$arch" INSTALL_TEST_TAG="$tag" \
     INSTALL_TEST_MODE="$mode" INSTALL_TEST_BASE="${base%/}" INSTALL_TEST_LOG="$case_dir/downloads" \
     INSTALL_TEST_ARCHIVE="$archive" INSTALL_TEST_ARCHIVE_NAME="$asset" INSTALL_TEST_SHA="$hash" \
@@ -123,7 +124,7 @@ run_case() {
     cat "$case_dir/downloads" "$case_dir/err" >&2; return 1
   fi
   case "$mode" in
-    success|legacy|binary-checksum|crlf-checksum)
+    upgrade-in-place|success|legacy|binary-checksum|crlf-checksum)
       if [ "$status" -ne 0 ]; then cat "$case_dir/out" "$case_dir/err" >&2; return 1; fi
       cmp "$test_dir/payload/multica" "$case_dir/bin/multica"
       [ -x "$case_dir/bin/multica" ]
@@ -151,6 +152,7 @@ run_case() {
   echo "PASS $name"
 }
 
+INSTALL_TEST_PATH_VERSION="" run_case existing-path upgrade-in-place v0.4.43-labrastro.9
 run_case linux-amd64 success
 run_case linux-arm64 success '' v0.4.43-labrastro.10 Linux aarch64 linux arm64
 run_case mac-amd64 success '' v0.4.43-labrastro.10 Darwin x86_64 darwin amd64

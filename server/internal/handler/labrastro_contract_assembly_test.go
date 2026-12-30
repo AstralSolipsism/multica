@@ -234,8 +234,11 @@ func TestContractAssemblyPrivateHistory(t *testing.T) {
 	agent, runtime, daemon := createRuntimeGuardAgent(t, t.Context())
 	originator := source.f.memberUser
 	addProjectMemberRow(t, target.f.project, originator)
+	enqueue := func() string {
+		return dbfx.Task(t, agent, testutil.Cols{"runtime_id": runtime, "issue_id": issue, "originator_user_id": originator, "accountable_user_id": originator})
+	}
 	claim := func() string {
-		id := dbfx.Task(t, agent, testutil.Cols{"runtime_id": runtime, "issue_id": issue, "originator_user_id": originator, "accountable_user_id": originator})
+		id := enqueue()
 		got := claimTaskForRuntimeGuard(t, runtime, daemon)
 		dbfx.Exec(t, "UPDATE agent_task_queue SET status='completed' WHERE id=$1", id)
 		return got.ProjectDescription
@@ -300,7 +303,12 @@ func TestContractAssemblyPrivateHistory(t *testing.T) {
 	}
 	removeProjectMemberRow(t, source.f.project, originator)
 	testutil.Call(t, testHandler.issueContractContext, req).Want(404)
-	if strings.Contains(claim(), "本单直接契约条款") || dbfx.Count(t, "SELECT count(*) FROM issue_contract_assembly_receipt WHERE issue_id=$1", issue) != len(before.Receipts) {
+	revoked := enqueue()
+	result := claimTaskRaw(t, runtime, daemon)
+	if result.code != 200 || result.task != nil || dbfx.Count(t, "SELECT count(*) FROM agent_task_queue WHERE id=$1 AND status='cancelled'", revoked) != 1 {
+		t.Fatalf("revoked source task was not cancelled: %d %s", result.code, result.body)
+	}
+	if dbfx.Count(t, "SELECT count(*) FROM issue_contract_assembly_receipt WHERE issue_id=$1", issue) != len(before.Receipts) {
 		t.Fatal("source revocation allowed contract delivery")
 	}
 	addProjectMemberRow(t, source.f.project, originator)

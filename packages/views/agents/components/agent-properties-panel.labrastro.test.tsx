@@ -3,6 +3,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, screen } from "@testing-library/react";
+vi.mock("@multica/core/permissions", async (load) => ({
+  ...await load<typeof import("@multica/core/permissions")>(),
+  useCurrentMember: () => ({ userId: "member", role: "admin", isLoading: false }),
+}));
+
 import { configStore } from "@multica/core/config";
 import { COMPOSIO_MCP_APPS_FLAG } from "@multica/core/feature-flags";
 import type { Agent, AgentRuntime } from "@multica/core/types";

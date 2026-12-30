@@ -12,8 +12,7 @@ const SchemaVersion = 1
 type GateName string
 
 const (
-	GateAutopilotRuns    GateName = "autopilot_runs"
-	GateEnvironmentProxy GateName = "environment_proxy"
+	GateAutopilotRuns GateName = "autopilot_runs"
 	// GateMembers caps a workspace's members. Guests take no slot. It has no
 	// period: the limit is a ceiling on headcount, not a budget that resets.
 	GateMembers GateName = "members"
@@ -43,7 +42,7 @@ const MaxDashboardHistoryDays = 365
 
 func (n GateName) valid() bool {
 	switch n {
-	case GateAutopilotRuns, GateMembers, GateStorageBytes, GateDashboardHistoryDays, GateAppToolCalls, GateGuestCount, GateEnvironmentProxy, GateAPIRequests:
+	case GateAutopilotRuns, GateMembers, GateStorageBytes, GateDashboardHistoryDays, GateAppToolCalls, GateGuestCount, GateAPIRequests:
 		return true
 	default:
 		return false
@@ -120,8 +119,8 @@ type Decision struct {
 	CloudValidUntil     time.Time
 }
 
-// Provider is the only interface enforcement consumers
-// need. It deliberately has no error return: every failure is represented by a
+// Provider is the only interface the autopilot consumer
+// needs. It deliberately has no error return: every failure is represented by a
 // fail-open Decision with ActionOff (or ActionObserve for a bounded stale
 // snapshot that can no longer enforce).
 //
@@ -151,7 +150,7 @@ type FreshRefresher interface {
 
 // PolicyRefresher re-reads a workspace's whole policy from Cloud now. A
 // handler that has just changed the workspace's plan through Cloud (starting
-// a trial) calls it, so the gates this instance resolves next answer from the
+// a trial, switching plans) calls it, so the gates this instance resolves next answer from the
 // new plan instead of the policy cached before the change. A failed fetch
 // leaves the cache as it was.
 type PolicyRefresher interface {

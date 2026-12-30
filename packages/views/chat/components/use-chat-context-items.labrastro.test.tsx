@@ -2,6 +2,7 @@ import { renderHook, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { docKeys } from "@multica/core/docs";
 import { setApiInstance, type ApiClient } from "@multica/core/api";
 import { parseCurrentContextRoute, useChatContextItems } from "./use-chat-context-items";
 
@@ -78,10 +79,6 @@ describe("parseCurrentContextRoute & useChatContextItems for wiki and docs", () 
         ],
         limits: { maxDepth: 6, maxPages: 500 },
       }),
-      listDocTree: vi.fn().mockResolvedValue({
-        folders: [],
-        docs: [{ id: "doc-1", title: "Release Runbook", folderId: null, updatedAt: "2026-11-01T00:00:00Z" }],
-      }),
     } as unknown as ApiClient);
   });
 
@@ -122,6 +119,7 @@ describe("parseCurrentContextRoute & useChatContextItems for wiki and docs", () 
       }),
     );
 
+    qc.setQueryData(docKeys.detail("ws-1", "doc-1"), { id: "doc-1", title: "Release Runbook" });
     navState.pathname = "/acme/docs/doc-1";
     navState.searchParams = new URLSearchParams();
     rerender();

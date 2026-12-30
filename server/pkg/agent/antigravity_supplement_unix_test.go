@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -170,18 +171,20 @@ func testAntigravityHookEnv(t *testing.T, cwd string) func(string) string {
 	}
 }
 
-// A turn that ends on a whitespace-only reply continues in the same agy
-// process: agy runs the managed Stop hook, the relay answers from the run's
-// transcript, agy injects a system_message step, and the hooks file is gone after the run.
+// A turn that narrates, runs a tool and ends on a whitespace-only reply would
+// deliver nothing, so it continues in the same agy process: agy runs the
+// managed Stop hook, the relay answers from the run's transcript, agy injects a
+// system_message step, and the hooks file is gone after the run.
 func TestAntigravityExecuteContinuesBlankReplyThroughStopHook(t *testing.T) {
 	t.Parallel()
 	cwd, appDataDir := t.TempDir(), t.TempDir()
 	seedAntigravityTranscript(t, appDataDir, "conv-blank", []string{
 		antigravityUserInputRecord(t, 0, "goal"),
+		`{"type":"PLANNER_RESPONSE","source":"MODEL","status":"DONE","content":"Let me check.","tool_calls":[{"name":"view_file","args":{}}]}`,
+		`{"type":"VIEW_FILE","source":"MODEL","status":"DONE","content":"package main"}`,
 		`{"type":"PLANNER_RESPONSE","source":"MODEL","status":"DONE","content":"\n"}`,
 	})
 	script := `#!/bin/sh
-cat > /dev/null
 log=""
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -189,15 +192,18 @@ while [ $# -gt 0 ]; do
     *) shift ;;
   esac
 done
+cat > /dev/null
 printf 'I0630 1 common.go:156] CLI app data directory: %s\n' '` + appDataDir + `' >> "$log"
 printf '%s\n' "$MULTICA_ANTIGRAVITY_HOOK_URL" "$MULTICA_ANTIGRAVITY_HOOK_TOKEN" > hook-env.txt
 printf '%s\n' '{"event":"init","conversation_id":"conv-blank","init":{}}'
 printf '%s\n' '{"event":"step_update","step_update":{"conversation_id":"conv-blank","step_index":0,"state":"DONE","step_type":"user_input"}}'
-printf '%s\n' '{"event":"step_update","step_update":{"conversation_id":"conv-blank","step_index":1,"state":"DONE","step_type":"agent_response","text_delta":"\n"}}'
+printf '%s\n' '{"event":"step_update","step_update":{"conversation_id":"conv-blank","step_index":1,"state":"DONE","step_type":"agent_response","text_delta":"Let me check."}}'
+printf '%s\n' '{"event":"step_update","step_update":{"conversation_id":"conv-blank","step_index":2,"state":"DONE","step_type":"tool","tool_name":"view_file"}}'
+printf '%s\n' '{"event":"step_update","step_update":{"conversation_id":"conv-blank","step_index":3,"state":"DONE","step_type":"agent_response","text_delta":"\n"}}'
 while [ ! -f continued ]; do sleep 0.02; done
-printf '%s\n' '{"event":"step_update","step_update":{"conversation_id":"conv-blank","step_index":2,"state":"DONE","step_type":"system_message"}}'
-printf '%s\n' '{"event":"step_update","step_update":{"conversation_id":"conv-blank","step_index":3,"state":"DONE","step_type":"agent_response","text_delta":"Here is the answer."}}'
-printf '%s\n' '{"event":"result","result":{"conversation_id":"conv-blank","status":"SUCCESS","response":"\nHere is the answer."}}'
+printf '%s\n' '{"event":"step_update","step_update":{"conversation_id":"conv-blank","step_index":4,"state":"DONE","step_type":"system_message"}}'
+printf '%s\n' '{"event":"step_update","step_update":{"conversation_id":"conv-blank","step_index":5,"state":"DONE","step_type":"agent_response","text_delta":"Here is the answer."}}'
+printf '%s\n' '{"event":"result","result":{"conversation_id":"conv-blank","status":"SUCCESS","response":"Let me check.\nHere is the answer."}}'
 `
 	fakePath := filepath.Join(t.TempDir(), "agy")
 	writeTestExecutable(t, fakePath, []byte(script))
@@ -215,10 +221,7 @@ printf '%s\n' '{"event":"result","result":{"conversation_id":"conv-blank","statu
 	var reply map[string]any
 	for message := range session.Messages {
 		// agy has streamed the blank reply and now stops the turn.
-		if reply == nil && message.Type == MessageText {
-			if strings.TrimSpace(message.Content) != "" {
-				t.Fatalf("first streamed text = %q, want the whitespace-only reply", message.Content)
-			}
+		if reply == nil && message.Type == MessageText && strings.TrimSpace(message.Content) == "" {
 			reply = relayAntigravityHook(t, testAntigravityHookEnv(t, cwd), stopEvent("conversationId", "conv-blank"))
 			if err := os.WriteFile(filepath.Join(cwd, "continued"), nil, 0o600); err != nil {
 				t.Fatal(err)
@@ -228,7 +231,7 @@ printf '%s\n' '{"event":"result","result":{"conversation_id":"conv-blank","statu
 	if reply["decision"] != "continue" {
 		t.Fatalf("Stop hook replied %#v, want the turn continued", reply)
 	}
-	if result := <-session.Result; result.Status != "completed" || strings.TrimSpace(result.Output) != "Here is the answer." {
+	if result := <-session.Result; result.Status != "completed" || result.Output != "Here is the answer." {
 		t.Fatalf("result = status %q, output %q, error %q", result.Status, result.Output, result.Error)
 	}
 	if _, err := os.Stat(filepath.Join(cwd, ".agents", "hooks.json")); !errors.Is(err, os.ErrNotExist) {
@@ -320,5 +323,75 @@ printf '%s\n' '{"event":"result","result":{"conversation_id":"conv-own-hooks","s
 	}
 	if data, _ := os.ReadFile(path); string(data) != `{"user":{}}` {
 		t.Fatalf("user hooks.json changed: %s", data)
+	}
+}
+
+// A Stop reads the transcript outside the session lock: while the read is
+// stuck, guidance still reaches the next model call and the turn still ends,
+// and a read that finishes after the end continues nothing.
+func TestAntigravityStopReadDoesNotHoldTheSession(t *testing.T) {
+	transcript, appDataDir := newTestAntigravityTranscript(t)
+	s := startTestAntigravityStopSession(t, true, transcript.logPath)
+	dir := filepath.Join(appDataDir, "brain", "conv-main", ".system_generated", "logs")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "transcript.jsonl")
+	if err := syscall.Mkfifo(path, 0o600); err != nil {
+		t.Skipf("mkfifo: %v", err)
+	}
+	stopped := make(chan map[string]any, 1)
+	go func() {
+		stopped <- s.answerStop(context.Background(), antigravityHookRequest{
+			ConversationID: "conv-main", HookEventName: "Stop", TerminationReason: "NO_TOOL_CALL", FullyIdle: true,
+		})
+	}()
+	// Opening the writer returns once the Stop check holds the read end; the
+	// read then waits for the rest of the turn.
+	w, err := os.OpenFile(path, os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer w.Close()
+	if _, err := w.WriteString(antigravityUserInputRecord(t, 1, "goal") + "\n"); err != nil {
+		t.Fatal(err)
+	}
+
+	done := antigravitySupplementAsync(t, s, t.Context(), "steer")
+	claimed := make(chan *antigravitySupplementInput, 1)
+	go func() {
+		input, _ := s.prepareHook(antigravityHookRequest{ConversationID: "conv-main"})
+		claimed <- input
+	}()
+	select {
+	case input := <-claimed:
+		if input == nil {
+			t.Fatal("guidance was not handed to the next model call")
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("guidance delivery waited on the Stop transcript read")
+	}
+	ended := make(chan struct{})
+	go func() { s.end(); close(ended) }()
+	select {
+	case <-ended:
+	case <-time.After(2 * time.Second):
+		t.Fatal("the end of the turn waited on the Stop transcript read")
+	}
+	if err := <-done; !errors.Is(err, context.Canceled) {
+		t.Fatalf("supplement = %v, want canceled at the end of the turn", err)
+	}
+
+	if _, err := w.WriteString(`{"type":"PLANNER_RESPONSE","source":"MODEL","status":"DONE","content":"\n"}` + "\n"); err != nil {
+		t.Fatal(err)
+	}
+	_ = w.Close()
+	select {
+	case reply := <-stopped:
+		if len(reply) != 0 {
+			t.Fatalf("a Stop read that finished after the turn ended replied %#v", reply)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the Stop check did not return")
 	}
 }

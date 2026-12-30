@@ -28,6 +28,7 @@ import {
 import { EMPTY_RUNTIME_LIST, RuntimeListSchema } from "./labrastro-quota-schemas";
 import type {
   AgentRuntime,
+  ChatSendOptions,
   ChatSession,
   InboxItem,
   IssueUsageRow,
@@ -98,6 +99,7 @@ const labrastroCoreApi = {
       limit?: number;
       offset?: number;
       include_closed?: boolean;
+      allow_partial?: boolean;
       project_id?: string;
       scope?: "all" | "title_desc";
       signal?: AbortSignal;
@@ -107,6 +109,7 @@ const labrastroCoreApi = {
     if (params.limit !== undefined) search.set("limit", String(params.limit));
     if (params.offset !== undefined) search.set("offset", String(params.offset));
     if (params.include_closed) search.set("include_closed", "true");
+    if (params.allow_partial) search.set("allow_partial", "true");
     if (params.project_id) search.set("project_id", params.project_id);
     if (params.scope && params.scope !== "all") search.set("scope", params.scope);
     const raw = await clientFetch<unknown>(
@@ -145,11 +148,15 @@ const labrastroCoreApi = {
   async listInbox(
     this: ApiClient,
     optionsOrSignal: { view?: "grouped"; signal?: AbortSignal } | AbortSignal = {},
+    freshness?: { fresh?: boolean },
   ): Promise<InboxItem[]> {
     const options: { view?: "grouped"; signal?: AbortSignal } = "aborted" in optionsOrSignal
       ? { signal: optionsOrSignal }
       : optionsOrSignal;
-    const path = options.view === "grouped" ? "/api/inbox?view=grouped" : "/api/inbox";
+    const params = new URLSearchParams();
+    if (options.view) params.set("view", options.view);
+    if (freshness?.fresh) params.set("fresh", "1");
+    const path = params.size ? `/api/inbox?${params}` : "/api/inbox";
     const raw = await clientFetch<unknown>(this, path, { signal: options.signal });
     return parseWithFallback(raw, InboxItemListSchema, EMPTY_INBOX_ITEMS, {
       endpoint: "GET /api/inbox",
@@ -161,8 +168,8 @@ const labrastroCoreApi = {
     sessionId: string,
     content: string,
     attachmentIds?: string[],
-    submissionIdOrOptions?: string | { queue?: boolean; preserveOrder?: boolean; workspace?: LabrastroWorkspaceScope },
-    options?: { queue?: boolean; preserveOrder?: boolean; workspace?: LabrastroWorkspaceScope },
+    submissionIdOrOptions?: string | ChatSendOptions & { workspace?: LabrastroWorkspaceScope },
+    options?: ChatSendOptions & { workspace?: LabrastroWorkspaceScope },
   ): Promise<SendChatMessageResponse> {
     const submissionId = typeof submissionIdOrOptions === "string" ? submissionIdOrOptions : undefined;
     const legacyOptions = typeof submissionIdOrOptions === "object" ? submissionIdOrOptions : undefined;
@@ -174,8 +181,11 @@ const labrastroCoreApi = {
       preserve_order?: boolean;
       attachment_ids?: string[];
       submission_id?: string;
+      quoted_message_id?: string;
     } = { content, steer: queue !== true };
     if (options?.preserveOrder ?? legacyOptions?.preserveOrder) body.preserve_order = true;
+    const quote = options?.quotedMessage ?? legacyOptions?.quotedMessage;
+    if (quote) body.quoted_message_id = quote.id;
     if (submissionId) body.submission_id = submissionId;
     if (attachmentIds && attachmentIds.length > 0) body.attachment_ids = attachmentIds;
     const raw = await clientFetch<unknown>(this, `/api/chat/sessions/${sessionId}/messages`, {
@@ -221,18 +231,19 @@ declare module "./client" {
       limit?: number;
       offset?: number;
       include_closed?: boolean;
+      allow_partial?: boolean;
       project_id?: string;
       scope?: "all" | "title_desc";
       signal?: AbortSignal;
     }): Promise<SearchIssuesResponse>;
     listWorkspaceIssueUsage(): Promise<IssueUsageRow[]>;
-    listInbox(optionsOrSignal?: { view?: "grouped"; signal?: AbortSignal } | AbortSignal): Promise<InboxItem[]>;
+    listInbox(optionsOrSignal?: { view?: "grouped"; signal?: AbortSignal } | AbortSignal, freshness?: { fresh?: boolean }): Promise<InboxItem[]>;
     sendChatMessage(
       sessionId: string,
       content: string,
       attachmentIds?: string[],
-      submissionIdOrOptions?: string | { queue?: boolean; preserveOrder?: boolean; workspace?: LabrastroWorkspaceScope },
-      options?: { queue?: boolean; preserveOrder?: boolean; workspace?: LabrastroWorkspaceScope },
+      submissionIdOrOptions?: string | ChatSendOptions & { workspace?: LabrastroWorkspaceScope },
+      options?: ChatSendOptions & { workspace?: LabrastroWorkspaceScope },
     ): Promise<SendChatMessageResponse>;
   }
 }

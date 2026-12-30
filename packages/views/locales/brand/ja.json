@@ -3,6 +3,9 @@
     "notifications": {
       "system": {
         "label": "Labrastro がバックグラウンドにあるときにシステム通知を表示"
+      },
+      "browser": {
+        "install": "共有メニューで「ホーム画面に追加」を選び、ホーム画面から Labrastro を開いて通知を有効にしてください。"
       }
     },
     "github": {
@@ -73,33 +76,14 @@
     }
   },
   "common": {
-    "lark_bind": {
-      "needs_auth_description": "サインインして Feishu / Lark アカウントを Labrastro アカウントに連携してください。",
-      "error_already_bound": "この Feishu / Lark アカウントはすでに別の Labrastro アカウントに連携されています。先に元のアカウントで連携を解除してから、もう一度連携してください。",
-      "error_not_member": "現在ログイン中の Labrastro アカウントは、このワークスペースのメンバーではありません。"
-    },
-    "slack_bind": {
-      "needs_auth_description": "サインインして Slack アカウントを Labrastro アカウントに連携してください。",
-      "error_already_bound": "この Slack アカウントはすでに別の Labrastro アカウントに連携されています。先に元のアカウントで連携を解除してから、もう一度連携してください。",
-      "error_not_member": "サインインしている Labrastro アカウントはこのワークスペースのメンバーではありません。"
-    },
-    "dingtalk_bind": {
-      "needs_auth_description": "サインインして DingTalk アカウントを Labrastro アカウントに連携してください。",
-      "error_already_bound": "この DingTalk アカウントはすでに別の Labrastro アカウントに連携されています。先に元のアカウントで連携を解除してから、もう一度連携してください。",
-      "error_not_member": "サインインしている Labrastro アカウントはこのワークスペースのメンバーではありません。"
-    },
-    "telegram_bind": {
-      "needs_auth_description": "サインインして Telegram アカウントを Labrastro アカウントにリンクしてください。",
-      "error_already_bound": "この Telegram アカウントはすでに別の Labrastro アカウントにリンクされています。先に元のアカウントでリンクを解除してから、もう一度リンクしてください。",
-      "error_not_member": "サインイン中の Labrastro アカウントはこのワークスペースのメンバーではありません。"
-    },
-    "wecom_bind": {
-      "needs_auth_description": "サインインして WeCom アカウントを Labrastro アカウントにリンクしてください。",
-      "error_already_bound": "この WeCom アカウントはすでに別の Labrastro アカウントにリンクされています。先に元のアカウントでリンクを解除してから、もう一度リンクしてください。",
-      "error_not_member": "サインインしている Labrastro アカウントはこのワークスペースのメンバーではありません。"
-    },
     "not_found": {
       "back_to_multica": "Labrastroに戻る"
+    },
+    "channel_bind": {
+      "needs_auth_description": "連携する Labrastro アカウントでログインしてください。",
+      "multica_account_label": "Labrastro アカウント",
+      "error_already_bound": "このチャットアカウントはすでに別の Labrastro アカウントに連携されています。先にそのアカウントのプロフィール設定で連携を解除してください。",
+      "error_not_member": "現在ログイン中の Labrastro アカウントは、このワークスペースのメンバーではありません。"
     }
   },
   "layout": {
@@ -138,6 +122,9 @@
       "art": {
         "connected": "{{name}} が Labrastro に接続されました"
       }
+    },
+    "run_verification": {
+      "scope": "各自が自分の実行について認証します。このマシンが参加しているすべてのワークスペースに適用されます。このコンピューターで別のシステムユーザー、別の Labrastro アカウント、または独自の MULTICA_DAEMON_ID を使うと、保護されていない別のマシンとして扱われます。"
     }
   },
   "workspace": {
@@ -207,7 +194,8 @@
       "desktop_handoff": {
         "opening_title": "Labrastroを開いています",
         "opening_description": "自動で開かない場合は「Labrastro Desktop を開く」をクリックしてください。",
-        "open_button": "Labrastro Desktopを開く"
+        "open_button": "Labrastro Desktopを開く",
+        "account_title": "Labrastro Desktopにログイン"
       }
     },
     "desktop": {
@@ -277,6 +265,10 @@
   "projects": {
     "resources": {
       "mode_worktree_needs_server_upgrade": "Labrastro サーバーが古いため、並行実行はこのフォルダでの直接実行になってしまいます。先にサーバーを更新してください。"
+    },
+    "feature_intro": {
+      "title": "Labrastro Projects",
+      "sr_description": "Lead Agent とのチャットとチーム共有タスクを備えた新しい Labrastro Projects の紹介。"
     }
   },
   "docs": {
@@ -300,8 +292,11 @@
         "managed_title": "Labrastro で管理",
         "managed_empty": "Labrastro で管理されている MCP Server はありません。",
         "runtime_overridden_badge": "Labrastro で上書き",
-        "runtime_always_loaded_hint": "Antigravity はこれらのサーバーを毎回の実行で読み込み、ここでは無効にできません。Labrastro に同じ名前のサーバーがあると、実行は失敗します。"
+        "runtime_always_loaded_hint": "Antigravity はこれらのサーバーを毎回の実行で読み込み、ここでは無効にできません。Labrastro で追加したサーバーと名前が同じ場合、実行ではここに表示されているサーバーが使われます。"
       }
+    },
+    "inspector": {
+      "minimal_brief_desc": "タスクの実行では、ランタイム説明を Labrastro CLI についての一文、エージェントの指示、リポジトリ一覧だけにします。Labrastro のワークフロー案内は含まれません。"
     }
   },
   "modals": {

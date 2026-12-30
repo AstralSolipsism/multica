@@ -2346,7 +2346,7 @@ func (q *Queries) ListLabrastroMessageDeliveriesByRoute(ctx context.Context, arg
 
 const listLabrastroMessageDeliveryCandidateRoutes = `-- name: ListLabrastroMessageDeliveryCandidateRoutes :many
 
-SELECT r.id, r.autopilot_id, r.trigger_id, r.source, r.status, r.issue_id, r.task_id, r.triggered_at, r.completed_at, r.failure_reason, r.trigger_payload, r.result, r.created_at, r.squad_id, r.planned_at, r.webhook_delivery_id, r.quota_reservation_id, r.reason_code, r.idempotency_key, a.id, a.workspace_id, a.title, a.description, a.assignee_id, a.status, a.execution_mode, a.issue_title_template, a.created_by_type, a.created_by_id, a.last_run_at, a.created_at, a.updated_at, a.assignee_type, a.project_id, a.pause_reason, a.target_chat_session_id, rt.id, rt.workspace_id, rt.autopilot_id, rt.installation_id, rt.channel_type, rt.target_type, rt.target_user_id, rt.target_chat_id, rt.target_message_id, rt.target_thread_id, rt.target_key, rt.conditions, rt.content_mode, rt.enabled, rt.revision, rt.created_by, rt.updated_by, rt.effective_from, rt.created_at, rt.updated_at, rt.source_kind, rt.project_id, rt.event_types, rt.last_disabled_at,
+SELECT r.id, r.autopilot_id, r.trigger_id, r.source, r.status, r.issue_id, r.task_id, r.triggered_at, r.completed_at, r.failure_reason, r.trigger_payload, r.result, r.created_at, r.squad_id, r.planned_at, r.webhook_delivery_id, r.quota_reservation_id, r.reason_code, r.idempotency_key, a.id, a.workspace_id, a.title, a.description, a.assignee_id, a.status, a.execution_mode, a.issue_title_template, a.created_by_type, a.created_by_id, a.last_run_at, a.created_at, a.updated_at, a.assignee_type, a.project_id, a.pause_reason, a.target_chat_session_id, a.quiet_hours, rt.id, rt.workspace_id, rt.autopilot_id, rt.installation_id, rt.channel_type, rt.target_type, rt.target_user_id, rt.target_chat_id, rt.target_message_id, rt.target_thread_id, rt.target_key, rt.conditions, rt.content_mode, rt.enabled, rt.revision, rt.created_by, rt.updated_by, rt.effective_from, rt.created_at, rt.updated_at, rt.source_kind, rt.project_id, rt.event_types, rt.last_disabled_at,
     COALESCE(r.task_id, CASE WHEN r.issue_id IS NULL THEN (
         SELECT t.id FROM agent_task_queue t
         WHERE t.autopilot_run_id = r.id ORDER BY t.created_at LIMIT 1
@@ -2439,6 +2439,7 @@ func (q *Queries) ListLabrastroMessageDeliveryCandidateRoutes(ctx context.Contex
 			&i.Autopilot.ProjectID,
 			&i.Autopilot.PauseReason,
 			&i.Autopilot.TargetChatSessionID,
+			&i.Autopilot.QuietHours,
 			&i.LabrastroMessageRoute.ID,
 			&i.LabrastroMessageRoute.WorkspaceID,
 			&i.LabrastroMessageRoute.AutopilotID,
@@ -2955,7 +2956,7 @@ func (q *Queries) ListLabrastroMessageSourceRoutes(ctx context.Context, arg List
 }
 
 const listStaleCreateIssueAutopilotIssues = `-- name: ListStaleCreateIssueAutopilotIssues :many
-SELECT i.id, i.workspace_id, i.title, i.description, i.status, i.priority, i.assignee_type, i.assignee_id, i.creator_type, i.creator_id, i.parent_issue_id, i.acceptance_criteria, i.context_refs, i.position, i.due_date, i.created_at, i.updated_at, i.number, i.project_id, i.origin_type, i.origin_id, i.first_executed_at, i.start_date, i.metadata, i.stage, i.properties, i.revision, i.last_activity_at, i.triage_state, i.duplicate_of_issue_id, i.requester_user_id, i.description_revision FROM issue i
+SELECT i.id, i.workspace_id, i.title, i.description, i.status, i.priority, i.assignee_type, i.assignee_id, i.creator_type, i.creator_id, i.parent_issue_id, i.acceptance_criteria, i.context_refs, i.position, i.due_date, i.created_at, i.updated_at, i.number, i.project_id, i.origin_type, i.origin_id, i.first_executed_at, i.start_date, i.metadata, i.stage, i.properties, i.revision, i.last_activity_at, i.triage_state, i.duplicate_of_issue_id, i.requester_user_id, i.description_revision, i.status_changed_at FROM issue i
 JOIN autopilot_run r ON r.issue_id = i.id
 WHERE r.issue_id IS NOT NULL
   AND r.status IN ('pending', 'issue_created', 'running')
@@ -3020,6 +3021,7 @@ func (q *Queries) ListStaleCreateIssueAutopilotIssues(ctx context.Context, arg L
 			&i.DuplicateOfIssueID,
 			&i.RequesterUserID,
 			&i.DescriptionRevision,
+			&i.StatusChangedAt,
 		); err != nil {
 			return nil, err
 		}

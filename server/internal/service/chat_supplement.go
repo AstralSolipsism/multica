@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -50,15 +49,18 @@ type RestoredChatDraft struct {
 
 // ChatSupplementSettlement holds post-commit side effects produced while
 // settling undelivered chat supplements: queued follow-up turns to broadcast
-// and/or restored draft rows to announce via chat:cancel_finalized.
+// and/or restored draft rows to announce via chat:cancel_finalized. A completed
+// issue run adds the comments it handed off to the agent's next run.
 type ChatSupplementSettlement struct {
 	QueuedTasks    []db.AgentTaskQueue
 	RestoredDrafts []RestoredChatDraft
+	MissedSteers   []db.HandOffMissedSteersRow
 }
 
 func (c *ChatSupplementSettlement) append(other ChatSupplementSettlement) {
 	c.QueuedTasks = append(c.QueuedTasks, other.QueuedTasks...)
 	c.RestoredDrafts = append(c.RestoredDrafts, other.RestoredDrafts...)
+	c.MissedSteers = append(c.MissedSteers, other.MissedSteers...)
 }
 
 // CreateReauthorizedChatSupplementTaskTx creates a freshly authorized queued
@@ -150,12 +152,13 @@ func RestoreUndeliveredChatSupplementToDraftTx(
 		attIDs = append(attIDs, a.ID)
 	}
 	if _, err := q.CreateChatDraftRestore(ctx, db.CreateChatDraftRestoreParams{
-		ID:            msg.ID,
-		ChatSessionID: sessionID,
-		TaskID:        taskID,
-		Content:       msg.Content,
-		AttachmentIds: attIDs,
-		CreatedAt:     msg.CreatedAt,
+		ID:              msg.ID,
+		ChatSessionID:   sessionID,
+		TaskID:          taskID,
+		Content:         msg.Content,
+		AttachmentIds:   attIDs,
+		CreatedAt:       msg.CreatedAt,
+		QuotedMessageID: msg.QuotedMessageID,
 	}); err != nil {
 		return nil, fmt.Errorf("persist chat supplement draft restore: %w", err)
 	}
@@ -240,6 +243,11 @@ func requeueChatTaskSupplementsWithService(
 		return out, fmt.Errorf("load chat session for supplement settlement: %w", err)
 	}
 
+	if session.IsProjectChannel {
+		// Supplements are channel posts. Leave their messages in place.
+		return out, nil
+	}
+
 	// Clearing Lead Agent is a sticky cancellation decision for that turn:
 	// even if the owner later re-binds Lead A or Lead B before the daemon's
 	// cancel-ack or rejection arrives, undelivered supplements must ONLY
@@ -320,6 +328,9 @@ func (s *TaskService) settleRetainedSupplementsWithoutRetryTx(
 	if err != nil {
 		return out, fmt.Errorf("load chat session for retained supplements: %w", err)
 	}
+	if session.IsProjectChannel {
+		return out, nil
+	}
 	if IsProjectLeadClearedTask(task) {
 		for _, row := range rows {
 			dr, restoreErr := RestoreUndeliveredChatSupplementToDraftTx(
@@ -344,7 +355,7 @@ func checkActiveChatSessionForSupplement(
 	q *db.Queries,
 	session db.ChatSession,
 ) (bool, db.Project, bool) {
-	if session.Status != "active" {
+	if session.IsProjectChannel || session.Status != "active" {
 		return false, db.Project{}, false
 	}
 	if !session.IsProjectMain {
@@ -354,15 +365,23 @@ func checkActiveChatSessionForSupplement(
 		wsCtx := featureflag.WithEvalContext(ctx, featureflag.EvalContext{
 			WorkspaceID: util.UUIDToString(session.WorkspaceID),
 		})
-		if !featureflags.MulticaV1Enabled(wsCtx, s.FeatureFlags) {
+		if !featureflags.ProjectWorkbenchEnabled(wsCtx, s.FeatureFlags) {
 			return false, db.Project{}, false
 		}
 	}
-	loadedProj, pErr := q.GetProjectByChatSessionID(ctx, db.GetProjectByChatSessionIDParams{
-		WorkspaceID:   session.WorkspaceID,
-		ChatSessionID: session.ID,
+	loadedProj, pErr := q.GetProjectInWorkspace(ctx, db.GetProjectInWorkspaceParams{
+		ID:          session.ProjectID,
+		WorkspaceID: session.WorkspaceID,
 	})
-	if pErr != nil || loadedProj.ArchivedAt.Valid || !loadedProj.LeadAgentID.Valid || loadedProj.LeadAgentID != session.AgentID {
+	if pErr != nil {
+		return false, db.Project{}, false
+	}
+	chat, pErr := ProjectChatForSession(ctx, q, loadedProj, session.ID)
+	if pErr != nil {
+		return false, db.Project{}, false
+	}
+	loadedProj = chat.Project
+	if loadedProj.ChatSessionID != session.ID || loadedProj.ArchivedAt.Valid || !loadedProj.LeadAgentID.Valid || loadedProj.LeadAgentID != session.AgentID {
 		return false, db.Project{}, false
 	}
 	return true, loadedProj, true
@@ -394,8 +413,11 @@ func handoffOrRestoreChatSupplementsTx(
 	for _, row := range rows {
 		handedOff := false
 		if canHandOffToNewLead {
-			allowed, invErr := s.MemberMayInvokeAgent(ctx, targetAgent.ID, row.AuthorID)
-			if invErr == nil && allowed {
+			allowed, invErr := memberMayInvokeAgent(ctx, q, targetAgent, row.AuthorID, targetAgent.WorkspaceID)
+			if invErr != nil {
+				return out, invErr
+			}
+			if allowed {
 				projectAllowed := true
 				if hasProj && proj.Visibility == projectaccess.VisibilityPrivate {
 					principals := []pgtype.UUID{row.AuthorID}
@@ -408,9 +430,7 @@ func handoffOrRestoreChatSupplementsTx(
 					}
 				}
 				if projectAllowed {
-					prepCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
-					prepared, prepErr := s.PrepareChatTaskEnqueue(prepCtx, targetAgent.ID, row.AuthorID)
-					cancel()
+					prepared, prepErr := s.prepareChatTaskEnqueue(ctx, q, targetAgent, row.AuthorID)
 					if prepErr == nil {
 						next, createErr := createReauthorizedChatSupplementTaskTx(
 							ctx, q, session.ID, targetAgent.ID, targetAgent.RuntimeID,
@@ -442,6 +462,13 @@ func handoffOrRestoreChatSupplementsTx(
 }
 
 func (s *TaskService) PublishChatSupplementSettlement(ctx context.Context, settlement ChatSupplementSettlement) {
+	// Before the run's own terminal event: a client that still holds the
+	// receipt offers to resend the comment as soon as it sees the run end.
+	if s.PublishCommentReceipts != nil {
+		for _, missed := range settlement.MissedSteers {
+			s.PublishCommentReceipts(ctx, missed.WorkspaceID, missed.CommentID)
+		}
+	}
 	s.publishRequeuedChatTasks(ctx, settlement.QueuedTasks)
 	for _, dr := range settlement.RestoredDrafts {
 		s.broadcastRestoredChatDraft(ctx, dr)
@@ -467,7 +494,10 @@ func (s *TaskService) broadcastRestoredChatDraft(ctx context.Context, dr Restore
 		)
 		return
 	}
-	ownerID := util.UUIDToString(sess.CreatorID)
+	ownerID := privateChatOwner(sess)
+	if ownerID == "" {
+		return
+	}
 	initiatorID := util.UUIDToString(dr.InitiatorUserID)
 	if initiatorID == "" {
 		initiatorID = ownerID

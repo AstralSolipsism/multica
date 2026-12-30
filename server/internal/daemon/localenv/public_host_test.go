@@ -1,77 +1,64 @@
 package localenv
 
 import (
-	"strings"
+	"context"
 	"testing"
 )
 
-func TestPublicHostURLs(t *testing.T) {
-	for _, tc := range []struct{ host, want string }{
-		{"", "http://localhost:41000"}, {"lan.example", "http://lan.example:41000"},
-		{"http://lan.example/", "http://localhost:41000"}, {"[::1]", "http://[::1]:41000"},
-		{"2001:db8::cafe", "http://[2001:db8::cafe]:41000"}, {"192.168.1.10", "http://192.168.1.10:41000"},
-		{"bad/path", "http://localhost:41000"}, {"bad_name", "http://localhost:41000"},
-		{"lab.example:80", "http://localhost:41000"}, {"1.2.3.999", "http://localhost:41000"},
-		{"[lab.example]", "http://localhost:41000"}, {"-bad.example", "http://localhost:41000"},
+func TestParsePublicHost(t *testing.T) {
+	for value, want := range map[string]string{
+		"":               "localhost",
+		" devbox.lan ":   "devbox.lan",
+		"192.168.1.10":   "192.168.1.10",
+		"fd00::10":       "[fd00::10]",
+		"[fd00::10]":     "[fd00::10]",
+		"http://devbox":  "",
+		"devbox.lan:80":  "",
+		"devbox.lan/app": "",
+		"me@devbox.lan":  "",
+		"fe80::1%en0":    "",
 	} {
-		t.Run(tc.host, func(t *testing.T) {
-			t.Setenv("MULTICA_ENV_PUBLIC_HOST", tc.host)
-			if got := detectedServerURL(41000); got != tc.want {
-				t.Fatalf("detected=%q want %q", got, tc.want)
+		got, err := ParsePublicHost(value)
+		if got != want || (err != nil) != (want == "") {
+			t.Errorf("ParsePublicHost(%q) = %q, %v; want %q", value, got, err, want)
+		}
+	}
+}
+
+func TestPublicHostInDeclaredURLs(t *testing.T) {
+	for _, tc := range []struct{ name, fields, host, url, ready string }{
+		{"default", ``, "devbox.lan", "http://devbox.lan:41000", "http://localhost:41000"},
+		{"no public host", `url = "http://$MULTICA_HOST:$MULTICA_PORT/docs"`, DefaultHost, "http://localhost:41000/docs", "http://localhost:41000/docs"},
+		{"localhost with a path", `url = "http://localhost:$MULTICA_PORT/docs?a=1#b"`, "devbox.lan", "http://devbox.lan:41000/docs?a=1#b", "http://localhost:41000/docs?a=1#b"},
+		{"variable", `url = "http://${MULTICA_HOST}:${MULTICA_PORT}"`, "[fd00::10]", "http://[fd00::10]:41000", "http://localhost:41000"},
+		{"another host is kept", `url = "http://127.0.0.1:$MULTICA_PORT"`, "devbox.lan", "http://127.0.0.1:41000", "http://127.0.0.1:41000"},
+		{"explicit ready is kept", `ready = "http://localhost:$MULTICA_PORT/healthz"`, "devbox.lan", "http://devbox.lan:41000", "http://localhost:41000/healthz"},
+		{"explicit ready with the variable", `ready = "http://$MULTICA_HOST:$MULTICA_PORT/healthz"`, "devbox.lan", "http://devbox.lan:41000", "http://devbox.lan:41000/healthz"},
+		{"no url", `url = ""`, "devbox.lan", "", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg, err := ParseConfig([]byte("[environments.web]\nstart = \"x\"\n" + tc.fields))
+			if err != nil {
+				t.Fatal(err)
 			}
-			for _, raw := range []string{"http://localhost:$MULTICA_PORT", "http://$MULTICA_HOST:${MULTICA_PORT}", "http://${MULTICA_HOST}:$MULTICA_PORT"} {
-				if got := expandEnvURL(raw, 41000, publicHostFromEnv()); got != tc.want {
-					t.Fatalf("expanded=%q want %q", got, tc.want)
-				}
+			def := cfg.Environments["web"]
+			if got := publicURL(expandVars(def.URL, 41000, tc.host), tc.host); got != tc.url {
+				t.Errorf("url = %q, want %q", got, tc.url)
+			}
+			if got := expandVars(def.Ready, 41000, tc.host); got != tc.ready {
+				t.Errorf("ready = %q, want %q", got, tc.ready)
 			}
 		})
 	}
-	if got := expandEnvURL("https://custom.example/docs?q=1", 80, "lan.example"); got != "https://custom.example/docs?q=1" {
-		t.Fatal(got)
-	}
 }
 
-func TestPublicHostReadyIsolation(t *testing.T) {
-	for _, explicit := range []bool{false, true} {
-		raw := "[environments.web]\nstart='true'\nurl='http://$MULTICA_HOST:$MULTICA_PORT/docs'\n"
-		if explicit {
-			raw += "ready='http://$MULTICA_HOST:$MULTICA_PORT/health'\n"
-		}
-		cfg, err := ParseConfig([]byte(raw))
-		if err != nil {
-			t.Fatal(err)
-		}
-		def := cfg.Environments["web"]
-		want := "http://127.0.0.1:41000/docs"
-		if explicit {
-			want = "http://lan.example:41000/health"
-		}
-		if got := expandReadyURL(def, 41000, "lan.example"); got != want {
-			t.Fatalf("ready=%q want %q", got, want)
-		}
-	}
-	t.Setenv("MULTICA_ENV_PUBLIC_HOST", "lan.example")
-	t.Setenv("MULTICA_TOKEN", "secret")
-	env := strings.Join(childEnv("", 41000, "web"), "\n")
-	if !strings.Contains(env, "MULTICA_HOST=lan.example") || strings.Contains(env, "MULTICA_TOKEN=") {
-		t.Fatal("child environment host/credential boundary")
-	}
-}
-
-func TestPublicHostDefaultReadyCompatibility(t *testing.T) {
-	t.Setenv("MULTICA_ENV_PUBLIC_HOST", "")
-	for _, setting := range []string{"", "url='http://localhost:$MULTICA_PORT/app'", "ready='http://localhost:${MULTICA_PORT}/health'", "url=''"} {
-		cfg, err := ParseConfig([]byte("[environments.web]\nstart='true'\n" + setting))
-		if err != nil {
-			t.Fatal(err)
-		}
-		def := cfg.Environments["web"]
-		if got, want := expandReadyURL(def, 41000, publicHostFromEnv()), expandPort(def.Ready, 41000); got != want {
-			t.Errorf("%s: ready=%q want %q", setting, got, want)
-		}
-	}
-	def := Definition{URL: "http://$MULTICA_HOST:$MULTICA_PORT", Ready: "http://$MULTICA_HOST:$MULTICA_PORT"}
-	if got := expandReadyURL(def, 41000, publicHostFromEnv()); got != "http://localhost:41000" {
-		t.Fatalf("default host placeholder: %q", got)
+func TestDetectorReportsThePublicHost(t *testing.T) {
+	listeners := []Listener{{PID: 1, Port: 5173, Command: "node", Cwd: "/ws/task-a/workdir/app"}}
+	d := fakeDetector(&listeners, nil, nil)
+	d.PublicHost = "devbox.lan"
+	d.Detect(context.Background(), resolveTaskA, notOwned)
+	envs, err := d.Detect(context.Background(), resolveTaskA, notOwned)
+	if err != nil || len(envs) != 1 || envs[0].URL != "http://devbox.lan:5173" {
+		t.Fatalf("detected = %+v, %v; want one server at the public host", envs, err)
 	}
 }

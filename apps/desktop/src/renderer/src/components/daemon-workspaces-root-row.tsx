@@ -31,6 +31,7 @@ import { useLocalDaemonActivity } from "./daemon-activity";
  */
 export function DaemonWorkspacesRootRow({ status }: { status: DaemonStatus }) {
   const { t } = useT("settings");
+  const { t: tCommon } = useT("common");
   const { t: tForkUi } = useT("fork-ui");
   const [info, setInfo] = useState<WorkspacesRootInfo | null>(null);
   const [loaded, setLoaded] = useState(false);
@@ -144,7 +145,7 @@ export function DaemonWorkspacesRootRow({ status }: { status: DaemonStatus }) {
               title={info ? info.effectivePath : undefined}
             >
               {!loaded
-                ? t(($) => $.desktop.daemon.cli_checking)
+                ? tCommon(($) => $.loading)
                 : (info?.effectivePath ?? "—")}
             </span>
             {managedNote ? (

@@ -166,7 +166,7 @@ export function InspirationAgentPicker({
               aria-pressed={value.agent_id === agent.id}
               disabled={save.isPending}
               onClick={() => save.mutate(agent.id)}
-              className="flex w-full items-start gap-2.5 rounded-lg border border-transparent p-2 text-left outline-none transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 aria-pressed:border-brand aria-pressed:bg-brand/7"
+              className="flex w-full items-start gap-2 rounded-lg border border-transparent p-2 text-left outline-none transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 aria-pressed:border-brand aria-pressed:bg-brand/7"
             >
               <AgentAvatar name={agent.name} avatarUrl={agent.avatar_url} size="lg" />
               <span className="min-w-0 flex-1">
@@ -249,7 +249,7 @@ function InspirationCardMessage({
 
   const item: InspirationItemDetail = detail.data;
   return (
-    <article className="rounded-xl border border-border bg-background p-2.5" data-kb-card={card.item_key}>
+    <article className="rounded-xl border border-border bg-background p-2" data-kb-card={card.item_key}>
       <div className="flex gap-3">
         <div className="w-24 shrink-0 self-start overflow-hidden rounded-md bg-muted">
           <InspirationCover item={item} sizes="96px" className="h-20" />
@@ -264,7 +264,7 @@ function InspirationCardMessage({
           </p>
         </div>
       </div>
-      <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+      <div className="mt-2 flex flex-wrap items-center gap-1.5">
         {item.content_type === "video" ? (
           <Button type="button" size="xs" onClick={() => player.play(item)}>
             <Play aria-hidden />{t(($) => $.chat.anchor_play)}
@@ -316,7 +316,7 @@ export function InspirationReceiptMessage({
   const undone = receipt.undone === true || undoneOperationIds?.has(receipt.operation_id) === true;
   return (
     <section className="rounded-xl bg-muted/60 p-3" data-kb-receipt={receipt.operation_id}>
-      <div className="flex items-start gap-2.5">
+      <div className="flex items-start gap-2">
         <Check className="mt-0.5 size-4 shrink-0 text-success" aria-hidden />
         <ul className="min-w-0 flex-1 space-y-1 text-caption leading-5">
           {receipt.summary.map((line, index) => <li key={`${index}:${line}`}>{line}</li>)}
@@ -685,7 +685,7 @@ export function InspirationChat({
         <button
           type="button"
           aria-label={t(($) => $.chat.move_window)}
-          className="flex min-w-0 flex-1 cursor-grab touch-none items-center gap-2.5 self-stretch px-3 text-left outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring active:cursor-grabbing"
+          className="flex min-w-0 flex-1 cursor-grab touch-none items-center gap-2 self-stretch px-3 text-left outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring active:cursor-grabbing"
           onPointerDown={(event) => startGesture(event, "move")}
           onPointerMove={moveGesture}
           onPointerUp={finishGesture}

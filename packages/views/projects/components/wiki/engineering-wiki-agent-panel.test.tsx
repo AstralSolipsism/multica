@@ -16,6 +16,10 @@ vi.mock("../../../voice", async (load) => {
   } };
 });
 
+vi.mock("@multica/core/permissions", async (load) => ({
+  ...await load<typeof import("@multica/core/permissions")>(),
+  useCurrentMember: () => ({ userId: "member", role: "admin", isLoading: false }),
+}));
 vi.mock("@multica/core/hooks", () => ({ useWorkspaceId: () => "ws" }));
 vi.mock("../../../modals/issue-picker-modal", () => ({
   IssuePickerModal: ({ open, onSelect }: { open: boolean; onSelect: (item: object) => void }) =>

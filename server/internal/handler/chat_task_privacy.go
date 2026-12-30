@@ -45,7 +45,7 @@ func (h *Handler) redactForeignChatTaskContent(ctx context.Context, viewerID str
 			continue
 		}
 		if creator, ok := creators[t.ChatSessionID]; ok && viewerID != "" {
-			if owner, _ := service.ChatTaskAudience(t, creator); owner == viewerID {
+			if owner, _ := service.ChatTaskAudience(t, uuidToString(creator)); owner == viewerID {
 				continue
 			}
 		}

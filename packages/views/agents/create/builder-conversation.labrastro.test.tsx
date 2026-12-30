@@ -10,11 +10,11 @@ import {
 import { renderWithI18n } from "../../test/i18n";
 import { BuilderConversation } from "./builder-conversation";
 
-vi.mock("react-virtuoso", async () => {
-  const { ChatListVirtuosoMock } = await import(
+vi.mock("../../chat/components/chat-virtual-list", async () => {
+  const { ChatVirtualListMock } = await import(
     "../../test/chat-list-scroll-harness"
   );
-  return { Virtuoso: ChatListVirtuosoMock };
+  return { ChatVirtualList: ChatVirtualListMock };
 });
 
 // The composer is not under test — only that the send it triggers goes
@@ -130,7 +130,7 @@ describe("BuilderConversation send-follow wiring", () => {
     await act(async () => {
       resolveSend(true);
     });
-    expect(scroll.pinCalls()).toEqual([{ index: "LAST", align: "end" }]);
+    expect(scroll.pinCalls()).toEqual(["end"]);
     expect(scroll.distanceFromBottom()).toBe(0);
 
     // The reply streaming in after their send keeps them pinned.

@@ -21,7 +21,7 @@ import {
   SelectValue,
 } from "@multica/ui/components/ui/select";
 import { useT } from "../../i18n";
-import { LarkAnchorPicker, LarkChatPicker } from "../../lark";
+import { LarkAnchorPicker, LarkChatPicker } from "../lark";
 import { messageDeliveryErrorKey, messageTargetKey } from "../copy";
 import { anchorAfterChatChange, anchorAfterMessageEdit } from "../target-selection";
 

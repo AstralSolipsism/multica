@@ -26,12 +26,20 @@ let fetched: unknown[][];
 const ISSUE_ID = "0b7f3c2e-5d1a-4c8e-9f6b-2a4d8e1c3b5f";
 const OTHER_ID = "7e2a9d4c-1b3f-4a6e-8c5d-9f0b2e4a6c8d";
 
-function renderLinks({ wsId, guest = false }: { wsId: string | undefined; guest?: boolean } = { wsId: "ws-1" }) {
+function renderLinks({
+  wsId,
+  guest = false,
+  warmSidebar = false,
+}: {
+  wsId: string | undefined;
+  guest?: boolean;
+  warmSidebar?: boolean;
+} = { wsId: "ws-1" }) {
   return render(
     <QueryClientProvider client={qc}>
       <NavigationProvider value={adapter()}>
         <WorkspaceSlugProvider slug="acme">
-          <RouteDataPrefetch wsId={wsId} userId="user-1" guest={guest}>
+          <RouteDataPrefetch wsId={wsId} userId="user-1" guest={guest} warmSidebar={warmSidebar}>
             <AppLink href="/acme/agents">Agents</AppLink>
             <AppLink href="/acme/projects?view=board">Projects</AppLink>
             <AppLink href="/acme/settings">Settings</AppLink>
@@ -89,6 +97,14 @@ describe("RouteDataPrefetch", () => {
     fireEvent.mouseEnter(screen.getByText("Settings"));
 
     expect(prefetched).toHaveLength(0);
+  });
+
+  it("warms only layout preferences in classic without initializing the project list", () => {
+    renderLinks({ wsId: "ws-1", warmSidebar: true });
+    vi.advanceTimersByTime(3000);
+    expect(prefetched.filter(([key]) => key === "issue-view-prefs")).toEqual([
+      ["issue-view-prefs", "ws-1", "v1_sidebar", null],
+    ]);
   });
 
   it("does not fetch unrelated page data while the workspace is idle", () => {

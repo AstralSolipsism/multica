@@ -20,7 +20,7 @@ vi.mock("@multica/core/hooks", () => ({
 }));
 
 vi.mock("@multica/core/permissions", () => ({
-  useIsGuest: () => false,
+  useCurrentMember: () => ({ role: "member", isLoading: false }),
 }));
 
 vi.mock("@multica/core/paths", async (importOriginal) => {

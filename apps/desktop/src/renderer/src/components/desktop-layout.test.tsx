@@ -76,6 +76,7 @@ vi.mock("@multica/views/layout", () => ({
   CompactNavSheet: () => <div data-testid="compact-nav-sheet" />,
   GlobalShortcuts: () => null,
   NavigationProgress: () => null,
+  PreferenceSaveFailureToast: () => null,
   ShellRouteDataPrefetch: ({ children }: { children: ReactNode }) => <>{children}</>,
   SpacePanel: () => null,
   // In a panel space the shell's toggleNav is the sidebar toggle.
@@ -89,9 +90,17 @@ vi.mock("@multica/views/search", () => ({
   SearchCommand: () => null,
 }));
 vi.mock("@multica/views/chat/floating-chat", () => ({ FloatingChat: () => null }));
+vi.mock("@multica/views/run-verification", () => ({ HeldRunsNotice: () => null }));
 vi.mock("@/platform/chat-session-handoff", () => ({ DesktopChatSessionBridge: () => null }));
 vi.mock("@multica/views/whats-new", () => ({ WhatsNewDeck: () => <div data-testid="whats-new-deck" /> }));
+vi.mock("@multica/views/layout-tour", () => ({ LayoutTour: () => null }));
+vi.mock("@multica/views/projects/components/projects-feature-intro-modal", () => ({
+  ProjectsFeatureIntroModal: () => null,
+}));
 vi.mock("@multica/views/billing", () => ({ WorkspaceTrialNotices: () => null }));
+vi.mock("@multica/views/projects/components/project-chat-activity", () => ({
+  ProjectActivityProvider: ({ children }: { children: ReactNode }) => <>{children}</>,
+}));
 vi.mock("./update-notification", () => ({
   UpdatePromptProvider: ({ children }: { children: ReactNode }) => <>{children}</>,
   UpdatePromptCornerCard: () => null,

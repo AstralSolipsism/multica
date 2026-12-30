@@ -451,7 +451,7 @@ function Choice<T extends string>({
   return (
     <label
       className={cn(
-        "flex min-w-0 cursor-pointer items-start gap-2.5 rounded-lg border px-3 py-2.5 transition-colors focus-within:ring-2 focus-within:ring-ring",
+        "flex min-w-0 cursor-pointer items-start gap-2 rounded-lg border px-3 py-3 transition-colors focus-within:ring-2 focus-within:ring-ring",
         selected
           ? "border-primary bg-primary/5 hover:bg-primary/10"
           : "border-border hover:bg-muted",

@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import type { Agent, RuntimeDevice } from "../types";
+import type { AgentDetail, RuntimeDevice } from "../types";
 import {
   applyDraftRuntimeChange,
   buildCreateAgentRequest,
@@ -35,7 +35,7 @@ const CODEX_RUNTIME: RuntimeDevice = {
   visibility: "private",
 } as RuntimeDevice;
 
-const sourceAgent = (overrides: Partial<Agent> = {}): Agent =>
+const sourceAgent = (overrides: Partial<AgentDetail> = {}): AgentDetail =>
   ({
     id: "agent-1",
     workspace_id: "ws-1",
@@ -62,7 +62,7 @@ const sourceAgent = (overrides: Partial<Agent> = {}): Agent =>
     archived_at: null,
     archived_by: null,
     ...overrides,
-  }) as Agent;
+  }) as AgentDetail;
 
 it("serializes OMP runtime roles only for an OMP create target", () => {
   const current: AgentDraft = {

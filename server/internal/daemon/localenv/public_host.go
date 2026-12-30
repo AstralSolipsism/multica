@@ -1,62 +1,39 @@
 package localenv
 
 import (
-	"log/slog"
-	"net"
+	"fmt"
+	"net/netip"
 	"net/url"
-	"os"
-	"strconv"
 	"strings"
-
-	"github.com/multica-ai/multica/server/internal/util"
 )
 
-func publicHostFromEnv() string {
-	host := strings.TrimSpace(os.Getenv("MULTICA_ENV_PUBLIC_HOST"))
+// DefaultHost is the host in environment URLs. It opens only on the machine
+// running the environment, unless that machine names a host others can reach.
+const DefaultHost = "localhost"
+
+// ParsePublicHost reads a hostname or IP address into the form it takes in a
+// URL, which puts an IPv6 address in brackets. Empty means DefaultHost.
+func ParsePublicHost(value string) (string, error) {
+	host := strings.TrimSpace(value)
 	if host == "" {
-		return "localhost"
+		return DefaultHost, nil
 	}
-	address := host
-	if strings.HasPrefix(address, "[") && strings.HasSuffix(address, "]") && strings.Contains(address, ":") {
-		address = address[1 : len(address)-1]
+	if addr, err := netip.ParseAddr(strings.Trim(host, "[]")); err == nil && addr.Is6() && addr.Zone() == "" {
+		return "[" + addr.String() + "]", nil
 	}
-	if net.ParseIP(address) != nil {
-		return address
+	if u, err := url.Parse("http://" + host); err != nil || u.Host != host || strings.ContainsAny(host, ":[]") {
+		return "", fmt.Errorf("%q must be a hostname or IP address without a scheme, port or path", host)
 	}
-	name := strings.ToLower(strings.TrimSuffix(host, "."))
-	// Dotted numbers that failed IP parsing are invalid IP literals, not DNS names.
-	if strings.ContainsAny(name, "abcdefghijklmnopqrstuvwxyz") && util.ValidDNSHostname(name) {
-		return name
-	}
-	slog.Warn("invalid MULTICA_ENV_PUBLIC_HOST, using localhost")
-	return "localhost"
+	return host, nil
 }
 
-func expandEnvURL(raw string, port int, host string) string {
-	urlHost := host
-	if strings.Contains(host, ":") {
-		urlHost = "[" + host + "]"
-	}
-	raw = strings.NewReplacer("${MULTICA_HOST}", urlHost, "$MULTICA_HOST", urlHost).Replace(expandPort(raw, port))
+// publicURL points a localhost URL at the public host. Any other host, such as
+// 127.0.0.1, is the repository's own choice and stays as declared.
+func publicURL(raw, host string) string {
 	u, err := url.Parse(raw)
-	if err != nil || u.Hostname() != "localhost" {
+	if host == DefaultHost || err != nil || u.Hostname() != DefaultHost {
 		return raw
 	}
-	urlPort := u.Port()
-	u.Host = urlHost
-	if urlPort != "" {
-		u.Host = net.JoinHostPort(host, urlPort)
-	}
+	u.Host = host + strings.TrimPrefix(u.Host, DefaultHost)
 	return u.String()
-}
-
-func expandReadyURL(def Definition, port int, host string) string {
-	if host != "localhost" && !def.ReadyExplicit && def.URL != "" {
-		return expandEnvURL(def.Ready, port, "127.0.0.1")
-	}
-	return expandEnvURL(def.Ready, port, host)
-}
-
-func detectedServerURL(port int) string {
-	return "http://" + net.JoinHostPort(publicHostFromEnv(), strconv.Itoa(port))
 }

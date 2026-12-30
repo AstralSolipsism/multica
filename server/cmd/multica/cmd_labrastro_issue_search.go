@@ -48,12 +48,16 @@ func applyIssueSearchPage(cmd *cobra.Command, client *cli.APIClient, params url.
 // issueSearchJSONPage wraps the server's search response with the paging
 // envelope: the page that was requested and whether more issues follow.
 func issueSearchJSONPage(result map[string]any, issuesRaw []any, limit, offset int) map[string]any {
-	return map[string]any{
+	page := map[string]any{
 		"issues":   issuesRaw,
 		"limit":    limit,
 		"offset":   offset,
 		"has_more": boolVal(result, "has_more"),
 	}
+	if boolVal(result, "comments_incomplete") {
+		page["comments_incomplete"] = true
+	}
+	return page
 }
 
 // printIssueSearchHasMore tells table readers where the next page starts.

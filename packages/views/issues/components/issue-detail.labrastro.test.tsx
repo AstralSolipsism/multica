@@ -127,6 +127,7 @@ export const mockTimeline: TimelineEntry[] = [
 
 vi.mock("@multica/ui/hooks/use-mobile", () => ({
   useIsMobile: () => S.mockViewport.isMobile,
+  useMobileBreakpoint: () => S.mockViewport.isMobile,
 }));
 
 // useWorkspaceId() derives from useCurrentWorkspace (relative import inside
@@ -206,6 +207,7 @@ vi.mock("@multica/core/paths", async () => {
     ...actual,
     useCurrentWorkspace: () => ({ id: "ws-1", name: "Test WS", slug: "test" }),
     useWorkspacePaths: () => actual.paths.workspace("test"),
+    useRequiredWorkspaceSlug: () => "test",
   };
 });
 
@@ -422,6 +424,7 @@ vi.mock("@multica/core/api", async (importOriginal) => {
 // Mock recent issues store + reactive in-memory stand-ins; real stores where
 // the behavior under test runs through them.
 vi.mock("@multica/core/issues/stores", async () => ({
+  ...await import("@multica/core/issues/stores/execution-log-store"),
   // Real store, not a stub: resolved-thread expand/collapse behavior under
   // test runs through it. Deep import keeps the persisted sibling stores
   // (which need localStorage) out of this mock.
@@ -820,9 +823,8 @@ describe("IssueDetail Labrastro integrations", () => {
     expect(props.identifier).toBe("TES-1");
     expect(props.commentTime("archive-reply")).toBe("2026-01-18T00:00:00Z");
     expect(props.commentTime("not-in-timeline")).toBeUndefined();
-    scrollToIndexSpy.mockClear();
+    // A mounted reply is highlighted directly without moving the virtual list.
     act(() => props.onJumpToComment("archive-reply"));
-    await waitFor(() => expect(scrollToIndexSpy).toHaveBeenCalledWith({ index: 0, align: "start", offset: -16 }));
     await waitFor(() => expect(
       hasHighlightedComment(document.getElementById("comment-archive-reply")),
     ).toBe(true));
