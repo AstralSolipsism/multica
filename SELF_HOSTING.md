@@ -100,10 +100,10 @@ If the default package sources are slow or blocked on your network, set any of t
 | Variable | Default | Used for |
 |---|---|---|
 | `MULTICA_BUILD_GOPROXY` | `https://proxy.golang.org,direct` | Go modules (backend) |
-| `MULTICA_BUILD_NPM_REGISTRY` | `https://registry.npmjs.org` | pnpm and npm packages (web, collab) |
-| `MULTICA_BUILD_ALPINE_MIRROR` | `https://dl-cdn.alpinelinux.org/alpine` | Alpine packages (all images) |
+| `MULTICA_BUILD_NPM_REGISTRY` | `https://registry.npmjs.org` | pnpm and npm packages (web, backend LikeC4, collab) |
+| `MULTICA_BUILD_ALPINE_MIRROR` | `https://dl-cdn.alpinelinux.org/alpine` | Alpine packages (collab only) |
 
-Use only mirrors you trust, and never put credentials in these URLs. The finished images keep the Alpine mirror for later `apk add` calls, and the URLs can also remain in installed package metadata, image history and build provenance.
+Use only mirrors you trust, and never put credentials in these URLs. The collab image keeps the Alpine mirror for later `apk add` calls, and the URLs can also remain in installed package metadata, image history and build provenance.
 
 With plain `docker build`, pass them as `--build-arg` without the `MULTICA_BUILD_` prefix. Omit an argument to use its default: an empty value is not replaced there and can break the build.
 

@@ -2,6 +2,7 @@
 # Bookworm (not alpine) so builder and runtime share one libc family; official
 # golang bookworm images already include git.
 FROM golang:1.27.4-bookworm AS builder
+ARG GOPROXY=https://proxy.golang.org,direct
 
 WORKDIR /src
 
@@ -38,6 +39,8 @@ RUN --mount=type=cache,target=/root/.cache/go-build \
 
 # Install only the locked, in-memory LikeC4 compiler for the API.
 FROM node:24-bookworm-slim AS c4
+ARG NPM_REGISTRY=https://registry.npmjs.org
+ENV npm_config_registry=$NPM_REGISTRY
 WORKDIR /app
 COPY server/package*.json ./
 RUN npm ci --ignore-scripts --omit=dev

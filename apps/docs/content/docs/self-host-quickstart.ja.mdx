@@ -68,6 +68,8 @@ make selfhost
 <Callout type="info">
 `make selfhost` と `make selfhost-build` は、両アプリに同じ `dev-<sha>[-dirty]` バージョンと完全なソース SHA を設定します。アプリのイメージはローカルでビルドします。この開発用コマンドはサービスとマイグレーションを起動します。
 
+既定の Go、npm、Alpine のパッケージ取得元が遅い、またはネットワークでブロックされている場合は、`MULTICA_BUILD_GOPROXY`、`MULTICA_BUILD_NPM_REGISTRY`、`MULTICA_BUILD_ALPINE_MIRROR` を設定できます。初回のビルドでは、`MULTICA_BUILD_GOPROXY=<url> make selfhost-build` のように環境変数で渡してください。これらの設定だけを書いた `.env` は作成しないでください。`make` が必須シークレットの生成をスキップし、起動に失敗します。`.env` に追記するのは、初期化が済んでからにしてください。既定値と、これらの設定の対象外については [SELF_HOSTING.md](https://github.com/AstralSolipsism/multica/blob/main/SELF_HOSTING.md) を参照してください。
+
 以降の Compose コマンドでは、起動時に表示された `MULTICA_IMAGE_TAG` を export するか `.env` に設定してください。新しい開発ビルドの前に古い固定タグを解除してください。承認済み候補は `make candidate-images` と承認済みタグ／SHA を使います。
 </Callout>
 

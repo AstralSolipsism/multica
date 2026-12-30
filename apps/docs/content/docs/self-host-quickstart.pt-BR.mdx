@@ -68,6 +68,8 @@ Executar `make selfhost` novamente reutiliza o `.env` e os volumes existentes; o
 <Callout type="info">
 `make selfhost` e `make selfhost-build` compilam ambos os aplicativos localmente com a mesma versão `dev-<sha>[-dirty]` e o SHA completo do código-fonte. As imagens dos aplicativos são locais e nunca baixadas. Esta entrada inicia os serviços e as migrações; use-a para a stack de desenvolvimento do exemplo.
 
+Se as fontes padrão de pacotes Go, npm ou Alpine estiverem lentas ou bloqueadas na sua rede, defina `MULTICA_BUILD_GOPROXY`, `MULTICA_BUILD_NPM_REGISTRY` ou `MULTICA_BUILD_ALPINE_MIRROR`. Na primeira compilação, passe-as como variáveis de ambiente, por exemplo `MULTICA_BUILD_GOPROXY=<url> make selfhost-build`. Não crie um `.env` só com essas configurações: o `make` deixaria de gerar os segredos obrigatórios e a inicialização falharia. Adicione-as ao `.env` somente depois que ele tiver sido inicializado. [SELF_HOSTING.md](https://github.com/AstralSolipsism/multica/blob/main/SELF_HOSTING.md) lista os valores padrão e o que essas configurações não cobrem.
+
 Antes de comandos Compose diretos subsequentes, exporte o `MULTICA_IMAGE_TAG` exibido na inicialização (ou defina-o no `.env`). Para uma nova compilação de desenvolvimento, remova qualquer tag antiga fixada. Candidatos revisados usam `make candidate-images` e a tag/SHA aprovados, conforme o [procedimento de compilação local](https://github.com/AstralSolipsism/multica/blob/main/docs/local-builds.md).
 </Callout>
 

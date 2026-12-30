@@ -160,9 +160,8 @@ require_mirror_build_args() {
   local label=$1 env_file=$2 goproxy=$3 npm=$4 alpine=$5 actual expected
   actual="$(mirror_build_args "$env_file")"
   expected="backend GOPROXY=$goproxy
-backend ALPINE_MIRROR=$alpine
+backend NPM_REGISTRY=$npm
 frontend NPM_REGISTRY=$npm
-frontend ALPINE_MIRROR=$alpine
 collab NPM_REGISTRY=$npm
 collab ALPINE_MIRROR=$alpine"
   if [ "$actual" != "$expected" ]; then
