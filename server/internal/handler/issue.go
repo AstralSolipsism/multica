@@ -928,22 +928,25 @@ type searchResult struct {
 	matchedCommentContent string
 }
 
-// buildScopedSearchQuery builds a two-stage, workspace-scoped candidate pipeline for issue search.
+// buildSearchQuery builds a two-stage, workspace-scoped candidate pipeline for issue search.
 // Search patterns are lowercased and escaped in Go so every flag uses the same
 // case-insensitive LIKE semantics as the legacy query. The pipeline deliberately
 // trades the title, description, and comment content GIN fast paths for one
 // predictable pass over each relation within the selected workspace.
+func buildSearchQuery(phrase string, terms []string, queryNum int, hasNum bool, includeClosed bool, terminalStatusKeys []string, projectID pgtype.UUID, hiddenProjectIDs ...pgtype.UUID) (string, []any) {
+	return buildIssueSearchQuery(searchScopeAll, phrase, terms, queryNum, hasNum, includeClosed, terminalStatusKeys, projectID, hiddenProjectIDs...)
+}
+
 // buildSearchQueryWithoutComments is buildSearchQuery minus the comment scan,
 // its dominant cost. Number, title, and description matching and ranking are
 // the same; an issue that matches only through a comment is missing.
 func buildSearchQueryWithoutComments(phrase string, terms []string, queryNum int, hasNum bool, includeClosed bool, terminalStatusKeys []string, projectID pgtype.UUID, hiddenProjectIDs ...pgtype.UUID) (string, []any) {
-	return buildScopedSearchQuery(phrase, terms, queryNum, hasNum, includeClosed, terminalStatusKeys, projectID, true, hiddenProjectIDs...)
+	return buildIssueSearchQuery(searchScopePartial, phrase, terms, queryNum, hasNum, includeClosed, terminalStatusKeys, projectID, hiddenProjectIDs...)
 }
 
-// titleDescOnly (scope=title_desc) restricts matching to issue titles and
-// descriptions, dropping comment matches and their long-process noise from
-// both eligibility and ranking (OL-458).
-func buildScopedSearchQuery(phrase string, terms []string, queryNum int, hasNum bool, includeClosed bool, terminalStatusKeys []string, projectID pgtype.UUID, titleDescOnly bool, hiddenProjectIDs ...pgtype.UUID) (string, []any) {
+func buildIssueSearchQuery(scope string, phrase string, terms []string, queryNum int, hasNum bool, includeClosed bool, terminalStatusKeys []string, projectID pgtype.UUID, hiddenProjectIDs ...pgtype.UUID) (string, []any) {
+	titleDescOnly := scope != searchScopeAll
+	skipComments := scope == searchScopePartial
 	// Lowercase in Go so SQL only needs LOWER() on the column side.
 	phrase = strings.ToLower(phrase)
 	for i, term := range terms {
@@ -1329,8 +1332,16 @@ func buildScopedSearchQuery(phrase string, terms []string, queryNum int, hasNum 
 		}
 		matchSourceParts = append(matchSourceParts, "WHEN ("+strings.Join(descriptionTerms, " AND ")+") THEN 'description'")
 	}
-	matchSourceElse := issueSearchMatchSourceFallback(titleDescOnly)
-	matchSourceExpr := "CASE " + strings.Join(matchSourceParts, " ") + " ELSE " + matchSourceElse + " END"
+	// Without comments, only two kinds of match get past the rules above: an
+	// issue number, labelled like an identifier lookup, and terms split between
+	// the title and the description, where the title holds at least one of them.
+	fallbackSource := "comment"
+	if skipComments {
+		fallbackSource = "title"
+	} else if titleDescOnly {
+		fallbackSource = "description"
+	}
+	matchSourceExpr := "CASE " + strings.Join(matchSourceParts, " ") + " ELSE '" + fallbackSource + "' END"
 
 	rankedSelect, commentJoin := issueSearchCommentProjection(titleDescOnly)
 	rankedCandidatesCTE := fmt.Sprintf(`ranked_candidates AS (

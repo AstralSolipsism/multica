@@ -8,8 +8,14 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-func buildSearchQuery(phrase string, terms []string, queryNum int, hasNum bool, includeClosed bool, terminalStatusKeys []string, projectID pgtype.UUID, hiddenProjectIDs ...pgtype.UUID) (string, []any) {
-	return buildScopedSearchQuery(phrase, terms, queryNum, hasNum, includeClosed, terminalStatusKeys, projectID, false, hiddenProjectIDs...)
+// A timeout fallback has its own number-only match label. Callers cannot request it.
+const searchScopePartial = "partial"
+
+func buildScopedSearchQuery(phrase string, terms []string, queryNum int, hasNum bool, includeClosed bool, terminalStatusKeys []string, projectID pgtype.UUID, titleDescOnly bool, hiddenProjectIDs ...pgtype.UUID) (string, []any) {
+	if !titleDescOnly {
+		return buildSearchQuery(phrase, terms, queryNum, hasNum, includeClosed, terminalStatusKeys, projectID, hiddenProjectIDs...)
+	}
+	return buildIssueSearchQuery(searchScopeTitleDesc, phrase, terms, queryNum, hasNum, includeClosed, terminalStatusKeys, projectID, hiddenProjectIDs...)
 }
 
 func parseIssueSearchScope(w http.ResponseWriter, r *http.Request) (titleDescOnly, ok bool) {
@@ -45,17 +51,6 @@ func issueSearchTermEligibility(index int, titleDescOnly bool) string {
 		return fmt.Sprintf("(im.title_term_%[1]d OR im.description_term_%[1]d)", index)
 	}
 	return fmt.Sprintf("(im.title_term_%[1]d OR im.description_term_%[1]d OR COALESCE(cm.comment_term_%[1]d, FALSE))", index)
-}
-
-func issueSearchMatchSourceFallback(titleDescOnly bool) string {
-	matchSourceElse := "'comment'"
-	if titleDescOnly {
-		// Reached only when title/description term flags all failed but
-		// eligibility still held, i.e. the phrase spread across title and
-		// description without either field containing the whole phrase.
-		matchSourceElse = "'description'"
-	}
-	return matchSourceElse
 }
 
 func joinIssueSearchCTEs(issueMatchesCTE, commentMatchesCTE, rankedCandidatesCTE, pageCandidatesCTE string) string {

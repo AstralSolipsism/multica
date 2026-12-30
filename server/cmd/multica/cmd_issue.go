@@ -556,7 +556,7 @@ var issueSearchCmd = &cobra.Command{
 	Long: "Search issues in the current workspace. The query matches issue titles,\n" +
 		"descriptions, and comment bodies, so a conclusion that only lives in a\n" +
 		"comment thread is still findable. Pass --scope title_desc to skip comments\n" +
-		"when comment threads add too much noise or slow down large workspaces.\n\n" +
+		"and use the description label for number-only hits.\n\n" +
 		"Done and cancelled issues are left out unless you pass --include-closed;\n" +
 		"with it, cancelled issues rank below live ones unless the query is their\n" +
 		"exact title or identifier.\n\n" +
@@ -566,9 +566,8 @@ var issueSearchCmd = &cobra.Command{
 		"put an unrelated local issue at the top of the results.\n\n" +
 		"The MATCH column (match_source in --output json) reports the strongest\n" +
 		"field that matched — title, description, or comment — and falls back to\n" +
-		"\"comment\" for a number-only hit (\"description\" with --scope title_desc,\n" +
-		"where comments are skipped). Treat it as a display hint, not a\n" +
-		"filter.\n\n" +
+		"\"comment\" for a number-only hit (\"title\" when the comments were not\n" +
+		"fully searched). Treat it as a display hint, not a filter.\n\n" +
 		"If the comments cannot all be searched in time, the command still\n" +
 		"succeeds with the title and description matches. A note on stderr says\n" +
 		"so, and --output json carries \"comments_incomplete\": true. An issue that\n" +
