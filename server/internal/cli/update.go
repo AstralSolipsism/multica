@@ -304,6 +304,22 @@ func fetchURLBytes(url string, timeout time.Duration) ([]byte, error) {
 	return io.ReadAll(resp.Body)
 }
 
+// checkUpdateDirWritable reports, before anything is downloaded, that this user
+// cannot replace the binary: the swap creates a file next to it, which a system
+// directory such as /usr/local/bin only allows an administrator to do.
+func checkUpdateDirWritable(dir string) error {
+	probe, err := os.CreateTemp(dir, "multica-update-*")
+	if errors.Is(err, os.ErrPermission) {
+		return fmt.Errorf("create temp file: %w; the CLI cannot update itself because your user cannot write to %s. Reinstall with MULTICA_BIN_DIR=$HOME/.local/bin", err, dir)
+	}
+	if err != nil {
+		return fmt.Errorf("create temp file: %w", err)
+	}
+	probe.Close()
+	os.Remove(probe.Name())
+	return nil
+}
+
 // UpdateViaDownload downloads the target release archive from the internal
 // release source and replaces the current executable in-place. Returns the
 // combined output message and any error.
@@ -330,6 +346,10 @@ func UpdateViaDownloadWithTimeout(targetVersion string, downloadTimeout time.Dur
 }
 
 func updateViaDownload(targetVersion string, downloadTimeout time.Duration, exePath string) (string, error) {
+	dir := filepath.Dir(exePath)
+	if err := checkUpdateDirWritable(dir); err != nil {
+		return "", err
+	}
 	tag := normalizeReleaseTag(targetVersion)
 	assetBase := releaseAssetsBase(tag)
 
@@ -383,7 +403,6 @@ func updateViaDownload(targetVersion string, downloadTimeout time.Duration, exeP
 	}
 
 	// Atomic replace: write to temp file, then rename over the original.
-	dir := filepath.Dir(exePath)
 	tmpFile, err := os.CreateTemp(dir, "multica-update-*.exe")
 	if err != nil {
 		return "", fmt.Errorf("create temp file: %w", err)
