@@ -21,13 +21,24 @@ func (h *Handler) RegisterLabrastroC4ComponentRoutes(r chi.Router) {
 }
 
 type c4Clause struct {
-	ambiguous bool
-	ID        pgtype.UUID `json:"clause_id"`
-	Key       string      `json:"clause_key"`
-	Page      string      `json:"page_slug,omitempty"`
-	Anchor    string      `json:"section_anchor,omitempty"`
-	Title     string      `json:"title,omitempty"`
-	Retired   bool        `json:"retired,omitempty"`
+	candidates []pgtype.UUID
+	ID         pgtype.UUID `json:"clause_id"`
+	Key        string      `json:"clause_key"`
+	Page       string      `json:"page_slug,omitempty"`
+	Anchor     string      `json:"section_anchor,omitempty"`
+	Title      string      `json:"title,omitempty"`
+	Retired    bool        `json:"retired,omitempty"`
+}
+
+func (c c4Clause) matches(other c4Clause) bool {
+	return c.ID == other.ID && c.Key == other.Key
+}
+
+func (c c4Clause) targets() []pgtype.UUID {
+	if len(c.candidates) > 0 {
+		return c.candidates
+	}
+	return []pgtype.UUID{c.ID}
 }
 
 type c4ComponentItem struct {
@@ -70,7 +81,7 @@ func (h *Handler) c4Components(w http.ResponseWriter, r *http.Request) {
 		writeEngineeringError(w, err)
 		return
 	}
-	items, err := s.findC4Components(ctx, catalog, q.Get("page"), revision, lookup)
+	items, err := s.lookupC4Components(ctx, catalog, q.Get("page"), revision, lookup)
 	if err != nil {
 		writeEngineeringError(w, err)
 		return
@@ -165,12 +176,17 @@ func indexC4Clause(refs map[string]c4Clause, page string, row db.ProjectBaseline
 	}
 	for _, alias := range aliases {
 		prev := refs[alias]
-		if !row.Retired || !prev.ID.Valid {
-			// A page-qualified heading can collide with an explicit key.
-			entry := c
-			entry.ambiguous = prev.ambiguous || prev.ID.Valid && !prev.Retired && prev.ID != row.ID
-			refs[alias] = entry
+		if row.Retired && prev.ID.Valid {
+			continue
 		}
+		// Several deliveries can repeat a clause. Keep each distinct live
+		// candidate when a qualified heading collides with an explicit key.
+		entry := c
+		entry.candidates = prev.candidates
+		if prev.ID.Valid && !prev.Retired && !slices.Contains(prev.targets(), row.ID) {
+			entry.candidates = append(prev.targets(), row.ID)
+		}
+		refs[alias] = entry
 	}
 }
 
@@ -184,10 +200,11 @@ func componentClauseKey(c c4.Component, ref string) string {
 
 func componentClause(c c4.Component, refs map[string]c4Clause, raw string) c4Clause {
 	key := componentClauseKey(c, raw)
-	if clause, ok := refs[key]; ok && !clause.ambiguous {
+	clause := refs[key]
+	if clause.ID.Valid && len(clause.candidates) == 0 {
 		return clause
 	}
-	return c4Clause{Key: key}
+	return c4Clause{Key: key, candidates: clause.candidates}
 }
 
 func componentItem(c c4.Component, refs map[string]c4Clause) c4ComponentItem {
@@ -198,7 +215,7 @@ func componentItem(c c4.Component, refs map[string]c4Clause) c4ComponentItem {
 	own := len(item.Clauses)
 	for _, ref := range c.ClauseRefs {
 		clause := componentClause(c, refs, ref)
-		if !slices.Contains(item.Clauses, clause) {
+		if !slices.ContainsFunc(item.Clauses, clause.matches) {
 			item.Clauses = append(item.Clauses, clause)
 		}
 	}
@@ -214,7 +231,7 @@ func componentTests(c c4.Component, declared []c4Clause, refs map[string]c4Claus
 	}
 	var result []c4.TestBinding
 	seen := map[c4.TestBinding]bool{}
-	covered := map[c4Clause]bool{}
+	covered := make([]bool, len(declared))
 	add := func(ref c4Clause, test, reason string) {
 		if !ref.ID.Valid || ref.Retired {
 			reason = cmp.Or(reason, "unresolved_test_clause")
@@ -222,40 +239,44 @@ func componentTests(c c4.Component, declared []c4Clause, refs map[string]c4Claus
 		if strings.TrimSpace(test) == "" {
 			reason = cmp.Or(reason, "missing_test_entry")
 		}
-		b := c4.TestBinding{ClauseRef: ref.Key, ClauseID: uuidToString(ref.ID), Test: test, Reason: reason}
+		b := c4.TestBinding{ClauseRef: ref.Key, Test: test, Reason: reason}
 		if reason != "" {
-			b.Recovery = `Declare the clause and full metadata.test entry on this component and list ["clause","test"] in metadata.testBindings.`
+			b.Recovery = `Declare a unique clause reference and full metadata.test entry on this component and list ["clause","test"] in metadata.testBindings.`
 		}
-		if !seen[b] {
-			seen[b] = true
-			result = append(result, b)
+		// An ambiguous reference can only produce gaps. The delivery
+		// intersects these IDs with its targets before assessing coverage.
+		for _, id := range ref.targets() {
+			b.ClauseID = uuidToString(id)
+			if !seen[b] {
+				seen[b] = true
+				result = append(result, b)
+			}
 		}
-		covered[ref] = true
 	}
-	if c.TestBindings == nil && len(declared) == 1 {
+	if c.TestBindings == nil && len(declared) == 1 && len(c.Tests) > 0 {
 		for _, test := range c.Tests {
 			add(declared[0], test, "")
 		}
+		return result
 	}
-	var unassigned string
 	for _, b := range c.TestBindings {
 		ref := componentClause(c, refs, b.ClauseRef)
-		if !slices.Contains(declared, ref) {
-			// A broken pair with no declared owner cannot safely be ignored
-			// or assigned to an unrelated clause with the same key.
-			unassigned = cmp.Or(b.Reason, "unresolved_test_clause")
-			add(c4Clause{Key: b.ClauseRef}, b.Test, unassigned)
-			continue
+		if b.ClauseRef == "" && len(declared) == 1 {
+			// A blank declaration invalidates shorthand on its sole owner.
+			ref = declared[0]
+		}
+		if i := slices.IndexFunc(declared, ref.matches); i >= 0 {
+			covered[i] = true
+		} else {
+			b.Reason = cmp.Or(b.Reason, "unresolved_test_clause")
 		}
 		if !slices.Contains(c.Tests, b.Test) {
 			b.Reason = cmp.Or(b.Reason, "undeclared_test_entry")
 		}
 		add(ref, b.Test, b.Reason)
 	}
-	for _, ref := range declared {
-		if unassigned != "" {
-			add(ref, "", unassigned)
-		} else if !covered[ref] {
+	for i, ref := range declared {
+		if !covered[i] {
 			add(ref, "", "missing_test_binding")
 		}
 	}
@@ -273,8 +294,14 @@ func (q c4Lookup) matches(item c4ComponentItem, refs map[string]c4Clause) bool {
 	if (q.kind == "" || q.kind == "path") && slices.Contains(item.Tests, q.value) {
 		return true
 	}
-	return (q.kind == "" || q.kind == "clause") && slices.ContainsFunc(item.Clauses, func(cl c4Clause) bool {
-		return q.value == cl.Key || cl.ID.Valid && cl.ID == refs[q.value].ID
+	if q.kind != "" && q.kind != "clause" {
+		return false
+	}
+	ids := refs[q.value].targets()
+	return slices.ContainsFunc(item.Clauses, func(cl c4Clause) bool {
+		return q.value == cl.Key || cl.ID.Valid && slices.Contains(ids, cl.ID)
+	}) || slices.ContainsFunc(item.TestBindings, func(b c4.TestBinding) bool {
+		return b.ClauseID != "" && slices.Contains(ids, refs[b.ClauseID].ID)
 	})
 }
 
@@ -293,7 +320,7 @@ func (q c4Lookup) pathOwner(idx c4.Ownership) (*c4.Component, error) {
 	}
 }
 
-func (s *engineeringState) findC4Components(ctx context.Context, catalog c4Catalog, page string, revision int32, q c4Lookup) ([]c4ComponentItem, error) {
+func (s *engineeringState) lookupC4Components(ctx context.Context, catalog c4Catalog, page string, revision int32, q c4Lookup) ([]c4ComponentItem, error) {
 	pages, refs := catalog.pages, catalog.refs
 	if page != "" {
 		i := wikiPageRef(pages, page)

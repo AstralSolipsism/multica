@@ -668,7 +668,7 @@ func (f baselineWikiFixture) testEvidence(issue string, status int) []clauses.Te
 func TestTraceabilityClauseTestBindings(t *testing.T) {
 	env := newTraceTestGate(t)
 	f := env.f
-	f.create("admin", "Art", "art", nil, nil, "## [BR-2] Art diagnostics leave selection unchanged")
+	f.create("admin", "Art", "art-page", nil, nil, "## [BR-2] Art diagnostics leave selection unchanged")
 	art := issueBaselineTestEnv{f: f}
 	dbfx.QueryRow(t, "SELECT id FROM project_baseline_clause WHERE project_id=$1 AND clause_key='BR-2'", f.project).Scan(&art.clause)
 
@@ -676,8 +676,8 @@ func TestTraceabilityClauseTestBindings(t *testing.T) {
 	const motion = "api/motion_test.go::TestSelection"
 	const diagnostics = "art/diagnostics_test.go::TestSelection"
 	model := func(second string) string {
-		fields := `path 'api' clauses ['BR-1','art#BR-2'] test ['` + diagnostics + `','` + motion + `']
-			testBindings ['["BR-2","` + second + `"]','["rules#BR-1","` + motion + `"]','["BR-1","` + motion + `"]']`
+		fields := `path 'api' clauses ['BR-1','art-page#BR-2'] test ['` + diagnostics + `','` + motion + `']
+			testBindings ['["art-page#BR-2","` + second + `"]','["rules#BR-1","` + motion + `"]','["BR-1","` + motion + `"]']`
 		return strings.Replace(traceModel, "path 'api'", fields, 1)
 	}
 	f.create("admin", "Design", "design", nil, nil, model(diagnostics))
@@ -695,6 +695,16 @@ func TestTraceabilityClauseTestBindings(t *testing.T) {
 	}
 	traceSuccess(t, pr, motion)
 	gate := check(409)
+	preview := func(page, key string) traceability.ImpactPreviewResult {
+		t.Helper()
+		var got traceability.ImpactPreviewResult
+		f.preview(map[string]any{"page_slug": page, "section": key}).Want(200).JSON(&got)
+		return got
+	}
+	if got := preview("rules", "BR-1"); len(got.Tests) != 1 || got.Tests[0].Entry != motion ||
+		!slices.Equal(got.Tests[0].Path, []string{"rules#BR-1", "design#api"}) {
+		t.Fatal(got.Tests)
+	}
 	for key, want := range map[string]string{"BR-1": motion, "BR-2": diagnostics} {
 		var matrix struct{ Items []traceRow }
 		f.matrix("clause=" + key + "&component=api").Want(200).JSON(&matrix)
@@ -713,6 +723,33 @@ func TestTraceabilityClauseTestBindings(t *testing.T) {
 			t.Fatal(key, b.Cells, e)
 		}
 	}
+
+	// Only the catalog changes. An alias collision must keep the obligation
+	// visible without invalidating the independently verified motion test.
+	f.create("admin", "Collision", "collision", nil, nil, "## [art-page#BR-2] Another active clause")
+	gate = check(409)
+	if item := f.component("kind=clause&query=" + art.clause); item.FQN != "api" || !slices.Equal(item.Tests, []string{diagnostics, motion}) {
+		t.Fatal(item)
+	}
+	var matrix struct{ Items []traceRow }
+	f.matrix("clause=BR-2&component=api").Want(200).JSON(&matrix)
+	binding := matrix.Items[0].Bindings[0]
+	gap := binding.Patches[0].TestEvidence
+	if binding.Cells.Tests != traceability.Unverified || len(gap) != 1 || gap[0].ClauseID != art.clause ||
+		gap[0].Reason != "unresolved_test_clause" || gap[0].Test != diagnostics || gap[0].Recovery == "" ||
+		!slices.ContainsFunc(gate, func(e clauses.TestEvidence) bool { return reflect.DeepEqual(e, gap[0]) }) ||
+		!slices.ContainsFunc(gate, func(e clauses.TestEvidence) bool { return e.ClauseID == env.clause && e.Accepted }) {
+		t.Fatal(binding.Cells, gap, gate)
+	}
+	if got := preview("art-page", "BR-2"); len(got.Tests) != 0 || len(got.Implementations) != 1 ||
+		len(got.Implementations[0].TestBindings) != 1 || got.Implementations[0].TestBindings[0].Reason != gap[0].Reason {
+		t.Fatal(got.Tests, got.Implementations)
+	}
+	if pins, err := snapshotTestPins(t.Context(), testHandler.Queries, parseUUID(testWorkspaceID), parseUUID(pr)); err != nil ||
+		len(pins) != 1 || pins[0].Clause != env.clause {
+		t.Fatal(pins, err)
+	}
+	f.fullWrite("admin", "collision", 1, "Removed")
 
 	var report clauses.TestRun
 	dbfx.QueryRow(t, "SELECT test_execution FROM github_pull_request_check_run WHERE pr_id=$1", pr).Scan(&report)
@@ -758,13 +795,28 @@ func TestTraceabilityRequiredTestSet(t *testing.T) {
 	env := newTraceTestGate(t)
 	f := env.f
 	f.create("admin", "Other", "other", nil, nil, "## [BR-2] Other rule\n## [BR-3] Documentation")
-	f.create("admin", "Design", "design", nil, nil, traceTestModel())
+	const dataTest = `test 'api/orders_test.go::TestWindow' testBindings '["BR-3","api/orders_test.go::TestWindow"]'`
+	model := strings.Replace(traceTestModel(), "path 'db'", "path 'db' "+dataTest, 1)
+	f.create("admin", "Design", "design", nil, nil, model)
 	issue := dbfx.Issue(t, "Verify the refund window", testutil.Cols{"project_id": f.project})
 	env.change(issue)
 	plain := issueBaselineTestEnv{f: f}
 	dbfx.QueryRow(t, "SELECT id FROM project_baseline_clause WHERE project_id=$1 AND clause_key='BR-3'", f.project).Scan(&plain.clause)
 	issueBaselineTestRequest(plain, "member", "POST", issue, issueBaselineTestBody(plain, "follows", "", "")).Want(200)
 	pr, _ := traceDelivery(t, &f, issue)
+	// A pair alone identifies the affected rule but cannot authorize a pin.
+	traceSuccess(t, pr, traceTestName)
+	if evidence := f.testEvidence(issue, 409); len(evidence) != 2 || !slices.ContainsFunc(evidence, func(e clauses.TestEvidence) bool {
+		return e.ClauseID == plain.clause && e.Component == "data" && e.Reason == "unresolved_test_clause" && e.Recovery != ""
+	}) {
+		t.Fatal(evidence)
+	}
+	// Adding the declaration still leaves one implicit use of the same test.
+	f.fullWrite("admin", "design", 1, strings.Replace(model, dataTest, "clause 'BR-3' "+dataTest, 1))
+	if e := f.testEvidence(issue, 409); len(e) != 2 || e[0].Reason != "ambiguous_test" || e[1].Reason != "ambiguous_test" {
+		t.Fatal(e)
+	}
+	dbfx.Exec(t, "DELETE FROM github_pull_request_check_run WHERE pr_id=$1", pr)
 
 	const pair = `'["BR-1","api/orders_test.go::TestWindow"]'`
 	const second = `'["BR-1","api/orders_test.go::TestLimit"]'`
@@ -776,7 +828,8 @@ func TestTraceabilityRequiredTestSet(t *testing.T) {
 		{"clauses ['BR-1','BR-2']", 0, "missing_test_binding"}, // Only BR-1 is targeted.
 		{"clause 'BR-1' testBindings ''", 0, "invalid_test_binding"},
 		{`clause 'BR-1' testBindings '["BR-1"]'`, 0, "invalid_test_binding"},
-		{`clause 'BR-1' testBindings '["BR-2","api/orders_test.go::TestWindow"]'`, 0, "unresolved_test_clause"},
+		{`clause 'BR-1' testBindings '["BR-2","api/orders_test.go::TestWindow"]'`, 0, "missing_test_binding"},
+		{"clause 'BR-1' testBindings [" + pair + `,'["BR-2","api/orders_test.go::TestWindow"]']`, 1, ""},
 		{"clause 'BR-1' testBindings [" + pair + ",' ']", 1, "invalid_test_binding"},
 		{"clause 'BR-1' testBindings [" + pair + "," + second + "]", 1, "undeclared_test_entry"},
 		{"clause 'BR-1' test 'api/orders_test.go::TestLimit' testBindings [" + pair + "," + second + "]", 2, "case_not_run"},
@@ -784,7 +837,7 @@ func TestTraceabilityRequiredTestSet(t *testing.T) {
 		{"clauses ['BR-1','BR-2'] testBindings " + pair, 1, ""},
 	} {
 		model := strings.Replace(traceTestModel(), "clause 'rules#BR-1'", tc.declaration, 1)
-		f.fullWrite("admin", "design", int32(i+1), model)
+		f.fullWrite("admin", "design", int32(i+2), model)
 		pins, err := snapshotTestPins(t.Context(), testHandler.Queries, parseUUID(testWorkspaceID), parseUUID(pr))
 		if err != nil || len(pins) != tc.pins {
 			t.Fatal(tc, pins, err)

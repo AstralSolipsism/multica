@@ -196,6 +196,26 @@ func (h *Handler) traceability(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{"items": items, "restricted_cross_project_count": restricted})
 }
 
+// Trace and preview must reach the owner of a gap even when its clause
+// declaration is missing or ambiguous. Keep these diagnostic links out of
+// declared ownership, PR history and review scope.
+func (s *engineeringState) findC4Components(ctx context.Context, catalog c4Catalog, page string, revision int32, q c4Lookup) ([]c4ComponentItem, error) {
+	items, err := s.lookupC4Components(ctx, catalog, page, revision, q)
+	for i := range items {
+		item := &items[i]
+		for _, b := range item.TestBindings {
+			if b.Reason == "" || b.ClauseID == "" {
+				continue
+			}
+			ref := catalog.refs[b.ClauseID]
+			if !slices.ContainsFunc(item.Clauses, ref.matches) {
+				item.Clauses = append(item.Clauses, ref)
+			}
+		}
+	}
+	return items, err
+}
+
 func (s *engineeringState) traceRows(ctx context.Context, key, component string) ([]*traceRow, error) {
 	catalog, err := s.c4Catalog(ctx)
 	if err != nil {
@@ -232,8 +252,9 @@ func (s *engineeringState) traceRows(ctx context.Context, key, component string)
 		row.History = []traceability.Verification{}
 		rows = append(rows, row)
 	}
+	targets := catalog.refs[key].targets()
 	for _, c := range catalog.clauses {
-		if key != "" && key != c.ClauseKey && catalog.refs[key].ID != c.ID {
+		if key != "" && key != c.ClauseKey && !slices.Contains(targets, c.ID) {
 			continue
 		}
 		if component != "" && len(byClause[c.ID]) == 0 {
@@ -321,34 +342,58 @@ func (h *Handler) loadTraces(ctx context.Context, s *engineeringState, rows []*t
 			row.states = append(row.states, traceability.NeedsConfirmation)
 		}
 		row.Classify(row.states)
-		row.projectTests()
+		// Assess boundary declarations before narrowing the display entries.
+		for i := range row.Components {
+			c := &row.Components[i]
+			c.Component = projectTests(c.Component, row.ClauseID)
+		}
 	}
 	return nil
 }
 
-// Assess the component's original boundary declaration before narrowing
-// display entries to this row. A mapping gap is not a missing boundary test.
-func (row *traceRow) projectTests() {
-	for i := range row.Components {
-		c := &row.Components[i]
-		if len(c.TestBindings) == 0 || row.ClauseID == "" {
+// Keep a component's own boundary tests on a direct component lookup.
+// A clause path shows only its bindings, including gaps with no runnable test.
+func projectTests(c c4.Component, clause string) c4.Component {
+	if len(c.TestBindings) == 0 || clause == "" {
+		return c
+	}
+	var bindings []c4.TestBinding
+	tests := []string{}
+	for _, b := range c.TestBindings {
+		if b.ClauseID != clause {
 			continue
 		}
-		var bindings []c4.TestBinding
-		tests := []string{}
-		for _, b := range c.TestBindings {
-			if b.ClauseID != row.ClauseID {
-				continue
-			}
-			bindings = append(bindings, b)
-			if b.Reason == "" {
-				tests = append(tests, b.Test)
-			}
+		bindings = append(bindings, b)
+		if b.Reason == "" {
+			tests = append(tests, b.Test)
 		}
-		if len(bindings) > 0 {
-			c.Tests = tests
+	}
+	if len(bindings) > 0 {
+		c.Tests = tests
+	}
+	c.TestBindings = bindings
+	return c
+}
+
+// The comparison knows which clause routes reached this implementation.
+// Give the preview renderer a separate projection for each such route.
+func (p *impactComparison) AddImplementation(c c4.Component, path []string) {
+	if c.PageSlug == p.Page && p.components[c.FQN] != nil {
+		p.ImpactPreviewResult.AddImplementation(c, path)
+		return
+	}
+	seen := map[string]bool{}
+	for _, b := range c.TestBindings {
+		via := p.routes[b.ClauseID]
+		if via == nil || seen[b.ClauseID] {
+			continue
 		}
-		c.TestBindings = bindings
+		seen[b.ClauseID] = true
+		route := append(slices.Clip(via), c.PageSlug+"#"+c.FQN)
+		p.ImpactPreviewResult.AddImplementation(projectTests(c, b.ClauseID), route)
+	}
+	if len(seen) == 0 {
+		p.ImpactPreviewResult.AddImplementation(c, path)
 	}
 }
 
