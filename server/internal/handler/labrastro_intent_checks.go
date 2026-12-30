@@ -26,7 +26,6 @@ func (h *Handler) RegisterLabrastroIntentCheckRoutes(r chi.Router) {
 	r.Post("/api/projects/{id}/wiki-agent/intent-checks", h.wikiAgent(h.requestIntent))
 	r.Get(base, h.wikiAgent(h.readIntent))
 	r.Get(base+"/{checkId}", h.wikiAgent(h.readIntent))
-	r.Post(base+"/{checkId}/confirm", h.wikiAgent(h.confirmIntent))
 }
 
 type intentOrigin struct {
@@ -68,7 +67,7 @@ type intentRequest struct {
 	Candidate *string          `json:"candidate_markdown"`
 	Lanes     []string         `json:"lanes"`
 	Patch     *intentPatchRef  `json:"patch_ref"`
-	Requested replay.Resources `json:"requested"`
+	Requested replay.Resources `json:"requested"` // Accepted from older clients, ignored for execution and identity.
 }
 
 func decodeIntent(w http.ResponseWriter, r *http.Request, v any) error {
@@ -151,7 +150,7 @@ func (h *Handler) requestIntent(w http.ResponseWriter, r *http.Request, a *wikiA
 		return err
 	}
 	impl := slices.Contains(req.Lanes, "implementation")
-	if !intentmodel.Supported(req.Schema) || strings.TrimSpace(req.ID) == "" || len(req.ID) > 128 || req.Page == "" || req.Section == "" || req.Number < 1 || req.Proposal.Valid && req.Candidate != nil || !intentmodel.ValidLanes(req.Lanes) || impl != (req.Patch != nil) || !req.Requested.Valid() || req.Requested.Wall == 0 || req.Requested.CPU == 0 || req.Requested.Memory == 0 || impl && req.Requested.DB < 1 {
+	if !intentmodel.Supported(req.Schema) || strings.TrimSpace(req.ID) == "" || len(req.ID) > 128 || req.Page == "" || req.Section == "" || req.Number < 1 || req.Proposal.Valid && req.Candidate != nil || !intentmodel.ValidLanes(req.Lanes) || impl != (req.Patch != nil) {
 		return baselineError(422, "invalid_intent_request")
 	}
 	target, ok := a.changeTarget(ctx, w, req.Page, req.Number)
@@ -222,7 +221,7 @@ func (h *Handler) requestIntent(w http.ResponseWriter, r *http.Request, a *wikiA
 		params.IssueID = req.Patch.Issue
 		params.Patch = intentJSON(patch)
 	}
-	check, created, err := h.saveIntent(ctx, a.q, params, in, intentContract{Origin: origin, Obligations: []clauses.Clause{}}, req.Requested)
+	check, created, err := h.saveIntent(ctx, a.q, params, in, intentContract{Origin: origin, Obligations: []clauses.Clause{}})
 	if err != nil {
 		return err
 	}
@@ -232,27 +231,8 @@ func (h *Handler) requestIntent(w http.ResponseWriter, r *http.Request, a *wikiA
 	if created {
 		h.startIntent(check)
 	}
-	writeJSON(w, 202, intentReceipt(check, false, true))
+	writeJSON(w, 202, intentReceipt(check, false))
 	return nil
-}
-
-func reserveIntent(ctx context.Context, q *db.Queries, p db.IntentBudgetUsageParams, b *replay.Budget, taskID pgtype.UUID, reuse bool) (string, error) {
-	var session, task replay.Resources
-	rows, err := q.IntentBudgetUsage(ctx, p)
-	if err != nil {
-		return "", err
-	}
-	for _, row := range rows {
-		var prev replay.Budget
-		if err = json.Unmarshal(row.Budget, &prev); err != nil {
-			return "", err
-		}
-		session = session.Add(prev.Charge())
-		if row.TaskID == taskID {
-			task = task.Add(prev.Charge())
-		}
-	}
-	return b.Reserve(session, task, reuse), nil
 }
 
 func (h *Handler) intentRecovered(last db.ProjectIntentResult) (bool, error) {
@@ -281,74 +261,67 @@ func (h *Handler) intentRecovered(last db.ProjectIntentResult) (bool, error) {
 	return current != "" && current != info.FailedTool, nil
 }
 
-// Called with the engineering project locked, serializing reservations and
-// idempotency checks with binding changes and confirmation decisions.
-func (h *Handler) saveIntent(ctx context.Context, q *db.Queries, p db.CreateIntentCheckParams, in replay.Input, c intentContract, requested replay.Resources) (db.ProjectIntentCheck, bool, error) {
+// The project lock serializes idempotency checks with binding changes.
+func (h *Handler) saveIntent(ctx context.Context, q *db.Queries, p db.CreateIntentCheckParams, in replay.Input, c intentContract) (db.ProjectIntentCheck, bool, error) {
 	c.Schema = in.Schema
 	c.Policy, c.Policies, c.Spec, c.Events = in.Policy, in.Policies, in.Spec, in.Events
 	p.Contract = intentJSON(c)
 	p.Input = intentJSON(in)
-	identity := []any{p.Scene, p.Audience, p.TaskID, p.OriginatorUserID, p.BindingEpoch, c.Snapshot, c.Origin.Clause, c.Origin.Semantic, c.Origin.Candidate, c.Origin.Proposal, c.Spec, c.Events, in.Lanes, c.Policy, p.Patch, requested}
-	if c.Origin.Base != 0 {
-		identity = append(identity, c.Origin.Base)
+	// Older digests had the requested resources in place of the actual
+	// specification schema. Reproduce them only when looking up history.
+	digest := func(schemaOrLegacyRequest any) string {
+		identity := []any{
+			p.Scene, p.Audience, p.TaskID, p.OriginatorUserID, p.BindingEpoch,
+			c.Snapshot, c.Origin.Clause, c.Origin.Semantic, c.Origin.Candidate, c.Origin.Proposal,
+			c.Spec, c.Events, in.Lanes, c.Policy, p.Patch, schemaOrLegacyRequest,
+		}
+		if c.Origin.Base != 0 {
+			identity = append(identity, c.Origin.Base)
+		}
+		return replay.Hash(identity)
 	}
-	p.InputSha256 = replay.Hash(identity)
-	if p.RequestKey == "" {
+	p.InputSha256 = digest(in.Schema)
+	legacyKey := p.RequestKey
+	if p.Audience == "project" {
 		p.RequestKey = p.InputSha256
+		legacyKey = digest(replay.ExecutionLimits(in.Lanes))
 	}
-	b := replay.Budget{Scope: p.Audience, Requested: requested}
-	reuse := false
-	old, err := q.FindIntentCheck(ctx, db.FindIntentCheckParams{WorkspaceID: p.WorkspaceID, ProjectID: p.ProjectID, RequestKey: p.RequestKey})
-	if err == nil {
-		if old.InputSha256 != p.InputSha256 {
-			return old, false, baselineError(409, "intent_request_conflict")
-		}
-		// Only a fresh delivery event may retry an interrupted check.
-		// Recompute budget without reusing a grant from the previous run.
-		if old.Phase != "finished" && !(old.Phase == "cancelled" && p.Audience == "project") {
-			return old, false, nil
-		}
-		if err = json.Unmarshal(old.Budget, &b); err != nil {
-			return old, false, err
-		}
-		if old.Phase == "cancelled" {
-			b.Decision = nil
-		} else {
-			// A newly installed evaluator or collection environment may recover a
-			// missing-tool report. An ordinary retry still returns the old receipt.
-			results, err := q.IntentResults(ctx, db.IntentResultsParams{WorkspaceID: p.WorkspaceID, ProjectID: p.ProjectID, CheckID: old.ID})
-			if err != nil || len(results) == 0 {
-				return old, false, err
-			}
-			last := results[len(results)-1]
-			recovered, err := h.intentRecovered(last)
-			if err != nil || !recovered {
-				return old, false, err
-			}
-			if p.Audience == "project" && last.CollectionSha256.Valid {
-				var patch replay.Patch
-				if err = json.Unmarshal(p.Patch, &patch); err != nil {
-					return old, false, err
-				}
-				reuse = last.CollectionSha256.String == replay.Collection(patch, in.Manifest)
-			}
-		}
-	} else if !errors.Is(err, pgx.ErrNoRows) {
-		return old, false, err
+	old, err := q.FindIntentCheck(ctx, db.FindIntentCheckParams{WorkspaceID: p.WorkspaceID, ProjectID: p.ProjectID, RequestKey: p.RequestKey, LegacyKey: legacyKey})
+	if errors.Is(err, pgx.ErrNoRows) {
+		row, err := q.CreateIntentCheck(ctx, p)
+		return row, true, err
 	}
-	p.Phase, err = reserveIntent(ctx, q, db.IntentBudgetUsageParams{WorkspaceID: p.WorkspaceID, ProjectID: p.ProjectID, ChatSessionID: p.ChatSessionID, BindingEpoch: p.BindingEpoch, IssueID: p.IssueID, Patch: p.Patch, Snapshot: c.Snapshot}, &b, p.TaskID, reuse)
 	if err != nil {
 		return old, false, err
 	}
-	if old.ID.Valid {
-		if p.Phase == "pending_confirmation" {
-			b.Decision = nil
+	if old.InputSha256 != p.InputSha256 && p.Audience == "turn" {
+		var legacy struct {
+			Requested *replay.Resources `json:"requested"`
 		}
-		row, err := intentPhase(ctx, q, old, p.Phase, b)
-		return row, true, err
+		if json.Unmarshal(old.Budget, &legacy) != nil || legacy.Requested == nil || old.InputSha256 != digest(legacy.Requested) {
+			return old, false, baselineError(409, "intent_request_conflict")
+		}
 	}
-	p.Budget = intentJSON(b)
-	row, err := q.CreateIntentCheck(ctx, p)
+	switch old.Phase {
+	case "cancelled":
+		// Only a fresh delivery event may retry an interrupted check.
+		if p.Audience != "project" {
+			return old, false, nil
+		}
+	case "finished":
+		results, err := q.IntentResults(ctx, db.IntentResultsParams{WorkspaceID: p.WorkspaceID, ProjectID: p.ProjectID, CheckID: old.ID})
+		if err != nil || len(results) == 0 {
+			return old, false, err
+		}
+		recovered, err := h.intentRecovered(results[len(results)-1])
+		if err != nil || !recovered {
+			return old, false, err
+		}
+	default:
+		// This includes immutable pending and denied requests from older versions.
+		return old, false, nil
+	}
+	row, err := intentPhase(ctx, q, old, "queued")
 	return row, true, err
 }
 
@@ -475,11 +448,7 @@ func (h *Handler) scheduleIntent(ctx context.Context, ws pgtype.UUID, pr db.List
 		}
 		origin := intentOrigin{Project: project, Page: v.PageID, Slug: v.Slug, Section: item.SectionAnchor, Revision: v.RevisionID, Number: v.RevisionNumber, Clause: v.ClauseID, Version: version, Semantic: v.SemanticVersionID}
 		p := db.CreateIntentCheckParams{WorkspaceID: ws, ProjectID: pr.ProjectID, Scene: "delivery", Audience: "project", ClauseID: v.ClauseID, IssueID: pr.IssueID, Patch: intentJSON(intentPatch(pr))}
-		resources := replay.Resources{Wall: 30000, CPU: 60000, Memory: 1024}
-		if slices.Contains(in.Lanes, "implementation") {
-			resources = replay.Resources{Wall: 120000, CPU: 240000, Memory: 4096, DB: 1}
-		}
-		row, created, err := h.saveIntent(ctx, s.q, p, in, intentContract{Origin: origin, Snapshot: snapshot, Obligations: items}, resources)
+		row, created, err := h.saveIntent(ctx, s.q, p, in, intentContract{Origin: origin, Snapshot: snapshot, Obligations: items})
 		if err != nil {
 			return err
 		}
@@ -577,26 +546,27 @@ func (h *Handler) intentValidity(ctx context.Context, s *engineeringState, row d
 	return old.Validity(current), nil
 }
 
-func intentReceipt(row db.ProjectIntentCheck, decider, full bool) map[string]any {
-	var budget replay.Budget
-	_ = json.Unmarshal(row.Budget, &budget)
-	canConfirm := decider && row.Phase == "pending_confirmation"
-	receipt := map[string]any{"check_id": row.ID, "scene": row.Scene, "phase": row.Phase, "input_sha256": row.InputSha256, "can_confirm": canConfirm}
-	if full || row.Audience == "project" {
+func intentReceipt(row db.ProjectIntentCheck, decider bool) map[string]any {
+	receipt := map[string]any{"check_id": row.ID, "scene": row.Scene, "phase": row.Phase, "input_sha256": row.InputSha256}
+	var history map[string]json.RawMessage
+	if json.Unmarshal(row.Budget, &history) == nil && len(history) > 0 {
 		if row.Audience == "project" && !decider {
-			budget.Decision = nil
+			delete(history, "decision")
 		}
-		receipt["budget"] = budget
-	} else if decider {
-		summary := map[string]any{"scope": budget.Scope, "requested": budget.Requested, "exceeded": budget.Exceeded}
-		if budget.Decision != nil {
-			summary["decision"] = budget.Decision
-		}
-		receipt["budget"] = summary
+		receipt["budget"] = history
 	}
-	if row.Phase == "pending_confirmation" {
+	switch row.Phase {
+	case "pending_confirmation", "denied":
 		receipt["reason"] = "budget_exceeded"
-		receipt["recovery_action"] = "confirm"
+		if row.Phase == "denied" {
+			receipt["reason"] = "budget_denied"
+		}
+		receipt["recovery_action"] = "new_request"
+		if row.Audience == "project" {
+			receipt["recovery_action"] = "new_delivery_event"
+		}
+	case "cancelled":
+		receipt["reason"] = "execution_cancelled"
 	}
 	return receipt
 }
@@ -619,7 +589,7 @@ func (h *Handler) readIntent(w http.ResponseWriter, r *http.Request, a *wikiAgen
 	if err != nil {
 		return err
 	}
-	p := db.ListIntentChecksParams{WorkspaceID: a.project.WorkspaceID, ProjectID: a.project.ID, Decider: a.decider()}
+	p := db.ListIntentChecksParams{WorkspaceID: a.project.WorkspaceID, ProjectID: a.project.ID}
 	if a.actor.kind == "member" {
 		p.Viewer = a.actor.id
 	} else {
@@ -665,8 +635,8 @@ func (h *Handler) readIntent(w http.ResponseWriter, r *http.Request, a *wikiAgen
 			out["next_cursor"] = rows[i-1].ID
 			break
 		}
-		full := row.Audience == "project" || p.Viewer.Valid && p.Viewer == row.OriginatorUserID || p.TurnID.Valid && p.TurnID == row.TaskID
-		if !full && !(p.Decider && row.Phase == "pending_confirmation") || !intentVisible(row, hidden) {
+		inAudience := row.Audience == "project" || p.Viewer.Valid && p.Viewer == row.OriginatorUserID || p.TurnID.Valid && p.TurnID == row.TaskID
+		if !inAudience || !intentVisible(row, hidden) {
 			continue
 		}
 		validity := []string{"engineering_disabled"}
@@ -679,30 +649,28 @@ func (h *Handler) readIntent(w http.ResponseWriter, r *http.Request, a *wikiAgen
 			}
 			continue
 		}
-		receipt := intentReceipt(row, p.Decider, full && row.Audience == "turn")
+		receipt := intentReceipt(row, a.decider())
 		if id == "" {
 			items = append(items, receipt)
 			continue
 		}
 		out["receipt"] = receipt
-		if full {
-			out["contract"] = json.RawMessage(row.Contract)
-			if row.Patch != nil {
-				out["patch"] = json.RawMessage(row.Patch)
-			}
-			results, err := a.q.IntentResults(ctx, db.IntentResultsParams{WorkspaceID: row.WorkspaceID, ProjectID: row.ProjectID, CheckID: row.ID})
-			if err != nil {
-				return err
-			}
-			records := []any{}
-			for _, result := range results {
-				records = append(records, map[string]any{"id": result.ID, "attempt": result.Attempt, "collection_sha256": result.CollectionSha256, "reused_result_id": result.ReusedResultID, "finished_at": result.FinishedAt, "tools": json.RawMessage(result.Tools), "evaluations": json.RawMessage(result.Evaluations), "observations": json.RawMessage(result.Observations), "findings": json.RawMessage(result.Findings)})
-			}
-			out["results"] = records
-			out["validity"] = validity
-			if a.config.Enabled && len(validity) > 0 {
-				out["recovery_action"] = "recompare"
-			}
+		out["contract"] = json.RawMessage(row.Contract)
+		if row.Patch != nil {
+			out["patch"] = json.RawMessage(row.Patch)
+		}
+		results, err := a.q.IntentResults(ctx, db.IntentResultsParams{WorkspaceID: row.WorkspaceID, ProjectID: row.ProjectID, CheckID: row.ID})
+		if err != nil {
+			return err
+		}
+		records := []any{}
+		for _, result := range results {
+			records = append(records, map[string]any{"id": result.ID, "attempt": result.Attempt, "collection_sha256": result.CollectionSha256, "reused_result_id": result.ReusedResultID, "finished_at": result.FinishedAt, "tools": json.RawMessage(result.Tools), "evaluations": json.RawMessage(result.Evaluations), "observations": json.RawMessage(result.Observations), "findings": json.RawMessage(result.Findings)})
+		}
+		out["results"] = records
+		out["validity"] = validity
+		if a.config.Enabled && len(validity) > 0 {
+			out["recovery_action"] = "recompare"
 		}
 	}
 	if id == "" {
@@ -714,90 +682,8 @@ func (h *Handler) readIntent(w http.ResponseWriter, r *http.Request, a *wikiAgen
 	return nil
 }
 
-func intentPhase(ctx context.Context, q *db.Queries, row db.ProjectIntentCheck, next string, b replay.Budget) (db.ProjectIntentCheck, error) {
-	return q.SetIntentPhase(ctx, db.SetIntentPhaseParams{WorkspaceID: row.WorkspaceID, ProjectID: row.ProjectID, ID: row.ID, Phase: next, Previous: row.Phase, UpdatedAt: row.UpdatedAt, Budget: intentJSON(b)})
-}
-
-func (h *Handler) confirmIntent(w http.ResponseWriter, r *http.Request, a *wikiAgentRequest) error {
-	if !a.decider() {
-		return baselineError(403, "engineering_not_decider")
-	}
-	ctx := r.Context()
-	id, ok := parseUUIDOrBadRequest(w, chi.URLParam(r, "checkId"), "checkId")
-	if !ok {
-		return nil
-	}
-	var req struct {
-		Action string           `json:"action"`
-		Digest string           `json:"input_sha256"`
-		Grant  replay.Resources `json:"grant"`
-	}
-	if err := decodeIntent(w, r, &req); err != nil {
-		return err
-	}
-	if req.Action != "approve" && req.Action != "deny" || !req.Grant.Valid() {
-		return baselineError(422, "invalid_intent_decision")
-	}
-	row, err := a.q.GetIntentCheck(ctx, db.GetIntentCheckParams{WorkspaceID: a.project.WorkspaceID, ProjectID: a.project.ID, ID: id})
-	if err != nil {
-		return err
-	}
-	hidden, err := a.traceAccess(r)
-	if err != nil {
-		return err
-	}
-	if !intentVisible(row, hidden) {
-		return pgx.ErrNoRows
-	}
-	var b replay.Budget
-	if err = json.Unmarshal(row.Budget, &b); err != nil {
-		return err
-	}
-	conflict := baselineError(409, "intent_confirmation_changed")
-	if row.InputSha256 != req.Digest {
-		return conflict
-	}
-	full := a.actor.id == row.OriginatorUserID
-	if d := b.Decision; d != nil && d.Actor == a.actor.id.String() && d.Action == req.Action && d.Grant == req.Grant {
-		writeJSON(w, 200, intentReceipt(row, true, full))
-		return nil
-	}
-	if row.Phase != "pending_confirmation" {
-		return conflict
-	}
-	validity, err := h.intentValidity(ctx, a.engineeringState, row)
-	if err != nil {
-		return err
-	}
-	if len(validity) > 0 {
-		return conflict
-	}
-	b.Decision = &replay.Decision{Actor: a.actor.id.String(), Action: req.Action, Digest: req.Digest, Grant: req.Grant, At: time.Now().UTC()}
-	next, status := "denied", 200
-	if req.Action == "approve" {
-		var contract intentContract
-		if err = json.Unmarshal(row.Contract, &contract); err != nil {
-			return err
-		}
-		next, err = reserveIntent(ctx, a.q, db.IntentBudgetUsageParams{WorkspaceID: row.WorkspaceID, ProjectID: row.ProjectID, ChatSessionID: row.ChatSessionID, BindingEpoch: row.BindingEpoch, IssueID: row.IssueID, Patch: row.Patch, Snapshot: contract.Snapshot}, &b, row.TaskID, false)
-		if err != nil {
-			return err
-		}
-		if next != "queued" {
-			return baselineError(422, "insufficient_grant")
-		}
-		status = 202
-	}
-	row, err = intentPhase(ctx, a.q, row, next, b)
-	if err != nil {
-		return err
-	}
-	if err = a.tx.Commit(ctx); err != nil {
-		return err
-	}
-	h.startIntent(row)
-	writeJSON(w, status, intentReceipt(row, true, full))
-	return nil
+func intentPhase(ctx context.Context, q *db.Queries, row db.ProjectIntentCheck, next string) (db.ProjectIntentCheck, error) {
+	return q.SetIntentPhase(ctx, db.SetIntentPhaseParams{WorkspaceID: row.WorkspaceID, ProjectID: row.ProjectID, ID: row.ID, Phase: next, Previous: row.Phase, UpdatedAt: row.UpdatedAt})
 }
 
 func (h *Handler) startIntent(row db.ProjectIntentCheck) {
@@ -814,10 +700,6 @@ func (h *Handler) startIntent(row db.ProjectIntentCheck) {
 // Only the winning queued -> running transition may dispatch work. No project
 // lock or transaction is held during model execution or database replay.
 func (h *Handler) runIntent(ctx context.Context, row db.ProjectIntentCheck) error {
-	var b replay.Budget
-	if err := json.Unmarshal(row.Budget, &b); err != nil {
-		return err
-	}
 	s, err := h.intentLock(ctx, row.WorkspaceID, row.ProjectID)
 	if err != nil {
 		return err
@@ -825,34 +707,20 @@ func (h *Handler) runIntent(ctx context.Context, row db.ProjectIntentCheck) erro
 	defer s.tx.Rollback(ctx)
 	validity, err := h.intentValidity(ctx, s, row)
 	if err != nil || len(validity) != 0 {
-		b.Reserved = replay.Resources{}
-		if _, err = intentPhase(ctx, s.q, row, "cancelled", b); err != nil {
+		if _, err = intentPhase(ctx, s.q, row, "cancelled"); err != nil {
 			return err
 		}
 		return s.tx.Commit(ctx)
 	}
-	row, err = intentPhase(ctx, s.q, row, "running", b)
+	row, err = intentPhase(ctx, s.q, row, "running")
 	if err != nil {
 		return err
 	}
 	if err = s.tx.Commit(ctx); err != nil {
 		return err
 	}
-	start := time.Now()
-	run, cancel := context.WithTimeout(ctx, time.Duration(b.Reserved.Wall)*time.Millisecond)
 	evaluator, _ := any(h).(replay.Evaluator)
-	result, used := h.executeIntent(run, row, b.Reserved, evaluator)
-	used.Wall = time.Since(start).Milliseconds()
-	if run.Err() != nil || len(used.Excess(b.Reserved)) > 0 {
-		var input replay.Input
-		_ = json.Unmarshal(row.Input, &input)
-		result.Findings = intentJSON(replay.Unverified(input.Lanes, "resource_limit"))
-		result.CollectionSha256 = pgtype.Text{}
-	}
-	cancel()
-	peak := max(b.Used.Memory, used.Memory)
-	b.Reserved, b.Used = replay.Resources{}, b.Used.Add(used)
-	b.Used.Memory = peak
+	result := h.executeIntent(ctx, row, evaluator)
 	s, err = h.intentLock(ctx, row.WorkspaceID, row.ProjectID)
 	if err != nil {
 		return err
@@ -860,11 +728,11 @@ func (h *Handler) runIntent(ctx context.Context, row db.ProjectIntentCheck) erro
 	defer s.tx.Rollback(ctx)
 	validity, err = h.intentValidity(ctx, s, row)
 	if err != nil || row.Audience == "turn" && len(validity) != 0 {
-		if _, err = intentPhase(ctx, s.q, row, "cancelled", b); err != nil {
+		if _, err = intentPhase(ctx, s.q, row, "cancelled"); err != nil {
 			return err
 		}
 	} else {
-		if _, err = intentPhase(ctx, s.q, row, "finished", b); err != nil {
+		if _, err = intentPhase(ctx, s.q, row, "finished"); err != nil {
 			return err
 		}
 		if err = s.q.AppendIntentResult(ctx, result); err != nil {
@@ -894,16 +762,27 @@ func (e intentEvidence) encode() []byte {
 	return intentJSON(e)
 }
 
-func (h *Handler) executeIntent(ctx context.Context, row db.ProjectIntentCheck, limit replay.Resources, evaluator replay.Evaluator) (db.AppendIntentResultParams, replay.Resources) {
+func (h *Handler) executeIntent(ctx context.Context, row db.ProjectIntentCheck, evaluator replay.Evaluator) (rec db.AppendIntentResultParams) {
 	var in replay.Input
 	var patch replay.Patch
-	var used replay.Resources
-	rec := db.AppendIntentResultParams{WorkspaceID: row.WorkspaceID, ProjectID: row.ProjectID, CheckID: row.ID, Tools: []byte("{}"), Evaluations: intentEvidence{}.encode(), Observations: []byte("[]")}
+	rec = db.AppendIntentResultParams{WorkspaceID: row.WorkspaceID, ProjectID: row.ProjectID, CheckID: row.ID, Tools: []byte("{}"), Evaluations: intentEvidence{}.encode(), Observations: []byte("[]")}
 	if json.Unmarshal(row.Input, &in) != nil || in.Invalid || row.Patch != nil && json.Unmarshal(row.Patch, &patch) != nil || row.Scene == "delivery" && (!validComparisonSHA(patch.Head) || !validComparisonSHA(patch.Base) || in.Policy == nil) {
 		rec.Findings = intentJSON(replay.Unverified(in.Lanes, "missing_frozen_input"))
-		return rec, used
+		return rec
 	}
+	limit := replay.ExecutionLimits(in.Lanes)
+	ctx, cancel := context.WithTimeout(ctx, time.Duration(limit.Wall)*time.Millisecond)
+	defer cancel()
+	started := time.Now()
 	tools := map[string]any{"spec_sha256": in.Spec, "event_sha256": in.Events, "adapter_id": in.Scenario.Adapter, "quint": in.Scenario.Quint}
+	defer func() {
+		tools["wall_ms"] = time.Since(started).Milliseconds()
+		rec.Tools = intentJSON(tools)
+		if ctx.Err() != nil {
+			rec.Findings = intentJSON(replay.Unverified(in.Lanes, "timeout_or_cancelled"))
+			rec.CollectionSha256 = pgtype.Text{}
+		}
+	}()
 	var readings replay.Readings
 	var values map[string][]int
 	if slices.Contains(in.Lanes, "implementation") {
@@ -924,15 +803,15 @@ func (h *Handler) executeIntent(ctx context.Context, row db.ProjectIntentCheck, 
 		}
 		if !rec.ReusedResultID.Valid && key.Valid {
 			capture, err := replay.Collect(ctx, row.WorkspaceID.String(), row.ProjectID.String(), patch, in.Manifest, limit)
-			used = capture.Used
 			if err != nil {
+				// Collect can return conservative upper bounds on failure.
+				// Only completed captures contain measured resource use.
 				tools["collection_error"] = "isolated_replay_unavailable"
-				if used.DB > 0 {
-					tools["collection_usage"] = "reserved_upper_bound"
-				}
+				tools["collection_usage"] = "unavailable"
 				readings = replay.Readings{}
 			} else {
 				readings = capture.Readings
+				tools["collection_usage"] = map[string]int64{"cpu_ms": capture.Used.CPU, "memory_mib": capture.Used.Memory, "db_runs": capture.Used.DB}
 				tools["stages"] = capture.Timings
 			}
 		}
@@ -949,55 +828,41 @@ func (h *Handler) executeIntent(ctx context.Context, row db.ProjectIntentCheck, 
 	}
 	if evaluator == nil {
 		tools["model_unavailable"] = true
-		rec.Tools = intentJSON(tools)
 		rec.Findings = intentJSON(replay.Unverified(in.Lanes, "model_unavailable"))
-		return rec, used
-	}
-	limit.CPU -= used.CPU
-	if deadline, ok := ctx.Deadline(); ok {
-		limit.Wall = time.Until(deadline).Milliseconds()
-	}
-	if limit.CPU <= 0 || limit.Wall <= 0 || used.Memory > limit.Memory {
-		rec.Tools = intentJSON(tools)
-		rec.Findings = intentJSON(replay.Unverified(in.Lanes, "resource_limit"))
-		return rec, used
+		return rec
 	}
 	start := time.Now()
 	raw, err := evaluator.EvaluateIntent(ctx, intentJSON(map[string]any{"schema": in.Schema, "values": values, "contract": json.RawMessage(row.Contract), "scenario": in.Scenario, "content_markdown": in.Markdown, "limits": limit}))
+	tools["evaluation_ms"] = time.Since(start).Milliseconds()
 	var model struct {
 		intentEvidence
 		Tools json.RawMessage `json:"tools"`
 	}
 	if err != nil || json.Unmarshal(raw, &model) != nil {
 		rec.Findings = intentJSON(replay.Unverified(in.Lanes, "evaluation_failed"))
-	} else {
-		rec.Evaluations = model.intentEvidence.encode()
-		tools["model"] = model.Tools
+		return rec
+	}
+	rec.Evaluations = model.intentEvidence.encode()
+	tools["model"] = model.Tools
+	if model.Reason != "" {
 		if tool := replay.FailedTool(model.Reason); tool != "" {
 			tools["failed_tool_sha256"] = tool
 		}
-		var usage struct {
-			Used replay.Resources `json:"used"`
-		}
-		if json.Unmarshal(model.Tools, &usage) == nil && usage.Used.Valid() {
-			used.CPU += usage.Used.CPU
-			used.Memory = max(used.Memory, usage.Used.Memory)
-		}
-		var controls struct {
-			Passed bool `json:"passed"`
-		}
-		_ = json.Unmarshal(model.Controls, &controls)
-		valid := controls.Passed && model.Reason == ""
-		if valid && in.Schema == intentmodel.V1 && in.Policy != nil && slices.Contains(in.Lanes, "implementation") && replay.Collection(patch, in.Manifest) != "" {
-			control, ok := replay.ActivationControl(in, model.Evaluations)
-			tools["negative_control"] = control
-			valid = ok
-		}
-		rec.Findings = intentJSON(replay.Compare(in, model.Evaluations, readings, valid))
+		rec.Findings = intentJSON(replay.Unverified(in.Lanes, model.Reason))
+		return rec
 	}
-	tools["evaluation_ms"] = time.Since(start).Milliseconds()
-	rec.Tools = intentJSON(tools)
-	return rec, used
+	var controls struct {
+		Passed bool `json:"passed"`
+	}
+	_ = json.Unmarshal(model.Controls, &controls)
+	valid := controls.Passed
+	if valid && in.Schema == intentmodel.V1 && in.Policy != nil && slices.Contains(in.Lanes, "implementation") && replay.Collection(patch, in.Manifest) != "" {
+		control, ok := replay.ActivationControl(in, model.Evaluations)
+		tools["negative_control"] = control
+		valid = ok
+	}
+	rec.Findings = intentJSON(replay.Compare(in, model.Evaluations, readings, valid))
+	return rec
 }
 
 // Freeze exactly the declaration inspected by the read-only endpoint.

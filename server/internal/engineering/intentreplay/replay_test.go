@@ -20,30 +20,6 @@ func TestRejectLateObservation(t *testing.T) {
 	}
 }
 
-func TestBudgetReservation(t *testing.T) {
-	b := Budget{Scope: "turn", Requested: Resources{Wall: 10, CPU: 15, Memory: 512, DB: 1}}
-	if b.Reserve(Resources{}, Resources{}, false) != "queued" {
-		t.Fatal(b)
-	}
-	concurrent := b.Charge()
-	next := Budget{Scope: "turn", Requested: b.Requested}
-	if next.Reserve(concurrent, concurrent, false) != "pending_confirmation" || !slices.Equal(next.Exceeded, []string{"task.db_runs"}) || next.Reserved != (Resources{}) {
-		t.Fatal(next)
-	}
-	b.Used = Resources{Wall: 8, CPU: 4, Memory: 128, DB: 1}
-	b.Reserved = Resources{}
-	if b.Charge() != (Resources{Wall: 8, CPU: 4, DB: 1}) {
-		t.Fatal(b)
-	}
-	if next.Reserve(Resources{DB: 4}, Resources{}, false) != "pending_confirmation" || !slices.Equal(next.Exceeded, []string{"session.db_runs"}) {
-		t.Fatal(next)
-	}
-	next.Decision = &Decision{Grant: Resources{DB: 1}}
-	if next.Reserve(Resources{DB: 4}, Resources{}, false) != "queued" {
-		t.Fatal(next)
-	}
-}
-
 func TestActivationControlRejectsBrokenExamples(t *testing.T) {
 	policy := "replay"
 	in := Input{Manifest: Manifest{Policy: &policy, Lanes: []string{"implementation"}}}
@@ -65,27 +41,6 @@ func TestActivationControlRejectsBrokenExamples(t *testing.T) {
 				t.Fatal("one working control masked the other failure")
 			}
 		})
-	}
-}
-
-func TestDeliveryRecoveryReservation(t *testing.T) {
-	request := Resources{Wall: 120000, CPU: 240000, Memory: 4096, DB: 1}
-	b := Budget{Scope: "project", Requested: request, Used: Resources{Wall: 1000, CPU: 500}}
-	if b.Reserve(Resources{}, b.Charge(), false) != "queued" || b.Reserved.Wall != 119000 || b.Reserved.CPU != 239500 || b.Reserved.DB != 1 {
-		t.Fatal(b)
-	}
-	b.Reserved = Resources{}
-	b.Used.DB = 1
-	if b.Reserve(Resources{}, b.Charge(), false) != "pending_confirmation" || !slices.Equal(b.Exceeded, []string{"task.db_runs"}) {
-		t.Fatal(b)
-	}
-	if b.Reserve(Resources{}, b.Charge(), true) != "queued" || b.Reserved.DB != 0 || b.Requested != request {
-		t.Fatal(b)
-	}
-	b.Reserved = Resources{}
-	b.Used.Wall = request.Wall
-	if b.Reserve(Resources{}, b.Charge(), true) != "pending_confirmation" || !slices.Equal(b.Exceeded, []string{"task.wall_ms"}) {
-		t.Fatal(b)
 	}
 }
 

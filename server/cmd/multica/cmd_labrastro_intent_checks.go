@@ -11,15 +11,15 @@ import (
 func init() { baselineSubcommands = append(baselineSubcommands, newIntentChecksCmd) }
 
 func newIntentChecksCmd() *cobra.Command {
-	root := &cobra.Command{Use: "intent-check", Short: "Request, inspect or confirm scoped intent verification"}
+	root := &cobra.Command{Use: "intent-check", Short: "Request or inspect scoped intent verification"}
 	root.PersistentFlags().String("output", "json", "Output format (json)")
-	for _, action := range []string{"request", "list", "get", "confirm"} {
+	for _, action := range []string{"request", "list", "get"} {
 		cmd := &cobra.Command{Use: action + " <project-id>", Args: cobra.ExactArgs(1), RunE: runIntentCheck}
-		if action == "request" || action == "confirm" {
-			cmd.Flags().String("file", "", "JSON request or confirmation")
+		if action == "request" {
+			cmd.Flags().String("file", "", "JSON request")
 			_ = cmd.MarkFlagRequired("file")
 		}
-		if action == "get" || action == "confirm" {
+		if action == "get" {
 			cmd.Flags().String("check", "", "Check UUID")
 			_ = cmd.MarkFlagRequired("check")
 		}
@@ -73,11 +73,8 @@ func runIntentCheck(cmd *cobra.Command, args []string) error {
 		if len(query) > 0 {
 			path += "?" + query.Encode()
 		}
-	case "get", "confirm":
+	case "get":
 		path += "/" + url.PathEscape(mustString(cmd, "check"))
-		if cmd.Name() == "confirm" {
-			path += "/confirm"
-		}
 	}
 	var out json.RawMessage
 	if body != nil {
