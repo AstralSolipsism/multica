@@ -1,0 +1,10 @@
+{
+  "backend-tests": {
+    "workflow": ".github/workflows/ci.yml",
+    "artifact": "backend-cases",
+    "format": "go",
+    "target": "linux/amd64",
+    "files": [".github/workflows/actions.lock", "scripts/test-go-evidence.go", "scripts/go-test-with-agent-cli-guard.sh", "scripts/go-affected-packages.mjs"],
+    "prefixes": ["server/internal/engineering/clauses/"]
+  }
+}

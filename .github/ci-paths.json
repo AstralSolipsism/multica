@@ -75,6 +75,8 @@
     "scripts/test-go-handler-shard.mjs",
     "scripts/test-go-handler-shard.test.mjs",
     "scripts/test-go.sh",
+    "scripts/test-go-evidence.go",
+    ".github/test-evidence.json",
     "scripts/test-go.test.sh",
     "Makefile",
     ".github/workflows/ci.yml",

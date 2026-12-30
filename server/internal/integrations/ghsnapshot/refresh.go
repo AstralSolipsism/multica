@@ -657,35 +657,54 @@ func (m *Manager) applySnapshot(ctx context.Context, prID pgtype.UUID, snap *PRS
 	return applyChanged, nil
 }
 
+// Attempts order checks within a run, including retries with a new check ID.
+func olderReport(next, old *clauses.TestRun) bool {
+	if old.RunID != 0 && next.RunID == old.RunID {
+		return next.Attempt < old.Attempt
+	}
+	return next.CheckID < old.CheckID
+}
+
 // First sight of a completed job never creates a pin. A pending attempt
 // may freeze once. On completion only still-applicable pins survive.
 func (m *Manager) pinReports(ctx context.Context, q *db.Queries, ws, pr pgtype.UUID, stored []db.ListGitHubPRCheckRunsForCompareRow, snap *PRSnapshot) (bool, error) {
+	if m.TestPins == nil || !slices.ContainsFunc(snap.Contexts, func(c CheckContext) bool { return c.report != nil }) {
+		return true, nil
+	}
+	pins, err := m.TestPins(ctx, q, ws, pr)
+	if err != nil || len(pins) == 0 {
+		return err == nil, err
+	}
+	// The locked PR row may still have the previous base.
+	for i := range pins {
+		pins[i].Base = snap.BaseSHA
+	}
 	for i, c := range snap.Contexts {
-		if c.report == nil || m.TestPins == nil {
-			continue
-		}
-		pins, err := m.TestPins(ctx, q, ws, pr)
-		if err != nil {
-			return false, err
-		}
-		if len(pins) == 0 {
+		if c.report == nil {
 			continue
 		}
 		next := *c.report
-		if slices.ContainsFunc(snap.Contexts, func(other CheckContext) bool { return other.report != nil && other.report.CheckID > next.CheckID }) {
-			// Multiple matching jobs cannot identify a unique execution.
-			next.Reason = "ambiguous_run"
-		}
 		seen := false
 		for _, row := range stored {
-			if row.HeadSha != snap.HeadSHA || row.Execution == "" {
+			if row.HeadSha != snap.HeadSHA || row.Execution == "" || row.Name != c.Name {
 				continue
 			}
 			var old clauses.TestRun
 			if err := json.Unmarshal([]byte(row.Execution), &old); err != nil {
 				return false, err
 			}
-			if next.Reason != "ambiguous_run" && (old.CheckID > next.CheckID || old.RunID == next.RunID && old.Attempt > next.Attempt) {
+			// A failed check can remain beside its successor. Discard the
+			// snapshot only if the same job has lost the newer result.
+			if next.CheckID > 0 && olderReport(&next, &old) && !slices.ContainsFunc(snap.Contexts, func(other CheckContext) bool {
+				if other.Name != c.Name {
+					return false
+				}
+				if other.report == nil {
+					// A previously unresolved check may now be known to be unrelated.
+					return other.checkID == old.CheckID
+				}
+				return !olderReport(other.report, &old)
+			}) {
 				return false, nil
 			}
 			if old.CheckID != next.CheckID {
@@ -708,22 +727,19 @@ func (m *Manager) pinReports(ctx context.Context, q *db.Queries, ws, pr pgtype.U
 				seen = true
 			}
 		}
-		capture := !seen && c.Status != "completed" && next.RunID > 0 && next.Commit != "" && next.Reason != "ambiguous_run"
-		if capture || next.Reason == "" && len(next.Pins) > 0 {
-			// The PR row is locked and its head checked, but its base may
-			// lag this refresh. Use the base we are about to publish only
-			// on freshly resolved obligations, never on an earlier attempt.
-			for j := range pins {
-				pins[j].Base = snap.BaseSHA
-			}
-			if capture {
-				next.Pins = pins
-				next.FrozenAt = m.now()
-			} else {
-				next.Pins = slices.DeleteFunc(next.Pins, func(old clauses.TestPin) bool {
-					return !slices.ContainsFunc(pins, old.Matches)
-				})
-			}
+		// Without configuration, only a known check can retain evidence.
+		// Do not register every Actions job as a candidate during an outage.
+		if !seen && next.Reason == "report_unavailable" && len(next.Jobs) == 0 {
+			continue
+		}
+		capture := !seen && c.Status != "completed" && next.RunID > 0 && next.Commit != ""
+		if capture {
+			next.Pins = pins
+			next.FrozenAt = m.now()
+		} else if next.Reason == "" {
+			next.Pins = slices.DeleteFunc(next.Pins, func(old clauses.TestPin) bool {
+				return !slices.ContainsFunc(pins, old.Matches)
+			})
 		}
 		if next.Reason == "" && len(next.Pins) == 0 {
 			next.Reason = "missing_or_stale_scope"

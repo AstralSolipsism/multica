@@ -688,6 +688,8 @@
     "hint": "只有你选中的结论会回填工单。"
   },
   "testEvidence": {
+    "report": "原始报告",
+    "version": "条款版本",
     "reference": "一般引用",
     "review_attested": "审阅确认",
     "ci": "CI 实测",
