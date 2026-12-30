@@ -259,12 +259,6 @@ func grantsRead(permissions map[string]string, permission string) bool {
 	return false
 }
 
-type restStatusError int
-
-func (e restStatusError) Error() string {
-	return fmt.Sprintf("github REST: unexpected status %d", e)
-}
-
 // restGet authenticates against a fixed API path. Response bodies and tokens
 // never appear in errors; permission failures must not pause an installation.
 func (c *Client) restGet(ctx context.Context, installationID int64, path string) (json.RawMessage, error) {

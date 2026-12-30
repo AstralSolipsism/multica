@@ -23,8 +23,6 @@ const (
 	localGHPRHintedIdleMaxTicks = 80
 	localGHPRPollPerTick        = 15
 	localGHPRViewTimeout        = 8 * time.Second
-	// GHPRViewJSONFields keeps polling and proxy-triggered sync on the same patch.
-	GHPRViewJSONFields = "number,title,body,state,isDraft,url,headRefName,headRefOid,baseRefOid,author,createdAt,updatedAt,mergedAt,closedAt,additions,deletions,changedFiles,mergeable,mergeStateStatus,statusCheckRollup"
 )
 
 type localPRCursor struct {

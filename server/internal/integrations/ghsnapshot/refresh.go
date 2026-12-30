@@ -2,11 +2,9 @@ package ghsnapshot
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"log/slog"
 	"math/rand"
-	"slices"
 	"sync"
 	"time"
 
@@ -165,16 +163,14 @@ func NewManager(client *Client, queries *db.Queries, pool TxBeginner, onApplied 
 		now:            time.Now,
 		jitter:         func() time.Duration { return time.Duration(rand.Int63n(int64(250 * time.Millisecond))) },
 		afterFunc:      time.AfterFunc,
-		fetch: func(ctx context.Context, c *Client, installation int64, owner, repo string, number int32) (*PRSnapshot, error) {
-			return fetchPRSnapshot(ctx, c, installation, owner, repo, number, queries)
-		},
-		queue:       make(chan address, queueBuffer),
-		active:      map[address]bool{},
-		inFlight:    map[address]bool{},
-		trailing:    map[address]bool{},
-		attempts:    map[address]int{},
-		chaseTimers: map[address]*time.Timer{},
-		rateUntil:   map[int64]time.Time{},
+		fetch:          fetchWithReports(queries),
+		queue:          make(chan address, queueBuffer),
+		active:         map[address]bool{},
+		inFlight:       map[address]bool{},
+		trailing:       map[address]bool{},
+		attempts:       map[address]int{},
+		chaseTimers:    map[address]*time.Timer{},
+		rateUntil:      map[int64]time.Time{},
 	}
 }
 
@@ -582,8 +578,7 @@ func (m *Manager) applySnapshot(ctx context.Context, prID pgtype.UUID, snap *PRS
 	if err != nil {
 		return applyDiscarded, err
 	}
-	// A newer webhook or snapshot can retarget a PR without changing its head.
-	if stored.HeadSha != snap.HeadSHA || (stored.BaseSha != snap.BaseSHA && !snap.UpdatedAt.IsZero() && stored.PrUpdatedAt.Time.After(snap.UpdatedAt)) {
+	if stored.HeadSha != snap.HeadSHA || snap.olderRetarget(stored) {
 		return applyDiscarded, nil
 	}
 
@@ -600,38 +595,36 @@ func (m *Manager) applySnapshot(ctx context.Context, prID pgtype.UUID, snap *PRS
 	if err != nil {
 		return applyDiscarded, err
 	}
-	// One fetch may feed several workspaces. Keep their pins separate.
-	local := *snap
-	local.Contexts = slices.Clone(snap.Contexts)
-	snap = &local
-	ok, err := m.pinReports(ctx, q, stored.WorkspaceID, prID, runs, snap)
-	if !ok || err != nil {
+	snap, err = m.workspaceSnapshot(ctx, q, stored.WorkspaceID, prID, runs, snap)
+	if snap == nil || err != nil {
 		return applyDiscarded, err
 	}
 
-	if stored.SnapshotFetchedAt.Valid && stored.SnapshotHeadSha == snap.HeadSHA && stored.BaseSha == snap.BaseSHA &&
+	if stored.SnapshotFetchedAt.Valid && stored.SnapshotHeadSha == snap.HeadSHA &&
 		stored.ApiMergeable == mergeable &&
 		stored.ApiMergeStateStatus == mergeState &&
-		stored.ChecksRollupState == rollup && sameCheckRuns(runs, snap) {
-		n, err := q.TouchGitHubPRSnapshot(ctx, db.TouchGitHubPRSnapshotParams{
-			FetchedAt:   tsFromTime(now),
-			PrUpdatedAt: prUpdatedAt,
-			PrID:        prID,
-			HeadSha:     snap.HeadSHA,
-		})
-		if err != nil {
-			return applyDiscarded, err
+		stored.ChecksRollupState == rollup {
+		if stored.BaseSha == snap.BaseSHA && sameCheckRuns(runs, snap) {
+			n, err := q.TouchGitHubPRSnapshot(ctx, db.TouchGitHubPRSnapshotParams{
+				FetchedAt:   tsFromTime(now),
+				PrUpdatedAt: prUpdatedAt,
+				PrID:        prID,
+				HeadSha:     snap.HeadSHA,
+			})
+			if err != nil {
+				return applyDiscarded, err
+			}
+			if n == 0 {
+				return applyDiscarded, nil
+			}
+			if err := tx.Commit(ctx); err != nil {
+				return applyDiscarded, err
+			}
+			if now.Sub(stored.SnapshotFetchedAt.Time) > StaleThreshold {
+				return applyUnchangedWasStale, nil
+			}
+			return applyUnchanged, nil
 		}
-		if n == 0 {
-			return applyDiscarded, nil
-		}
-		if err := tx.Commit(ctx); err != nil {
-			return applyDiscarded, err
-		}
-		if now.Sub(stored.SnapshotFetchedAt.Time) > StaleThreshold {
-			return applyUnchangedWasStale, nil
-		}
-		return applyUnchanged, nil
 	}
 
 	n, err := q.UpdateGitHubPRSnapshot(ctx, db.UpdateGitHubPRSnapshotParams{
@@ -654,10 +647,6 @@ func (m *Manager) applySnapshot(ctx context.Context, prID pgtype.UUID, snap *PRS
 		return applyDiscarded, err
 	}
 	for i, c := range snap.Contexts {
-		var execution []byte
-		if c.execution != "" {
-			execution = []byte(c.execution)
-		}
 		if err := q.InsertGitHubPRCheckRun(ctx, db.InsertGitHubPRCheckRunParams{
 			PrID:            prID,
 			HeadSha:         snap.HeadSHA,
@@ -667,7 +656,7 @@ func (m *Manager) applySnapshot(ctx context.Context, prID pgtype.UUID, snap *PRS
 			Conclusion:      textOrNull(c.Conclusion),
 			DetailsUrl:      textOrNull(c.DetailsURL),
 			IsStatusContext: c.IsStatusContext,
-			TestExecution:   execution,
+			TestExecution:   c.testExecution(),
 		}); err != nil {
 			return applyDiscarded, err
 		}
@@ -676,102 +665,6 @@ func (m *Manager) applySnapshot(ctx context.Context, prID pgtype.UUID, snap *PRS
 		return applyDiscarded, err
 	}
 	return applyChanged, nil
-}
-
-// Attempts order checks within a run, including retries with a new check ID.
-func olderReport(next, old *clauses.TestRun) bool {
-	if old.RunID != 0 && next.RunID == old.RunID {
-		return next.Attempt < old.Attempt
-	}
-	return next.CheckID < old.CheckID
-}
-
-// First sight of a completed job never creates a pin. A pending attempt
-// may freeze once. On completion only still-applicable pins survive.
-func (m *Manager) pinReports(ctx context.Context, q *db.Queries, ws, pr pgtype.UUID, stored []db.ListGitHubPRCheckRunsForCompareRow, snap *PRSnapshot) (bool, error) {
-	if m.TestPins == nil || !slices.ContainsFunc(snap.Contexts, func(c CheckContext) bool { return c.report != nil }) {
-		return true, nil
-	}
-	pins, err := m.TestPins(ctx, q, ws, pr)
-	if err != nil || len(pins) == 0 {
-		return err == nil, err
-	}
-	// The locked PR row may still have the previous base.
-	for i := range pins {
-		pins[i].Base = snap.BaseSHA
-	}
-	for i, c := range snap.Contexts {
-		if c.report == nil {
-			continue
-		}
-		next := *c.report
-		seen := false
-		for _, row := range stored {
-			if row.HeadSha != snap.HeadSHA || row.Execution == "" || row.Name != c.Name {
-				continue
-			}
-			var old clauses.TestRun
-			if err := json.Unmarshal([]byte(row.Execution), &old); err != nil {
-				return false, err
-			}
-			// A failed check can remain beside its successor. Discard the
-			// snapshot only if the same job has lost the newer result.
-			if next.CheckID > 0 && olderReport(&next, &old) && !slices.ContainsFunc(snap.Contexts, func(other CheckContext) bool {
-				if other.Name != c.Name {
-					return false
-				}
-				if other.report == nil {
-					// A previously unresolved check may now be known to be unrelated.
-					return other.checkID == old.CheckID
-				}
-				return !olderReport(other.report, &old)
-			}) {
-				return false, nil
-			}
-			if old.CheckID != next.CheckID {
-				continue
-			}
-			// A failed lookup knows only the check ID. Retain its frozen
-			// identity for a retry, never its verdict, cases or report URL.
-			if next.Reason == "report_unavailable" && next.RunID == 0 {
-				next.RunID, next.Attempt = old.RunID, old.Attempt
-			}
-			if old.RunID == next.RunID && old.Attempt == next.Attempt && old.Commit != "" {
-				if row.Status == "completed" && c.Status != "completed" {
-					return false, nil
-				}
-				if next.Reason == "" && old.Commit != next.Commit {
-					next.Reason = "unverified_checkout"
-				}
-				next.Commit = old.Commit
-				next.FrozenAt, next.Pins = old.FrozenAt, old.Pins
-				seen = true
-			}
-		}
-		// Without configuration, only a known check can retain evidence.
-		// Do not register every Actions job as a candidate during an outage.
-		if !seen && next.Reason == "report_unavailable" && len(next.Jobs) == 0 {
-			continue
-		}
-		capture := !seen && c.Status != "completed" && next.RunID > 0 && next.Commit != ""
-		if capture {
-			next.Pins = pins
-			next.FrozenAt = m.now()
-		} else if next.Reason == "" {
-			next.Pins = slices.DeleteFunc(next.Pins, func(old clauses.TestPin) bool {
-				return !slices.ContainsFunc(pins, old.Matches)
-			})
-		}
-		if next.Reason == "" && len(next.Pins) == 0 {
-			next.Reason = "missing_or_stale_scope"
-		}
-		raw, err := json.Marshal(next)
-		if err != nil {
-			return false, err
-		}
-		snap.Contexts[i].execution = string(raw)
-	}
-	return true, nil
 }
 
 // sameCheckRuns reports whether the stored per-check rows hold exactly the

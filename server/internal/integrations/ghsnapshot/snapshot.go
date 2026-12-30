@@ -5,15 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/http"
 	"net/url"
-	"slices"
 	"strings"
 	"time"
 
-	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/multica-ai/multica/server/internal/engineering/clauses"
-	db "github.com/multica-ai/multica/server/pkg/db/generated"
 )
 
 // CheckContext is one normalized check for a PR head. Both check runs and commit
@@ -148,9 +144,7 @@ func FetchPRSnapshot(ctx context.Context, c *Client, installationID int64, owner
 	return fetchPRSnapshot(ctx, c, installationID, owner, repo, number, nil)
 }
 
-func fetchPRSnapshot(ctx context.Context, c *Client, installationID int64, owner, repo string, number int32, q interface {
-	EngineeringPRIssues(context.Context, db.EngineeringPRIssuesParams) ([]pgtype.UUID, error)
-}) (*PRSnapshot, error) {
+func fetchPRSnapshot(ctx context.Context, c *Client, installationID int64, owner, repo string, number int32, q reportQueries) (*PRSnapshot, error) {
 	if !c.Enabled() {
 		return nil, errors.New("ghsnapshot: client not configured")
 	}
@@ -185,26 +179,10 @@ func fetchPRSnapshot(ctx context.Context, c *Client, installationID int64, owner
 	if err != nil {
 		return nil, err
 	}
-	var sources map[string]reportSource
-	var routes map[string][]string
-	var sourceGap string
-	if q != nil && slices.ContainsFunc(runs, func(run restCheckRun) bool { return run.App.Slug == actionsAppSlug }) {
-		ids, err := q.EngineeringPRIssues(ctx, db.EngineeringPRIssuesParams{InstallationID: installationID, RepoOwner: owner, RepoName: repo, PrNumber: number})
-		if err == nil && len(ids) > 0 {
-			sources, err = c.reportSources(ctx, installationID, base, *pr)
-			if _, limited := err.(*RateLimitError); limited {
-				return nil, err
-			}
-			if err == restStatusError(http.StatusForbidden) || err == restStatusError(http.StatusUnauthorized) {
-				sourceGap = "contents_read_unavailable"
-			} else if status, ok := err.(restStatusError); err != nil && (!ok || status >= http.StatusInternalServerError) {
-				sourceGap = "report_unavailable"
-			}
-			routes = make(map[string][]string, len(sources))
-			for name, source := range sources {
-				routes[name] = source.Prefixes
-			}
-		}
+	addr := address{InstallationID: installationID, Owner: owner, Repo: repo, Number: number}
+	reports, err := c.snapshotReports(ctx, q, addr, base, pr, runs)
+	if err != nil {
+		return nil, err
 	}
 	for _, run := range runs {
 		if _, drop := replaced[run.ID]; drop {
@@ -220,23 +198,8 @@ func fetchPRSnapshot(ctx context.Context, c *Client, installationID int64, owner
 			status, conclusion = "queued", ""
 		}
 		check := CheckContext{checkID: run.ID, Name: run.Name, Status: status, Conclusion: conclusion, DetailsURL: run.DetailsURL}
-		if source, ok := sources[run.Name]; ok && run.App.Slug == actionsAppSlug {
-			check.report, err = c.testReport(ctx, installationID, base, number, *pr, run, source)
-			if err != nil {
-				return nil, err
-			}
-			if check.report != nil {
-				check.report.Jobs = routes
-			}
-		} else if sourceGap != "" && run.App.Slug == actionsAppSlug {
-			check.report = &clauses.TestRun{Reason: sourceGap}
-			if sourceGap == "report_unavailable" {
-				// Retry each check against its own previously frozen scope.
-				check.report.CheckID = run.ID
-			} else {
-				// Store the installation-level permission gap once.
-				sourceGap = ""
-			}
+		if err := reports.attach(ctx, run, &check); err != nil {
+			return nil, err
 		}
 		snap.Contexts = append(snap.Contexts, check)
 	}
@@ -260,12 +223,7 @@ func fetchPRSnapshot(ctx context.Context, c *Client, installationID int64, owner
 	if latest.Head.SHA != snap.HeadSHA {
 		return nil, errors.New("ghsnapshot: pull request head changed during fetch")
 	}
-	if latest.Base.SHA != pr.Base.SHA || latest.Base.Ref != pr.Base.Ref || latest.Base.Repo.DefaultBranch != pr.Base.Repo.DefaultBranch || latest.MergeCommit != pr.MergeCommit {
-		for i := range snap.Contexts {
-			snap.Contexts[i].report = nil
-		}
-	}
-	snap.BaseSHA, snap.UpdatedAt = latest.Base.SHA, latest.UpdatedAt
+	snap.updateComparison(pr, latest)
 	snap.Mergeable = "UNKNOWN"
 	if latest.Mergeable != nil {
 		if *latest.Mergeable {
