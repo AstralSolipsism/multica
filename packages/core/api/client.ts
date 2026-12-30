@@ -1,3 +1,4 @@
+import { installLabrastroApi } from "./labrastro-api";
 import { getSignupSourcePayload } from "../analytics/signup-source";
 import type { ListWeixinInstallationsResponse, WeixinLogin } from "../types/weixin";
 import type { AccountDeletionPreflight } from "../types/account-deletion";

@@ -11,6 +11,8 @@ import {
 } from "./queries";
 import { isInboxItemSnoozed } from "./snooze";
 import {
+  onInboxSummaryInvalidate,
+  onInboxListsInvalidate,
   canPatchInboxList,
   onArchivedInboxInvalidate,
   inboxQueriesExceptSnoozed,
@@ -202,6 +204,7 @@ export function useMarkInboxRead() {
   return useMutation({
     mutationFn: (id: string) => api.markInboxRead(id),
     onMutate: async (id) => {
+      const refreshList = !canPatchInboxList(qc, wsId);
       const issueId = cachedInboxIssueId(qc, wsId, id);
       const inScope = (item: InboxItem) =>
         item.id === id || (issueId != null && item.issue_id === issueId && !item.archived);
@@ -234,9 +237,11 @@ export function useMarkInboxRead() {
       for (const [key, data] of ctx?.prevArchived ?? []) qc.setQueryData(key, data);
       restoreUnreadSummary(qc, ctx?.prevSummary);
     },
-    onSettled: (result, _err, _id, ctx) => {
+    onSettled: (result, error, _id, ctx) => {
       if (result?.count === 0 && !ctx) return;
-      refreshInboxAfterRead(qc, wsId);
+      // Counted reads cover every row of the issue. Reconcile them together with their event.
+      if (result?.count !== undefined || error || !ctx) refreshInboxAfterRead(qc, wsId);
+      else refreshSingleInboxWrite(qc, wsId, ctx.refreshList);
     },
   });
 }

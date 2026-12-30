@@ -593,6 +593,7 @@ export interface SearchIssueResult extends Issue {
 
 export interface SearchIssuesResponse {
   issues: SearchIssueResult[];
+  has_more?: boolean;
   /**
    * The comment search ran out of time, so these are title and description
    * matches only. Sent only to a request that set `allow_partial`.

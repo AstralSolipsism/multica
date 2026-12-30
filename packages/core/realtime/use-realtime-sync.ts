@@ -638,7 +638,7 @@ export function applyWorkspaceUpdatedToCache(
     }
     // Do not seed an absent list with one workspace: staleTime is Infinity,
     // so doing so would hide every other membership until a hard refresh.
-    qc.invalidateQueries({ queryKey: issueKeys.all(next.id) });
+    invalidateLabrastroIssueQueries(qc, next.id);
     invalidateAutopilotSchedules(qc, next.id);
   }
   qc.invalidateQueries({ queryKey: workspaceKeys.list() });
@@ -1113,7 +1113,7 @@ export function useRealtimeSync(
       drop: () => client.drop(),
     });
 
-    const refreshMap: Record<string, () => void> = {
+    const refreshMap = withLabrastroRealtimeRefreshes(qc, {
       // Agent and squad members-status queries refresh through the coalesced
       // refresh in onAny.
       member: () => {
@@ -1472,6 +1472,7 @@ export function useRealtimeSync(
       (client, id) => markForCoalescedRefresh(client, id, [squadMemberStatusQueryFilter(id)]),
     );
     const unsubAny = ws.onAny((msg) => {
+      if (handleLabrastroMessage(msg)) return;
       const currentWsId = getCurrentWsId();
       if (currentWsId && showsUnnamedAgent(qc, currentWsId, msg.type, msg.payload)) {
         markForCoalescedRefresh(qc, currentWsId, [{ queryKey: workspaceKeys.agentNames(currentWsId) }]);

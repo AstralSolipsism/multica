@@ -126,7 +126,8 @@ export type WSEventType =
   | "pull_request:updated"
   | "pull_request:unlinked"
   | "environment:changed"
-  | "wakeup:changed";
+  | "wakeup:changed"
+  | LabrastroWSEventType;
 
 export interface WSMessage<T = unknown> {
   type: WSEventType;

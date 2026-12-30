@@ -369,7 +369,7 @@ describe("inbox:new list refresh (MUL-12286)", () => {
     inFlight = 0;
     resetCounts();
     setApiInstance({
-      listInbox: async (signal?: AbortSignal) => {
+      listInbox: async ({ signal }: { signal: AbortSignal }) => {
         const wsId = activeWs;
         started[wsId] = (started[wsId] ?? 0) + 1;
         maxInFlight = Math.max(maxInFlight, ++inFlight);

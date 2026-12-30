@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, renderHook, waitFor } from "@testing-library/react";
+import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -73,11 +73,18 @@ function render(initial: { ws?: WSClient; isGuest?: boolean } = {}) {
 }
 
 beforeEach(() => {
+  vi.stubGlobal("requestIdleCallback", (callback: () => void) => {
+    callback();
+    return 1;
+  });
+  vi.stubGlobal("cancelIdleCallback", vi.fn());
   setVisibility("visible");
   vi.clearAllMocks();
 });
 
 afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
   setVisibility("visible");
 });
 

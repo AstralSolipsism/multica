@@ -1,6 +1,6 @@
 {
   "name": "@multica/desktop",
-  "productName": "Multica",
+  "productName": "Labrastro",
   "version": "0.19.1",
   "private": true,
   "description": "Labrastro Desktop — native desktop client for the Labrastro platform.",
@@ -47,6 +47,7 @@
     "@dnd-kit/utilities": "catalog:",
     "@electron-toolkit/preload": "^3.0.2",
     "@electron-toolkit/tsconfig": "^2.0.0",
+    "@electron/asar": "^3.4.1",
     "@fontsource-variable/geist-mono": "^5.3.0",
     "@fontsource-variable/inter": "catalog:",
     "@fontsource-variable/jetbrains-mono": "^5.3.0",
@@ -67,6 +68,7 @@
     "@types/react-dom": "catalog:",
     "@typescript/native": "catalog:",
     "@vitejs/plugin-react": "^5.1.1",
+    "app-builder-bin": "5.0.0-alpha.12",
     "electron": "44.13.1",
     "electron-builder": "^26.0.12",
     "electron-vite": "^6.0.0",
@@ -84,6 +86,7 @@
     "tw-animate-css": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:",
+    "yargs": "^17.7.2",
     "zustand": "catalog:"
   }
 }

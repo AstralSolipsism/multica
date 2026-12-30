@@ -7,6 +7,7 @@ import {
   type QueryClient,
 } from "@tanstack/react-query";
 import { api, ApiError } from "../api";
+import type { IssueGraphRequest } from "../api/issue-graph-schemas";
 import { cacheIssueLabels } from "../labels/queries";
 import { useOptionalWS, type WSStatus } from "../realtime/context";
 import type {

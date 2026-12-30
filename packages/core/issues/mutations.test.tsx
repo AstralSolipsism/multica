@@ -1766,7 +1766,7 @@ describe("useDismissCommentQuestion", () => {
       });
     });
 
-    await waitFor(() => expect(listInbox).toHaveBeenCalledWith(expect.any(AbortSignal), { fresh: true }));
+    await waitFor(() => expect(listInbox).toHaveBeenCalledWith({ view: "grouped", signal: expect.any(AbortSignal) }, { fresh: true }));
   });
 
   it("refetches the timeline when the response could not be read", async () => {

@@ -28,8 +28,8 @@ export function inboxListOptions(wsId: string) {
     queryKey: inboxKeys.list(wsId),
     queryFn: ({ signal, client }) =>
       isInboxReadFresh(client, wsId)
-        ? api.listInbox(signal, { fresh: true })
-        : api.listInbox(signal),
+        ? api.listInbox({ view: "grouped", signal }, { fresh: true })
+        : api.listInbox({ view: "grouped", signal }),
   });
 }
 

@@ -322,6 +322,8 @@ export function createLabrastroRealtimeMessageHandler(
       const payload = msg.payload as {
         item_id?: string; workspace_id?: string;
       };
+      // New issue-wide reads omit issue_id and use the shared coalesced refresh.
+      if (msg.type === "inbox:read" && !("issue_id" in payload)) return false;
       const wsId = payload.workspace_id ?? getCurrentWsId();
       if (wsId && payload.item_id) {
         void onInboxReadState(qc, wsId, payload.item_id, msg.type === "inbox:read");
@@ -331,7 +333,7 @@ export function createLabrastroRealtimeMessageHandler(
       void onInboxSummaryInvalidate(qc);
       return true;
     }
-    if (msg.type === "agent:status") {
+    if (msg.type === "agent:status" && !(msg.payload as AgentStatusPayload)?.status_only) {
       const wsId = getCurrentWsId();
       if (wsId && applyAgentStatusPatch(qc, wsId, msg.payload)) {
         scheduleWorkingAgentRefresh(wsId);

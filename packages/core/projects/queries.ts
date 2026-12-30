@@ -1,5 +1,6 @@
 import { infiniteQueryOptions, queryOptions, type QueryClient } from "@tanstack/react-query";
 import { api } from "../api";
+import { engineeringProjectKeys } from "./engineering-query-keys";
 import { useRecentContextStore } from "../chat/recent-context-store";
 import type { ListProjectsResponse } from "../types";
 import { isProjectRefused } from "./retry";

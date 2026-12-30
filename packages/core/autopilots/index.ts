@@ -19,7 +19,7 @@ export {
   useRotateAutopilotTriggerWebhookToken,
   useReplayAutopilotDelivery,
 } from "./mutations";
-export { buildAutopilotWebhookUrl, maskAutopilotWebhookUrl } from "./webhook";
+export { buildAutopilotWebhookUrl, maskAutopilotWebhookUrl, mergeWebhookFilterSuggestion } from "./webhook";
 export {
   AUTOMATION_QUIET_HOURS_KEY,
   AUTOMATION_SILENT_ON_SELF_HANDLED_KEY,

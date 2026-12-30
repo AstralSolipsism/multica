@@ -82,7 +82,9 @@ export function useUpdateIssueViewPreference(wsId: string, scope: IssueViewPrefe
     // write names its own workspace rather than inherit the current one.
     mutationFn: ({ prefs, changedKeys, workspaceSlug }: PreferenceWrite) =>
       api.putIssueViewPreference({ ...scope, prefs, changed_keys: changedKeys }, workspaceSlug),
-    onMutate: async ({ prefs, workspaceId }) => {
+    onMutate: async (write) => {
+      const { workspaceId, update, loadDefault } = write;
+      if (update) await queryClient.ensureQueryData(issueViewPreferenceOptions(workspaceId, scope));
       const key = issueViewPrefKeys.scope(workspaceId, scope);
       await queryClient.cancelQueries({ queryKey: key });
       let previous = queryClient.getQueryData<IssueViewPreference>(key);
@@ -92,7 +94,10 @@ export function useUpdateIssueViewPreference(wsId: string, scope: IssueViewPrefe
         // Other actions may have applied or rolled back while the defaults loaded.
         previous = queryClient.getQueryData<IssueViewPreference>(key);
       }
-      if (update) write.prefs = update(previous?.updated_at ? previous.prefs : fallback);
+      if (update) {
+        write.prefs = update(previous?.updated_at ? previous.prefs : fallback);
+        write.changedKeys = changedPreferenceKeys(previous?.prefs ?? {}, write.prefs);
+      }
       const optimistic: IssueViewPreference = {
         scope_type: scope.scope_type,
         scope_id: scope.scope_id ?? null,
@@ -118,10 +123,14 @@ export function useUpdateIssueViewPreference(wsId: string, scope: IssueViewPrefe
     },
   });
   return useCallback(
-    (prefs: IssueViewPreferenceDoc, base?: IssueViewPreferenceDoc): Promise<void> => {
+    (change: IssueViewPreferenceDoc | PreferenceUpdate,
+     base?: IssueViewPreferenceDoc | PreferenceWrite["loadDefault"]): Promise<void> => {
+      const prefs = typeof change === "function" ? {} : change;
       const key = issueViewPrefKeys.scope(wsId, scope);
-      const from = base ?? queryClient.getQueryData<IssueViewPreference>(key)?.prefs ?? {};
+      const from = (typeof base === "function" ? undefined : base) ?? queryClient.getQueryData<IssueViewPreference>(key)?.prefs ?? {};
       return mutateAsync({
+        update: typeof change === "function" ? change : undefined,
+        loadDefault: typeof base === "function" ? base : undefined,
         prefs,
         changedKeys: changedPreferenceKeys(from, prefs),
         workspaceId: wsId,

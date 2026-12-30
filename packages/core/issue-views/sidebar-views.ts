@@ -130,8 +130,18 @@ export function useSidebarViews(wsId: string, userId: string | undefined, enable
 
   const qc = useQueryClient();
   const write = useCallback(
-    async (next: string[]) => {
-      if (ready) await save({ hidden: [], order: next });
+    (update: (order: string[]) => string[]) => {
+      return save(
+        (saved) => ({ hidden: [], order: update(migrateSidebarViewOrder(saved!.order)) }),
+        async () => {
+          const [allViews, allPins] = await Promise.all([
+            qc.ensureQueryData(issueViewEverywhereOptions(wsId)),
+            userId ? qc.ensureQueryData(pinListOptions(wsId, userId)) : EMPTY_PINS,
+          ]);
+          const pinned = allPins.filter((pin) => pin.item_type === "view").map((pin) => pin.item_id);
+          return { hidden: [], order: defaultSidebarViewOrder(allViews, userId, pinned) };
+        },
+      );
     },
     [qc, wsId, userId, save],
   );
@@ -143,12 +153,10 @@ export function useSidebarViews(wsId: string, userId: string | undefined, enable
     orderLoading: preferenceQuery.isLoading || viewsQuery.isLoading || pinsQuery.isLoading,
     isStarred: useCallback((id: string) => order.includes(id), [order]),
     star: useCallback((id: string) => {
-      if (!order.includes(id)) void write([...order, id]);
-    }, [order, write]),
-    unstar: useCallback((id: string) => {
-      void write(order.filter((other) => other !== id));
-    }, [order, write]),
-    /** Takes the visible items' ids in their new order. Resolves once the write has settled. */
-    reorder: useCallback((visibleIds: string[]) => write(reorderVisibleIds(order, visibleIds)), [order, write]),
+      void write((current) => current.includes(id) ? current : [...current, id]);
+    }, [write]),
+    unstar: useCallback((id: string) => { void write((current) => current.filter((other) => other !== id)); }, [write]),
+    /** Takes the visible items' ids in their new order. */
+    reorder: useCallback((visibleIds: string[]) => write((current) => reorderVisibleIds(current, visibleIds)), [write]),
   };
 }

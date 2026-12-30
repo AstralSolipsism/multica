@@ -45,10 +45,10 @@
     },
 
     "apps/desktop": {
-      // bundle-cli.node-test.mjs runs by hand with node --test.
       // test/electron-guard.ts is an alias target in vitest.config.ts.
       "entry": [
         "eslint.config.mjs",
+        "src/main/*.node-test.mjs",
         "scripts/*.node-test.mjs",
         "test/electron-guard.ts"
       ],

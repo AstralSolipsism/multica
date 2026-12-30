@@ -52,25 +52,41 @@ async function refreshInboxQueries(qc: QueryClient, filters: QueryFilters) {
   await runWithSyncCauses(causes, () => qc.invalidateQueries(filters));
 }
 
-export async function onInboxNew(
-  qc: QueryClient,
-  wsId: string,
-  item: InboxItem,
-) {
-  // Refetch instead of writing the row: the event carries no issue title,
-  // assignee or labels, which the list shows and filters on.
-  //
-  // Both lists: a new notification on an ARCHIVED issue puts that issue back in
-  // the main inbox, which means it must also leave the archived list. The
-  // server owns that split (ListArchivedInboxItems excludes issues with an
-  // active row), so refetching both is what keeps them mutually exclusive.
-  //
-  // The 1.0 sidebar keeps the main list mounted in every window, so the
-  // refetch is coalesced: at most one round per second, none while hidden. The
-  // lists are marked stale at once, so one opened meanwhile loads fresh.
-  const lists = inboxQueriesExceptSnoozed(wsId);
-  void qc.invalidateQueries({ ...lists, refetchType: "none" });
-  markForCoalescedRefresh(qc, wsId, [lists]);
+// A partial patch cannot replace a missing or uncertain snapshot. Also fall
+// back during a refetch: cancelling it could discard an earlier server change.
+export function canPatchInboxList(qc: QueryClient, wsId: string): boolean {
+  const state = qc.getQueryState(inboxKeys.list(wsId));
+  return state?.data !== undefined && state.status === "success" &&
+    !state.isInvalidated && state.fetchStatus === "idle";
+}
+
+export async function onArchivedInboxInvalidate(qc: QueryClient, wsId: string) {
+  await Promise.all([
+    refreshInboxQuery(qc, inboxKeys.archived(wsId)),
+    refreshInboxQuery(qc, inboxKeys.facets(wsId)),
+  ]);
+}
+
+export async function onInboxNew(qc: QueryClient, wsId: string, item: InboxItem) {
+  // Older servers omit issue projections from events. Keep their list fetch
+  // fallback so an incremental insert cannot lose the priority filter field.
+  const complete = !item.issue_id || item.issue_priority !== undefined;
+  const patch = complete && canPatchInboxList(qc, wsId);
+  if (patch) {
+    // Keep real anchor rows: folding their comment_id into the newest row here
+    // loses the anchor's timestamp when events arrive out of order.
+    qc.setQueryData<InboxItem[]>(inboxKeys.list(wsId), (old) =>
+      old && (old.some((row) => row.id === item.id) ? old : [item, ...old]),
+    );
+  }
+  // A new active row hides the entire issue from every archive projection.
+  if (patch) {
+    await onArchivedInboxInvalidate(qc, wsId);
+  } else {
+    const lists = inboxQueriesExceptSnoozed(wsId);
+    void qc.invalidateQueries({ ...lists, refetchType: "none" });
+    markForCoalescedRefresh(qc, wsId, [lists]);
+  }
   // A row that joins a snooze arrives as `inbox:snoozed`, never as this event.
   // So the snoozed list changes only when the row ended a snooze on its issue,
   // which takes that issue off the list.

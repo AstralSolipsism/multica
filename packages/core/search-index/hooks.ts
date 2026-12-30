@@ -42,10 +42,22 @@ export function useLocalSearchIndexSync(
   useEffect(() => {
     if (!userId || !workspaceId || !workspaceSlug) return;
     const index = getLocalSearchIndex();
-    index.attach({ userId, workspaceId, workspaceSlug, issuePrefix });
-    return () => index.detach();
-    // Becoming a guest or a member changes what the server returns without
-    // changing any content. Attaching again syncs, which rebuilds the copy.
+    const idleTimeoutMs = 3_000;
+    let attached = false;
+    const attach = () => {
+      index.attach({ userId, workspaceId, workspaceSlug, issuePrefix });
+      attached = true;
+    };
+    const idleId = typeof window.requestIdleCallback === "function"
+      ? window.requestIdleCallback(attach, { timeout: idleTimeoutMs })
+      : null;
+    const fallbackId = idleId === null ? setTimeout(attach, idleTimeoutMs) : null;
+
+    return () => {
+      if (idleId !== null) window.cancelIdleCallback(idleId);
+      if (fallbackId !== null) clearTimeout(fallbackId);
+      if (attached) index.detach();
+    };
   }, [userId, workspaceId, workspaceSlug, issuePrefix, isGuest]);
 
   // Membership is the only access boundary, so the workspace list says which

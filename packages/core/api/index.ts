@@ -35,6 +35,9 @@ export type {
   UpdateQuotaSourceInput,
 } from "./schemas";
 export { parseWithFallback, setSchemaLogger } from "./schema";
+export { IssueGraphSchema, issueGraphReadiness } from "./issue-graph-schemas";
+export type { IssueGraph, IssueGraphNode, IssueGraphWeakEdge, IssueGraphRequest } from "./issue-graph-schemas";
+export * from "./labrastro-engineering-exports";
 export type { ProjectChatActivity } from "./schemas";
 export type { ParseOptions } from "./schema";
 export {

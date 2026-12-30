@@ -5,6 +5,7 @@ import { useLocalSearchIndexSync } from "./hooks";
 
 const mocks = vi.hoisted(() => ({
   attach: vi.fn(),
+  setPageState: vi.fn(),
   detach: vi.fn(),
   prune: vi.fn(),
   poke: vi.fn(),
@@ -39,7 +40,7 @@ describe("useLocalSearchIndexSync", () => {
     vi.stubGlobal("cancelIdleCallback", vi.fn());
 
     const { unmount } = renderHook(() =>
-      useLocalSearchIndexSync(null, "user-1", "ws-1", "workspace"),
+      useLocalSearchIndexSync(null, "user-1", "ws-1", "workspace", false),
     );
     expect(mocks.attach).not.toHaveBeenCalled();
 
@@ -58,7 +59,7 @@ describe("useLocalSearchIndexSync", () => {
     vi.stubGlobal("requestIdleCallback", undefined);
     vi.useFakeTimers();
 
-    renderHook(() => useLocalSearchIndexSync(null, "user-1", "ws-1", "workspace"));
+    renderHook(() => useLocalSearchIndexSync(null, "user-1", "ws-1", "workspace", false));
     expect(mocks.attach).not.toHaveBeenCalled();
 
     act(() => {
@@ -78,7 +79,7 @@ describe("useLocalSearchIndexSync", () => {
     vi.stubGlobal("cancelIdleCallback", cancelIdleCallback);
 
     const { unmount } = renderHook(() =>
-      useLocalSearchIndexSync(null, "user-1", "ws-1", "workspace"),
+      useLocalSearchIndexSync(null, "user-1", "ws-1", "workspace", false),
     );
     unmount();
 
