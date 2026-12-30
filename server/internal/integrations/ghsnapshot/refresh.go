@@ -657,6 +657,14 @@ func (m *Manager) applySnapshot(ctx context.Context, prID pgtype.UUID, snap *PRS
 	return applyChanged, nil
 }
 
+// Attempts order checks within a run, including retries with a new check ID.
+func olderReport(next, old *clauses.TestRun) bool {
+	if old.RunID != 0 && next.RunID == old.RunID {
+		return next.Attempt < old.Attempt
+	}
+	return next.CheckID < old.CheckID
+}
+
 // First sight of a completed job never creates a pin. A pending attempt
 // may freeze once. On completion only still-applicable pins survive.
 func (m *Manager) pinReports(ctx context.Context, q *db.Queries, ws, pr pgtype.UUID, stored []db.ListGitHubPRCheckRunsForCompareRow, snap *PRSnapshot) (bool, error) {
@@ -685,14 +693,10 @@ func (m *Manager) pinReports(ctx context.Context, q *db.Queries, ws, pr pgtype.U
 			if err := json.Unmarshal([]byte(row.Execution), &old); err != nil {
 				return false, err
 			}
-			// An older check can coexist with a newer one in the same
-			// response. Only reject a regression that loses its successor.
-			regressed := next.CheckID > 0 && old.CheckID > next.CheckID
-			if old.RunID != 0 && old.RunID == next.RunID {
-				regressed = old.Attempt > next.Attempt
-			}
-			if regressed && !slices.ContainsFunc(snap.Contexts, func(other CheckContext) bool {
-				return other.report != nil && other.report.CheckID == old.CheckID && other.report.Attempt >= old.Attempt
+			// A failed check can remain beside its successor. Discard the
+			// snapshot only if the same job has lost the newer result.
+			if next.CheckID > 0 && olderReport(&next, &old) && !slices.ContainsFunc(snap.Contexts, func(other CheckContext) bool {
+				return other.Name == c.Name && other.report != nil && !olderReport(other.report, &old)
 			}) {
 				return false, nil
 			}

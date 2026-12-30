@@ -40,8 +40,8 @@ func decodeReport(raw []byte, format string) (caseReport, error) {
 		if err != nil {
 			return report, err
 		}
-		defer f.Close()
 		data, err := io.ReadAll(io.LimitReader(f, 8<<20+1))
+		f.Close()
 		if err != nil || len(data) > 8<<20 {
 			return report, invalid
 		}

@@ -18,6 +18,10 @@ func TestPatchEvidenceCoverage(t *testing.T) {
 	if ok, e := reviews.TestsPassed(p, true); ok || e[0].Accepted || e[0].Reason != "missing_execution" {
 		t.Fatal("name alone", e)
 	}
+	p.Checks[0].Report = &TestRun{Reason: "contents_read_unavailable"}
+	if ok, e := reviews.TestsPassed(p, true); ok || e[0].Reason != "contents_read_unavailable" {
+		t.Fatal("missing installation permission", e)
+	}
 	report := &TestRun{RunIdentity: RunIdentity{1, 1, 2, "commit", map[string]string{"go": "1.27"}, "artifact", now.Add(-time.Second)}}
 	p.Checks[0].Report = report
 	for _, c := range scope {

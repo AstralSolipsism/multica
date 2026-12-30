@@ -47,7 +47,9 @@ export function TestEvidenceList({ wsId, issue, patches }: Location & { patches:
           <code className="text-micro text-muted-foreground" title={`${p.base_sha} → ${p.head_sha}`}>#{p.number} · {p.head_sha.slice(0, 8)}</code>
         </div>
         {e.source === "ci" ? <>
-          <p>{e.component_fqn} · <code>{e.test || e.clause_ref}</code></p>
+          {(e.component_fqn || e.test || e.clause_ref) && <p>
+            {e.component_fqn}{e.component_fqn && (e.test || e.clause_ref) && " · "}<code>{e.test || e.clause_ref}</code>
+          </p>}
           {e.execution && <>
             <code className="block text-micro">{e.execution.case_id} · {e.execution.result}</code>
             <div className="flex flex-wrap gap-x-2 text-micro text-muted-foreground">

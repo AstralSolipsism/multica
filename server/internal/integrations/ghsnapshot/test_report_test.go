@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/multica-ai/multica/server/internal/engineering/clauses"
@@ -18,7 +19,26 @@ import (
 const collectorJob = "suite"
 const collectorWorkflow = ".github/workflows/ci.yml"
 
-var testSource = reportSource{Workflow: collectorWorkflow, Artifact: "cases", Format: "go", Files: []string{"scripts/test-go-evidence.go", ".github/workflows/actions.lock"}, Prefixes: []string{"x_test.go::"}}
+var testSource = reportSource{Workflow: collectorWorkflow, Artifact: "cases", Format: "go", Target: "linux/amd64", Files: []string{"scripts/test-go-evidence.go", ".github/workflows/actions.lock"}, Prefixes: []string{"x_test.go::"}}
+
+func reportArchive(t *testing.T, files map[string]string) []byte {
+	t.Helper()
+	var buf bytes.Buffer
+	z := zip.NewWriter(&buf)
+	for name, content := range files {
+		f, err := z.Create(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := fmt.Fprint(f, content); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := z.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return buf.Bytes()
+}
 
 func TestCollectorProvenance(t *testing.T) {
 	sha := strings.Repeat("a", 40)
@@ -27,18 +47,17 @@ func TestCollectorProvenance(t *testing.T) {
 	pr.Head.SHA, pr.Base.SHA, pr.Base.Ref, pr.MergeCommit = "h", "b", "main", sha
 	check := restCheckRun{Name: collectorJob, ID: 7, Status: "completed", Conclusion: "success"}
 	check.CheckSuite.ID = 3
-	var buf bytes.Buffer
-	z := zip.NewWriter(&buf)
-	f, err := z.Create("cases.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	fmt.Fprintf(f, `{"pr":"2","run_id":"9","attempt":"1","commit_sha":%q,"head_sha":"h","base_sha":"b","environment":{"toolchain":"go","target":"linux/amd64"},"cases":[{"test":"x_test.go::TestX","case_id":"p::TestX"}]}`, sha)
-	if err := z.Close(); err != nil {
-		t.Fatal(err)
-	}
+	archive := reportArchive(t, map[string]string{"cases.json": fmt.Sprintf(`{
+		"pr":"2","run_id":"9","attempt":"1","commit_sha":%q,"head_sha":"h","base_sha":"b",
+		"environment":{"toolchain":"go","target":"linux/amd64"},
+		"cases":[
+			{"test":"x_test.go::TestX","case_id":"p::TestX","started_at":"2025-12-31T23:59:59Z","finished_at":"2026-01-01T00:00:10.999Z","result":"pass"},
+			{"test":"x_test.go::TestLate","case_id":"p::TestLate","started_at":"2025-12-31T23:59:59Z","finished_at":"2026-01-01T00:00:11Z","result":"pass"},
+			{"test":"x.go::TestX","case_id":"p::TestX","result":"pass"}
+		]}`, sha)})
 	for _, tc := range []struct{ name, want string }{
 		{"trusted", ""},
+		{"wrong target", "invalid_report"},
 		{"no actions", "actions_read_unavailable"},
 		{"no contents", "contents_read_unavailable"},
 		{"other branch", "unverified_workflow"},
@@ -55,9 +74,12 @@ func TestCollectorProvenance(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			perms := map[string]string{"actions": "read", "contents": "read"}
 			pull := pr
+			source := testSource
 			runID, checkID, attempt, parent := 9, 7, 1, "b"
 			jobStatus := http.StatusOK
 			switch tc.name {
+			case "wrong target":
+				source.Target = "linux/arm64"
 			case "rate limited":
 				jobStatus = http.StatusTooManyRequests
 			case "job forbidden":
@@ -105,7 +127,7 @@ func TestCollectorProvenance(t *testing.T) {
 					}
 					fmt.Fprintf(w, `{"total_count":1,"artifacts":[{"id":42,"name":"cases-9-1","created_at":%q}]}`, created)
 				case "/actions/artifacts/42/zip":
-					w.Write(buf.Bytes())
+					w.Write(archive)
 				case "/git/commits/" + sha:
 					fmt.Fprintf(w, `{"sha":%q,"parents":[{"sha":%q},{"sha":"h"}]}`, sha, parent)
 				case "/contents/" + collectorWorkflow, "/contents/scripts/test-go-evidence.go", "/contents/.github/workflows/actions.lock":
@@ -119,7 +141,7 @@ func TestCollectorProvenance(t *testing.T) {
 				}
 			})
 			defer srv.Close()
-			got, err := newTestClient(t, srv.URL).testReport(t.Context(), 1, "/repos/o/r", 2, pull, check, testSource)
+			got, err := newTestClient(t, srv.URL).testReport(t.Context(), 1, "/repos/o/r", 2, pull, check, source)
 			if tc.want == "rate_limit" {
 				if _, ok := err.(*RateLimitError); !ok {
 					t.Fatalf("expected installation backoff, got %v", err)
@@ -129,8 +151,12 @@ func TestCollectorProvenance(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if got.Reason != tc.want || (tc.want == "") != (got.ReportRef != "" && len(got.Cases) == 1) {
+			if got.Reason != tc.want || (tc.want == "") != (got.ReportRef != "") {
 				t.Fatal(got)
+			}
+			if tc.want == "" && (len(got.Cases) != 3 || got.Cases[0].CaseID != "p::TestX" || got.Cases[0].Result != "pass" ||
+				got.Cases[1].Result != "invalid" || got.Cases[2].CaseID != "") {
+				t.Fatal(got.Cases)
 			}
 		})
 	}
@@ -262,55 +288,123 @@ func (s reportScope) EngineeringPRIssues(context.Context, db.EngineeringPRIssues
 }
 
 func TestSnapshotReportScope(t *testing.T) {
-	calls := 0
-	srv := snapshotServerWithPermissions(t, map[string]string{"actions": "read", "contents": "read", "checks": "read", "statuses": "read", "pull_requests": "read"}, func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case "/repos/o/r/pulls/5":
-			fmt.Fprint(w, `{"base":{"sha":"target","ref":"main","repo":{"default_branch":"main"}},"head":{"sha":"sha1"},"mergeable":true,"mergeable_state":"clean"}`)
-		case "/repos/o/r/commits/sha1/check-runs":
-			fmt.Fprintf(w, `{"total_count":1,"check_runs":[{"id":7,"head_sha":"sha1","name":%q,"app":{"slug":%q},"status":"completed","conclusion":"success"}]}`, collectorJob, actionsAppSlug)
-		case "/repos/o/r/commits/sha1/status":
-			fmt.Fprint(w, `{"total_count":0,"statuses":[]}`)
-		case "/repos/o/r/contents/.github/test-evidence.json":
-			if r.URL.Query().Get("ref") != "target" {
-				t.Error("configuration from patch")
-			}
-			content, _ := json.Marshal(map[string]reportSource{collectorJob: testSource})
-			json.NewEncoder(w).Encode(map[string]any{"type": "file", "content": content})
-		case "/repos/o/r/actions/jobs/7":
-			calls++
-			w.WriteHeader(403)
-		default:
-			t.Errorf("unexpected %s", r.URL.Path)
-		}
-	})
-	defer srv.Close()
-	client := newTestClient(t, srv.URL)
 	var id pgtype.UUID
-	for n, scope := range []reportScope{nil, {id}} {
-		snap, err := fetchPRSnapshot(t.Context(), client, 1, "o", "r", 5, scope)
-		if err != nil || calls != n || len(snap.Contexts) != 1 || (snap.Contexts[0].report != nil) != (n == 1) {
-			t.Fatal(err, calls, snap)
-		}
-		m := Manager{TestPins: func(context.Context, *db.Queries, pgtype.UUID, pgtype.UUID) ([]clauses.TestPin, error) {
-			return nil, nil
-		}}
-		if ok, err := m.pinReports(t.Context(), nil, id, id, nil, snap); err != nil || !ok || snap.Contexts[0].execution != "" {
-			t.Fatal(err, snap)
-		}
+	for _, tc := range []struct {
+		name   string
+		scope  reportScope
+		reason string
+	}{
+		{"unlinked", nil, ""},
+		{"linked", reportScope{id}, "report_access_denied"},
+		{"invalid config", reportScope{id}, ""},
+		{"no contents", reportScope{id}, "contents_read_unavailable"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			perms := map[string]string{"actions": "read", "contents": "read", "checks": "read", "statuses": "read", "pull_requests": "read"}
+			if tc.name == "no contents" {
+				delete(perms, "contents")
+			}
+			srv := snapshotServerWithPermissions(t, perms, func(w http.ResponseWriter, r *http.Request) {
+				switch r.URL.Path {
+				case "/repos/o/r/pulls/5":
+					fmt.Fprint(w, `{"base":{"sha":"target","ref":"main","repo":{"default_branch":"main"}},"head":{"sha":"sha1"},"mergeable":true,"mergeable_state":"clean"}`)
+				case "/repos/o/r/commits/sha1/check-runs":
+					fmt.Fprintf(w, `{"total_count":1,"check_runs":[{"id":7,"head_sha":"sha1","name":%q,"app":{"slug":%q},"status":"completed","conclusion":"success"}]}`, collectorJob, actionsAppSlug)
+				case "/repos/o/r/commits/sha1/status":
+					fmt.Fprint(w, `{"total_count":0,"statuses":[]}`)
+				case "/repos/o/r/contents/.github/test-evidence.json":
+					if r.URL.Query().Get("ref") != "target" || tc.scope == nil || tc.name == "no contents" {
+						t.Error("unexpected configuration request", r.URL)
+					}
+					source := testSource
+					if tc.name == "invalid config" {
+						source.Format = "unsupported"
+					}
+					content, _ := json.Marshal(map[string]reportSource{collectorJob: source})
+					json.NewEncoder(w).Encode(map[string]any{"type": "file", "content": content})
+				case "/repos/o/r/actions/jobs/7":
+					if tc.name != "linked" {
+						t.Error("unexpected job request", r.URL)
+					}
+					w.WriteHeader(403)
+				default:
+					t.Errorf("unexpected %s", r.URL.Path)
+				}
+			})
+			defer srv.Close()
+			client := newTestClient(t, srv.URL)
+			snap, err := fetchPRSnapshot(t.Context(), client, 1, "o", "r", 5, tc.scope)
+			if err != nil || len(snap.Contexts) != 1 || snap.Contexts[0].Conclusion != "success" {
+				t.Fatal(err, snap)
+			}
+			if r := snap.Contexts[0].report; (r == nil) != (tc.reason == "") || r != nil && r.Reason != tc.reason {
+				t.Fatal(r)
+			}
+			m := Manager{TestPins: func(context.Context, *db.Queries, pgtype.UUID, pgtype.UUID) ([]clauses.TestPin, error) {
+				return nil, nil
+			}}
+			if ok, err := m.pinReports(t.Context(), nil, id, id, nil, snap); err != nil || !ok || snap.Contexts[0].execution != "" {
+				t.Fatal(err, snap)
+			}
+		})
 	}
 }
 
 func TestNextestCases(t *testing.T) {
-	cases, err := nextestCases([]byte(`<testsuites>
+	archive := reportArchive(t, map[string]string{
+		"cases.json": `{"cases":[{"test":"forged","case_id":"forged","result":"pass"}]}`,
+		"junit.xml": `<testsuites>
  <testsuite name="shop::orders">
   <testcase name="invoice::window" classname="shop::orders" timestamp="2026-01-02T03:04:05Z" time="0.125"/>
   <testcase name="refund::window" classname="shop::orders"><skipped/></testcase>
  </testsuite>
- <testsuite name="shop"><testcase name="invoice::window" classname="shop"><failure/></testcase></testsuite>
- </testsuites>`))
-	if err != nil || len(cases) != 3 || cases[0].Test != "shop::orders/invoice::window" || cases[0].Result != "pass" ||
-		cases[0].Finished.Sub(cases[0].Started).Milliseconds() != 125 || cases[1].Result != "skip" || cases[2].Test != "shop/invoice::window" || cases[2].Result != "fail" {
+ <testsuite name="shop"><testcase name="invoice::window" classname="shop"><failure/></testcase>
+  <testcase name="wrong::binary" classname="shop::orders"/>
+ </testsuite>
+ </testsuites>`,
+	})
+	report, err := decodeReport(archive, "nextest")
+	cases := report.Cases
+	if err != nil || len(cases) != 4 || cases[0].CaseID != cases[0].Test || cases[0].Test != "shop::orders/invoice::window" || cases[0].Result != "pass" ||
+		cases[0].Finished.Sub(cases[0].Started).Milliseconds() != 125 || cases[1].Result != "skip" || cases[2].Test != "shop/invoice::window" || cases[2].Result != "fail" || cases[3].CaseID != "" {
 		t.Fatal(err, cases)
+	}
+}
+
+func TestRetryWithCoexistingRuns(t *testing.T) {
+	m := Manager{now: time.Now, TestPins: func(context.Context, *db.Queries, pgtype.UUID, pgtype.UUID) ([]clauses.TestPin, error) {
+		return []clauses.TestPin{{Head: "h", Digest: "current"}}, nil
+	}}
+	var id pgtype.UUID
+	job := func(run, attempt, check int64) CheckContext {
+		return CheckContext{Name: collectorJob, Status: "queued", report: &clauses.TestRun{
+			RunIdentity: clauses.RunIdentity{RunID: run, Attempt: attempt, CheckID: check, Commit: "merge"}, Reason: "check_not_passed",
+		}}
+	}
+	failed := job(100, 1, 10)
+	failed.Status, failed.Conclusion = "completed", "failure"
+	sibling := job(102, 1, 50)
+	sibling.Name = "other"
+	for _, older := range []CheckContext{failed, job(101, 1, 11)} {
+		previous := []db.ListGitHubPRCheckRunsForCompareRow{}
+		for _, c := range []CheckContext{older, job(101, 2, 20)} {
+			data, err := json.Marshal(c.report)
+			if err != nil {
+				t.Fatal(err)
+			}
+			previous = append(previous, db.ListGitHubPRCheckRunsForCompareRow{Name: c.Name, Status: c.Status, HeadSha: "h", Execution: string(data)})
+		}
+		snap := &PRSnapshot{HeadSHA: "h", BaseSHA: "b", Contexts: []CheckContext{older, sibling}}
+		if ok, err := m.pinReports(t.Context(), nil, id, id, previous, snap); err != nil || ok {
+			t.Fatal("unrelated job hid a regression", ok, err)
+		}
+		snap.Contexts = append(snap.Contexts, job(101, 3, 30))
+		if ok, err := m.pinReports(t.Context(), nil, id, id, previous, snap); err != nil || !ok {
+			t.Fatalf("retry dropped alongside run %d: %v", older.report.RunID, err)
+		}
+		var retry clauses.TestRun
+		if err := json.Unmarshal([]byte(snap.Contexts[2].execution), &retry); err != nil || retry.Attempt != 3 || retry.FrozenAt.IsZero() || len(retry.Pins) != 1 || retry.Pins[0].Digest != "current" {
+			t.Fatal(retry, err)
+		}
 	}
 }
