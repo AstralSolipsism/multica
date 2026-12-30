@@ -34,7 +34,7 @@ const requireThat = (condition, message) => { if (!condition) throw new Error(me
 const BACKEND_COMMANDS = ["server", "multica", "migrate", "maintenance", "backfill_task_usage_hourly", "backfill_codex_usage_cache"];
 const VERSION_CHECKED = ["server", "migrate", "backfill_task_usage_hourly", "backfill_codex_usage_cache"];
 // Files the source Dockerfile ships besides migrations and notices.
-export const SOURCE_BINARIES = ["server", "multica", "migrate", "maintenance", "backfill_task_usage_hourly", "backfill_codex_usage_cache", "agent_secrets", "rekey_secrets", "go-build-info.txt"];
+export const SOURCE_BINARIES = ["server", "multica", "migrate", "maintenance", "backfill_task_usage_hourly", "backfill_codex_usage_cache", "agent_secrets", "rekey_secrets", "reset_two_factor", "go-build-info.txt"];
 // File set the backend archive ships per build-backend.py's exact member check.
 const ARCHIVE_BINARIES = [...BACKEND_COMMANDS, "build-info.json", "expected-migrations.txt"];
 // Notice files the web image ships at their repository paths. EE
@@ -97,6 +97,8 @@ export function backendArchiveDockerfile(identity, pins) {
 # SHA-256-verified backend candidate archive without recompiling Go.
 # Runtime-stage pins are read from the source Dockerfile (runtimePins()).
 FROM ${pins.c4Base} AS c4
+ARG NPM_REGISTRY=https://registry.npmjs.org
+ENV npm_config_registry=$NPM_REGISTRY
 WORKDIR /app
 COPY server/package*.json ./
 RUN npm ci --ignore-scripts --omit=dev
