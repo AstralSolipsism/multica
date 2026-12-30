@@ -24,17 +24,17 @@ const turn: WikiTurn = { id: "t", question: "What changes?", answer: answer(disc
 const theory = { ...turn, id: "other", answer: answer({ ...discussion, sources: ["Review"],
   question: "Wake again?", check_ids: [], scenarios: [{ id: "wave", label: "Second batch", source: "discussion_only", values: ["0", "1"] }] }) };
 
-function setup({ finished = false, scene = "investigation", source = request, turns = [turn, theory], canConfirm = !finished }: {
-  finished?: boolean; scene?: string; source?: ImpactRequest; turns?: WikiTurn[]; canConfirm?: boolean;
+function setup({ scene = "investigation", source = request, turns = [turn, theory], phase = "pending_confirmation" }: {
+  scene?: string; source?: ImpactRequest; turns?: WikiTurn[]; phase?: string;
 } = {}) {
   const client = new QueryClient();
   const askWikiAgent = vi.fn(async () => ({ task_id: "task" }));
   const preview = vi.fn(() => <button>Preview</button>);
-  const receipt = { check_id: "check", phase: finished ? "finished" : "pending_confirmation", can_confirm: canConfirm,
+  const finished = phase === "finished";
+  const receipt = { check_id: "check", phase, can_confirm: phase === "pending_confirmation",
     input_sha256: "digest", scene };
   const items = finished ? [{ ...receipt, check_id: "design" }, receipt] : [receipt];
   const listIntentChecks = vi.fn(async () => ({ items }));
-  const confirmIntentCheck = vi.fn(async () => receipt);
   const getIntentCheck = vi.fn(async (_ws: string, _project: string, check_id: string) => {
     const lane = check_id === "design" ? "design" : "implementation";
     const observed = { source: "observed", lane, policy: "wait", status: "in_scope_pass" };
@@ -45,7 +45,7 @@ function setup({ finished = false, scene = "investigation", source = request, tu
         { id: "previous", attempt: 1, findings: [{ ...observed, policy: "now" }] },
       ] : [] };
   });
-  setApiInstance({ askWikiAgent, listIntentChecks, getIntentCheck, confirmIntentCheck,
+  setApiInstance({ askWikiAgent, listIntentChecks, getIntentCheck,
     getWikiC4Components: async () => ({ items: [{ fqn: "shop.orders", clauses: [
       { page_slug: "rules", section_anchor: "BR-4", clause_id: "clause" },
     ] }] }),
@@ -59,7 +59,7 @@ function setup({ finished = false, scene = "investigation", source = request, tu
     </QueryClientProvider>;
   const { rerender } = renderWithI18n(view(1));
   return { update: (...args: Parameters<typeof view>) => rerender(view(...args)),
-    askWikiAgent, preview, confirmIntentCheck, getIntentCheck, listIntentChecks };
+    askWikiAgent, preview, getIntentCheck, listIntentChecks };
 }
 
 function click(text: string) { fireEvent.click(screen.getByText(text)); }
@@ -72,8 +72,8 @@ function fillCard() {
   return reason!;
 }
 
-it("clears preferences, drafts and old confirmation controls across users and binding epochs", async () => {
-  const { update, confirmIntentCheck } = setup();
+it("clears preferences, drafts and old receipts across users and binding epochs", async () => {
+  const { update } = setup();
   click("Prefer · Wait");
   expect(screen.getByText("Prefer · Wait")).toHaveAttribute("aria-pressed", "true");
   expect(screen.queryByRole("tab")).toBeNull();
@@ -83,9 +83,9 @@ it("clears preferences, drafts and old confirmation controls across users and bi
   click("Propose a lasting contract");
   fireEvent.change(screen.getAllByRole("textbox")[0]!, { target: { value: "Private" } });
   click("3 · Findings");
-  await screen.findByText("Allow once");
+  await screen.findByText("Investigation · Unconfirmed · check");
   update(2);
-  expect(screen.queryByText("Allow once")).toBeNull();
+  expect(screen.queryByText("Investigation · Unconfirmed · check")).toBeNull();
   expect(screen.getByText("Prefer · Wait")).toHaveAttribute("aria-pressed", "false");
   click("Investigate · Rule 4");
   expect(screen.queryByRole("textbox")).toBeNull();
@@ -93,7 +93,6 @@ it("clears preferences, drafts and old confirmation controls across users and bi
   expect(screen.queryByDisplayValue("Private")).toBeNull();
   update(2, true, [], "someone-else");
   expect(screen.queryByRole("textbox")).toBeNull();
-  expect(confirmIntentCheck).not.toHaveBeenCalled();
 });
 
 it("preserves only shared history after unbinding, including when a stale turn is supplied", () => {
@@ -127,13 +126,13 @@ it("isolates discussion-only scenarios from platform records and follow-up", asy
   expect(askWikiAgent).not.toHaveBeenCalled();
 });
 
-it("confirms the displayed input independently of proposals", async () => {
-  const { confirmIntentCheck, askWikiAgent } = setup();
+it("keeps a legacy receipt read-only even if the server advertises confirmation", async () => {
+  const { askWikiAgent } = setup();
   click("View verification evidence");
   click("3 · Findings");
-  fireEvent.click(await screen.findByText("Allow once"));
-  await waitFor(() => expect(confirmIntentCheck).toHaveBeenCalledWith("ws", "shop", "check",
-    { action: "approve", input_sha256: "digest" }));
+  await screen.findByText("Read-only history. Start a new check to verify again.");
+  expect(screen.queryByText("Allow once")).toBeNull();
+  expect(screen.queryByText("Deny")).toBeNull();
   expect(askWikiAgent).not.toHaveBeenCalled();
 });
 
@@ -159,7 +158,7 @@ it("waits for a matching task, page, revision and clause after queuing", async (
 });
 
 it("uses only the latest observed implementation across design and replay checks", async () => {
-  const { getIntentCheck } = setup({ finished: true, turns: [
+  const { getIntentCheck } = setup({ phase: "finished", turns: [
     { ...turn, answer: answer({ ...discussion, check_ids: ["design", "check"] }) }, theory,
   ] });
   await screen.findByText("● Measured");
@@ -169,15 +168,15 @@ it("uses only the latest observed implementation across design and replay checks
   expect(screen.queryByText("● Measured")).toBeNull();
 });
 
-it("allows an authorized delivery confirmation after unbinding", async () => {
-  const { update, confirmIntentCheck, listIntentChecks } = setup({ scene: "delivery" });
+it("keeps denied delivery history visible after unbinding", async () => {
+  const { update, listIntentChecks } = setup({ scene: "delivery", phase: "denied" });
   update(2, false);
   click("View verification evidence");
   click("3 · Findings");
-  fireEvent.click(await screen.findByText("Deny"));
+  await screen.findByText("Delivery · Denied · check");
+  expect(screen.getByText("Read-only history. Changes to the patch or applicable rules can trigger a new check.")).toBeInTheDocument();
   expect(listIntentChecks).toHaveBeenCalledWith("ws", "shop", { clause_id: "clause" }, expect.anything());
-  await waitFor(() => expect(confirmIntentCheck).toHaveBeenCalledWith("ws", "shop", "check",
-    { action: "deny", input_sha256: "digest" }));
+  expect(screen.queryByText("Allow once")).toBeNull();
 });
 
 it("allows explicit sharing without a check and reports an unsupported session service", async () => {
@@ -229,35 +228,13 @@ it("opens a pending proposal from history after a reload and switches to clause 
   expect(screen.queryByText("Allow once")).toBeNull();
 });
 
-it("shows authorized investigation receipts without an Agent citation or private report", async () => {
-  const { update, confirmIntentCheck, getIntentCheck, listIntentChecks } = setup({ turns: [{ ...turn, answer: "Still investigating" }] });
-  fireEvent.click(await screen.findByText("Awaiting confirmation"));
-  expect(listIntentChecks).toHaveBeenCalledWith("ws", "shop", { clause_id: "clause" }, expect.anything());
-  click("Allow once");
-  await waitFor(() => expect(confirmIntentCheck).toHaveBeenCalledWith("ws", "shop", "check",
-    { action: "approve", input_sha256: "digest" }));
-  expect(getIntentCheck).not.toHaveBeenCalled();
-  update(2, false);
-  click("View verification evidence");
-  click("3 · Findings");
-  await screen.findByText("No platform evidence available.");
-  expect(screen.queryByText("Deny")).toBeNull();
-});
-
-it("keeps an authorized pending check accessible when a structured answer cites no checks", async () => {
+it("does not expose uncited checks through old confirmation permissions", async () => {
   const { getIntentCheck, listIntentChecks } = setup({ turns: [{ ...turn, answer: answer({ ...discussion, check_ids: [] }) }] });
-  fireEvent.click(await screen.findByText("Awaiting confirmation"));
-  expect(screen.getByText("Deny")).toBeEnabled();
-  expect(listIntentChecks).toHaveBeenCalledWith("ws", "shop", { task_id: "t" }, expect.anything());
-  expect(getIntentCheck).not.toHaveBeenCalled();
-});
-
-it("does not expose another investigation without platform confirmation rights", async () => {
-  const { getIntentCheck } = setup({ turns: [], canConfirm: false });
   click("View verification evidence");
   click("3 · Findings");
   await screen.findByText("No platform evidence available.");
-  expect(screen.queryByText("Awaiting confirmation")).toBeNull();
+  expect(listIntentChecks).toHaveBeenCalledWith("ws", "shop", { task_id: "t" }, expect.anything());
+  expect(screen.queryByText("Investigation · Unconfirmed · check")).toBeNull();
   expect(getIntentCheck).not.toHaveBeenCalled();
 });
 

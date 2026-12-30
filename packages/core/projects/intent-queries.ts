@@ -33,6 +33,6 @@ export function intentReportOptions(scope: IntentScope, id: string) {
   return queryOptions({
     queryKey: [...intentKey(scope), "report", id], retry: false, gcTime: 0,
     queryFn: ({ signal }) => api.getIntentCheck(scope.wsId, scope.projectId, id, signal),
-    refetchInterval: q => q.state.data && ["pending_confirmation", "queued", "running"].includes(q.state.data.receipt.phase) ? 5000 : false,
+    refetchInterval: q => q.state.data && ["queued", "running"].includes(q.state.data.receipt.phase) ? 5000 : false,
   });
 }

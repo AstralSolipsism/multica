@@ -35,8 +35,7 @@ const model = z.object({
 const receipt = z.object({
   check_id: text, scene: z.enum(["investigation", "delivery", "unknown"]).catch("unknown"),
   phase: z.enum(["pending_confirmation", "queued", "running", "finished", "denied", "cancelled", "unknown"]).catch("unknown"),
-  input_sha256: text, can_confirm: z.boolean().catch(false),
-  budget: z.object({ scope: z.unknown(), requested: z.unknown(), exceeded: strings }).nullish(),
+  input_sha256: text,
   reason: optionalText, recovery_action: optionalText,
 });
 const page = z.object({ items: list(receipt), next_cursor: optionalText });
@@ -62,35 +61,29 @@ export type IntentReceipt = z.infer<typeof receipt>;
 export type IntentReport = z.infer<typeof report>;
 export type IntentTarget = { page_slug: string; section: string; to_revision: number };
 export type IntentFilter = { clause_id?: string; task_id?: string; issue_id?: string; cursor?: string };
-export type IntentConfirmation = { action: "approve" | "deny"; input_sha256: string };
 
 async function request<T>(client: ApiClient, wsId: string, project: string, path: string, schema: z.ZodType<T>,
-  init: RequestInit) {
+  signal: AbortSignal) {
   const endpoint = `/api/projects/${encodeURIComponent(project)}/baseline/intent-${path}`;
-  const raw = await clientFetch(client, endpoint, { ...init, headers: { "X-Workspace-ID": wsId, "X-Workspace-Slug": "" } });
+  const raw = await clientFetch(client, endpoint, { signal, headers: { "X-Workspace-ID": wsId, "X-Workspace-Slug": "" } });
   return parseRequiredResponse<T>(raw, schema, endpoint);
 }
 
 const methods = {
   getIntentModel(this: ApiClient, wsId: string, project: string, target: IntentTarget, signal: AbortSignal) {
     const params = new URLSearchParams({ page: target.page_slug, section: target.section, revision: String(target.to_revision) });
-    return request(this, wsId, project, `model?${params}`, model, { signal });
+    return request(this, wsId, project, `model?${params}`, model, signal);
   },
   listIntentChecks(this: ApiClient, wsId: string, project: string, filter: IntentFilter, signal: AbortSignal) {
     const params = new URLSearchParams();
     for (const [key, value] of Object.entries(filter)) {
       if (value) params.set(key, value);
     }
-    return request(this, wsId, project, params.size ? "checks?" + params : "checks", page, { signal });
+    return request(this, wsId, project, params.size ? "checks?" + params : "checks", page, signal);
   },
   getIntentCheck(this: ApiClient, wsId: string, project: string, id: string, signal: AbortSignal) {
     return request(this, wsId, project, "checks/" + encodeURIComponent(id),
-      report.refine(r => r.receipt.check_id === id), { signal });
-  },
-  confirmIntentCheck(this: ApiClient, wsId: string, project: string, id: string, input: IntentConfirmation) {
-    return request(this, wsId, project, "checks/" + encodeURIComponent(id) + "/confirm",
-      receipt.refine(r => r.check_id === id && r.input_sha256 === input.input_sha256),
-      { method: "POST", body: JSON.stringify(input) });
+      report.refine(r => r.receipt.check_id === id), signal);
   },
 };
 

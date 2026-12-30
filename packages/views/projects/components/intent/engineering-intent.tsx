@@ -190,8 +190,8 @@ function Turn({ scope, target, bound, leads, proposals, discuss, refresh, previe
   const d = lead?.discussion;
   const theory = !!d && d.scenarios.every(s => s.source === "discussion_only");
   const evidenceScope = { ...scope, turn: theory ? undefined : lead?.id };
-  const evidence = useReceipts(evidenceScope, target, d?.check_ids, bound && !theory, open);
-  const { checks, pending, finished } = evidence;
+  const evidence = useReceipts(evidenceScope, target, d?.check_ids, open);
+  const { checks, finished } = evidence;
   const linked = target ? proposals.filter(p => p.page_slug === target.page_slug && p.section === target.section) : [];
   const history = <ProposalHistory proposals={linked} />;
   const back = theory && <div className="mb-3 space-y-2 rounded-md bg-muted p-3">
@@ -217,9 +217,6 @@ function Turn({ scope, target, bound, leads, proposals, discuss, refresh, previe
     </> : bound && <p className={hint}>{t($ => $.intent.lead)}</p>}
     {checks.isError && <p className={hint}>{t($ => $.intent.unavailable)}
       <Button variant="ghost" size="xs" onClick={() => void checks.refetch()}>{t($ => $.actions.retry)}</Button></p>}
-    {pending && <Button variant="outline" size="sm" onClick={() => { expand(true); select("checks"); }}>
-      {t($ => $.intent.pending_confirmation)}
-    </Button>}
     {task && <ProposalProgress task={task} proposals={linked} target={target} preview={preview} refresh={refresh} />}
     <Collapsible open={open} onOpenChange={expand}>
       <CollapsibleTrigger className="group flex w-full items-center justify-between rounded-lg border p-3 font-medium">

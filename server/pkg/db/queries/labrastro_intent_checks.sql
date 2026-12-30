@@ -45,11 +45,13 @@ WHERE v.workspace_id=$1 AND v.project_id=$2 AND v.id=$3;
 INSERT INTO project_intent_check
 (workspace_id,project_id,request_key,input_sha256,scene,audience,phase,clause_id,issue_id,
  task_id,chat_session_id,binding_epoch,originator_user_id,contract,patch,input,budget)
-VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)
+VALUES ($1,$2,$3,$4,$5,$6,'queued',$7,$8,$9,$10,$11,$12,$13,$14,$15,'{}')
 RETURNING *;
 
 -- name: FindIntentCheck :one
-SELECT * FROM project_intent_check WHERE workspace_id=$1 AND project_id=$2 AND request_key=$3;
+SELECT * FROM project_intent_check
+WHERE workspace_id=$1 AND project_id=$2 AND request_key IN (sqlc.arg(request_key), sqlc.arg(legacy_key))
+ORDER BY request_key=sqlc.arg(request_key) DESC LIMIT 1;
 
 -- name: GetIntentCheck :one
 SELECT * FROM project_intent_check WHERE workspace_id=$1 AND project_id=$2 AND id=$3;
@@ -61,30 +63,23 @@ WHERE c.workspace_id=$1 AND c.project_id=$2
   AND (sqlc.narg(issue_id)::uuid IS NULL OR c.issue_id=sqlc.narg(issue_id))
   AND (sqlc.narg(task_id)::uuid IS NULL OR c.task_id=sqlc.narg(task_id))
   AND (c.audience='project' OR c.originator_user_id=sqlc.narg(viewer)::uuid
-       OR c.task_id=sqlc.narg(turn_id)::uuid OR (sqlc.arg(decider)::boolean AND c.phase='pending_confirmation'))
+       OR c.task_id=sqlc.narg(turn_id)::uuid)
   AND (sqlc.narg(after_id)::uuid IS NULL OR (c.created_at,c.id) <
        (SELECT b.created_at,b.id FROM project_intent_check b WHERE b.workspace_id=$1 AND b.project_id=$2 AND b.id=sqlc.narg(after_id)))
 ORDER BY c.created_at DESC,c.id DESC LIMIT 51;
 
--- name: IntentBudgetUsage :many
--- A pending or denied retry still carries usage from earlier attempts.
-SELECT task_id, budget FROM project_intent_check
-WHERE workspace_id=$1 AND project_id=$2
-  AND ((audience='turn' AND chat_session_id=$3 AND binding_epoch=$4)
-    OR (audience='project' AND issue_id=$5 AND patch=$6
-        AND contract->>'contract_snapshot_sha256'=sqlc.arg(snapshot)::text));
-
 -- name: CancelEngineeringChecks :exec
 -- A delivery may consume a contract from a different project.
 UPDATE project_intent_check
-SET phase='cancelled', budget=budget - 'reserved', updated_at=clock_timestamp()
-WHERE workspace_id=$1 AND phase IN ('pending_confirmation','queued','running')
+SET phase='cancelled', updated_at=clock_timestamp()
+WHERE workspace_id=$1 AND phase IN ('queued','running')
   AND (project_id=$2 OR contract->'obligations' @>
        jsonb_build_array(jsonb_build_object('target_project_id', $2::uuid)));
 
 -- name: SetIntentPhase :one
-UPDATE project_intent_check SET phase=$4,budget=$5,updated_at=clock_timestamp()
+UPDATE project_intent_check SET phase=$4,updated_at=clock_timestamp()
 WHERE workspace_id=$1 AND project_id=$2 AND id=$3 AND phase=sqlc.arg(previous) AND updated_at=sqlc.arg(updated_at)
+  AND phase NOT IN ('pending_confirmation','denied')
 RETURNING *;
 
 -- name: AppendIntentResult :exec

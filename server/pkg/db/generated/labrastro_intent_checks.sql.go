@@ -47,8 +47,8 @@ func (q *Queries) AppendIntentResult(ctx context.Context, arg AppendIntentResult
 
 const cancelEngineeringChecks = `-- name: CancelEngineeringChecks :exec
 UPDATE project_intent_check
-SET phase='cancelled', budget=budget - 'reserved', updated_at=clock_timestamp()
-WHERE workspace_id=$1 AND phase IN ('pending_confirmation','queued','running')
+SET phase='cancelled', updated_at=clock_timestamp()
+WHERE workspace_id=$1 AND phase IN ('queued','running')
   AND (project_id=$2 OR contract->'obligations' @>
        jsonb_build_array(jsonb_build_object('target_project_id', $2::uuid)))
 `
@@ -68,7 +68,7 @@ const createIntentCheck = `-- name: CreateIntentCheck :one
 INSERT INTO project_intent_check
 (workspace_id,project_id,request_key,input_sha256,scene,audience,phase,clause_id,issue_id,
  task_id,chat_session_id,binding_epoch,originator_user_id,contract,patch,input,budget)
-VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)
+VALUES ($1,$2,$3,$4,$5,$6,'queued',$7,$8,$9,$10,$11,$12,$13,$14,$15,'{}')
 RETURNING id, workspace_id, project_id, request_key, input_sha256, scene, audience, phase, clause_id, issue_id, task_id, chat_session_id, binding_epoch, originator_user_id, contract, patch, input, budget, created_at, updated_at
 `
 
@@ -79,7 +79,6 @@ type CreateIntentCheckParams struct {
 	InputSha256      string      `json:"input_sha256"`
 	Scene            string      `json:"scene"`
 	Audience         string      `json:"audience"`
-	Phase            string      `json:"phase"`
 	ClauseID         pgtype.UUID `json:"clause_id"`
 	IssueID          pgtype.UUID `json:"issue_id"`
 	TaskID           pgtype.UUID `json:"task_id"`
@@ -89,7 +88,6 @@ type CreateIntentCheckParams struct {
 	Contract         []byte      `json:"contract"`
 	Patch            []byte      `json:"patch"`
 	Input            []byte      `json:"input"`
-	Budget           []byte      `json:"budget"`
 }
 
 func (q *Queries) CreateIntentCheck(ctx context.Context, arg CreateIntentCheckParams) (ProjectIntentCheck, error) {
@@ -100,7 +98,6 @@ func (q *Queries) CreateIntentCheck(ctx context.Context, arg CreateIntentCheckPa
 		arg.InputSha256,
 		arg.Scene,
 		arg.Audience,
-		arg.Phase,
 		arg.ClauseID,
 		arg.IssueID,
 		arg.TaskID,
@@ -110,7 +107,6 @@ func (q *Queries) CreateIntentCheck(ctx context.Context, arg CreateIntentCheckPa
 		arg.Contract,
 		arg.Patch,
 		arg.Input,
-		arg.Budget,
 	)
 	var i ProjectIntentCheck
 	err := row.Scan(
@@ -170,17 +166,25 @@ func (q *Queries) DeleteIntentChecks(ctx context.Context, arg DeleteIntentChecks
 }
 
 const findIntentCheck = `-- name: FindIntentCheck :one
-SELECT id, workspace_id, project_id, request_key, input_sha256, scene, audience, phase, clause_id, issue_id, task_id, chat_session_id, binding_epoch, originator_user_id, contract, patch, input, budget, created_at, updated_at FROM project_intent_check WHERE workspace_id=$1 AND project_id=$2 AND request_key=$3
+SELECT id, workspace_id, project_id, request_key, input_sha256, scene, audience, phase, clause_id, issue_id, task_id, chat_session_id, binding_epoch, originator_user_id, contract, patch, input, budget, created_at, updated_at FROM project_intent_check
+WHERE workspace_id=$1 AND project_id=$2 AND request_key IN ($3, $4)
+ORDER BY request_key=$3 DESC LIMIT 1
 `
 
 type FindIntentCheckParams struct {
 	WorkspaceID pgtype.UUID `json:"workspace_id"`
 	ProjectID   pgtype.UUID `json:"project_id"`
 	RequestKey  string      `json:"request_key"`
+	LegacyKey   string      `json:"legacy_key"`
 }
 
 func (q *Queries) FindIntentCheck(ctx context.Context, arg FindIntentCheckParams) (ProjectIntentCheck, error) {
-	row := q.db.QueryRow(ctx, findIntentCheck, arg.WorkspaceID, arg.ProjectID, arg.RequestKey)
+	row := q.db.QueryRow(ctx, findIntentCheck,
+		arg.WorkspaceID,
+		arg.ProjectID,
+		arg.RequestKey,
+		arg.LegacyKey,
+	)
 	var i ProjectIntentCheck
 	err := row.Scan(
 		&i.ID,
@@ -315,58 +319,6 @@ func (q *Queries) IntentBoundIssues(ctx context.Context, arg IntentBoundIssuesPa
 			return nil, err
 		}
 		items = append(items, issue_id)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const intentBudgetUsage = `-- name: IntentBudgetUsage :many
-SELECT task_id, budget FROM project_intent_check
-WHERE workspace_id=$1 AND project_id=$2
-  AND ((audience='turn' AND chat_session_id=$3 AND binding_epoch=$4)
-    OR (audience='project' AND issue_id=$5 AND patch=$6
-        AND contract->>'contract_snapshot_sha256'=$7::text))
-`
-
-type IntentBudgetUsageParams struct {
-	WorkspaceID   pgtype.UUID `json:"workspace_id"`
-	ProjectID     pgtype.UUID `json:"project_id"`
-	ChatSessionID pgtype.UUID `json:"chat_session_id"`
-	BindingEpoch  pgtype.Int8 `json:"binding_epoch"`
-	IssueID       pgtype.UUID `json:"issue_id"`
-	Patch         []byte      `json:"patch"`
-	Snapshot      string      `json:"snapshot"`
-}
-
-type IntentBudgetUsageRow struct {
-	TaskID pgtype.UUID `json:"task_id"`
-	Budget []byte      `json:"budget"`
-}
-
-// A pending or denied retry still carries usage from earlier attempts.
-func (q *Queries) IntentBudgetUsage(ctx context.Context, arg IntentBudgetUsageParams) ([]IntentBudgetUsageRow, error) {
-	rows, err := q.db.Query(ctx, intentBudgetUsage,
-		arg.WorkspaceID,
-		arg.ProjectID,
-		arg.ChatSessionID,
-		arg.BindingEpoch,
-		arg.IssueID,
-		arg.Patch,
-		arg.Snapshot,
-	)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []IntentBudgetUsageRow{}
-	for rows.Next() {
-		var i IntentBudgetUsageRow
-		if err := rows.Scan(&i.TaskID, &i.Budget); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -537,9 +489,9 @@ WHERE c.workspace_id=$1 AND c.project_id=$2
   AND ($4::uuid IS NULL OR c.issue_id=$4)
   AND ($5::uuid IS NULL OR c.task_id=$5)
   AND (c.audience='project' OR c.originator_user_id=$6::uuid
-       OR c.task_id=$7::uuid OR ($8::boolean AND c.phase='pending_confirmation'))
-  AND ($9::uuid IS NULL OR (c.created_at,c.id) <
-       (SELECT b.created_at,b.id FROM project_intent_check b WHERE b.workspace_id=$1 AND b.project_id=$2 AND b.id=$9))
+       OR c.task_id=$7::uuid)
+  AND ($8::uuid IS NULL OR (c.created_at,c.id) <
+       (SELECT b.created_at,b.id FROM project_intent_check b WHERE b.workspace_id=$1 AND b.project_id=$2 AND b.id=$8))
 ORDER BY c.created_at DESC,c.id DESC LIMIT 51
 `
 
@@ -551,7 +503,6 @@ type ListIntentChecksParams struct {
 	TaskID      pgtype.UUID `json:"task_id"`
 	Viewer      pgtype.UUID `json:"viewer"`
 	TurnID      pgtype.UUID `json:"turn_id"`
-	Decider     bool        `json:"decider"`
 	AfterID     pgtype.UUID `json:"after_id"`
 }
 
@@ -564,7 +515,6 @@ func (q *Queries) ListIntentChecks(ctx context.Context, arg ListIntentChecksPara
 		arg.TaskID,
 		arg.Viewer,
 		arg.TurnID,
-		arg.Decider,
 		arg.AfterID,
 	)
 	if err != nil {
@@ -650,8 +600,9 @@ func (q *Queries) ReusableIntentResult(ctx context.Context, arg ReusableIntentRe
 }
 
 const setIntentPhase = `-- name: SetIntentPhase :one
-UPDATE project_intent_check SET phase=$4,budget=$5,updated_at=clock_timestamp()
-WHERE workspace_id=$1 AND project_id=$2 AND id=$3 AND phase=$6 AND updated_at=$7
+UPDATE project_intent_check SET phase=$4,updated_at=clock_timestamp()
+WHERE workspace_id=$1 AND project_id=$2 AND id=$3 AND phase=$5 AND updated_at=$6
+  AND phase NOT IN ('pending_confirmation','denied')
 RETURNING id, workspace_id, project_id, request_key, input_sha256, scene, audience, phase, clause_id, issue_id, task_id, chat_session_id, binding_epoch, originator_user_id, contract, patch, input, budget, created_at, updated_at
 `
 
@@ -660,7 +611,6 @@ type SetIntentPhaseParams struct {
 	ProjectID   pgtype.UUID        `json:"project_id"`
 	ID          pgtype.UUID        `json:"id"`
 	Phase       string             `json:"phase"`
-	Budget      []byte             `json:"budget"`
 	Previous    string             `json:"previous"`
 	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
 }
@@ -671,7 +621,6 @@ func (q *Queries) SetIntentPhase(ctx context.Context, arg SetIntentPhaseParams) 
 		arg.ProjectID,
 		arg.ID,
 		arg.Phase,
-		arg.Budget,
 		arg.Previous,
 		arg.UpdatedAt,
 	)
