@@ -3,7 +3,6 @@ package handler
 import (
 	"context"
 	"crypto/sha256"
-	"encoding/json"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -17,11 +16,6 @@ import (
 
 func (h *Handler) RegisterLabrastroIntentModelRoutes(r chi.Router) {
 	r.Get("/api/projects/{id}/baseline/intent-model", h.readIntentModel)
-}
-
-// EvaluateIntent is only called by the authorized, budgeted scheduler.
-func (*Handler) EvaluateIntent(ctx context.Context, input json.RawMessage) (json.RawMessage, error) {
-	return intentmodel.Evaluate(ctx, input)
 }
 
 type intentModelOrigin struct {

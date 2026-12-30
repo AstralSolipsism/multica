@@ -2,7 +2,6 @@
 package intentreplay
 
 import (
-	"context"
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
@@ -10,10 +9,6 @@ import (
 
 	"github.com/multica-ai/multica/server/internal/engineering/intentmodel"
 )
-
-type Evaluator interface {
-	EvaluateIntent(context.Context, json.RawMessage) (json.RawMessage, error)
-}
 
 type Trace struct {
 	ID     string   `json:"trace_id"`
@@ -107,6 +102,7 @@ type Versions struct {
 	Target string `json:"target"`
 }
 type Readings struct {
+	Failure      string              `json:"-"`
 	Versions     map[string]Versions `json:"versions"`
 	Observations []Observation       `json:"observations"`
 }
@@ -243,6 +239,9 @@ func Compare(in Input, evals []Evaluation, r Readings, controls bool) []Finding 
 		missing := Unverified([]string{"implementation"}, "adapter_unavailable")
 		missing[0].Recovery = "configure a compatible observation adapter and rerun"
 		return append(findings, missing...)
+	}
+	if r.Failure != "" {
+		return append(findings, Unverified([]string{"implementation"}, r.Failure)...)
 	}
 	values, ok := r.Values(in.Scenario.Traces)
 	if !ok || in.Policy == nil || !slices.Contains(in.Policies, *in.Policy) {
