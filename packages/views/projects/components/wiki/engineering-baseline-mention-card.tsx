@@ -141,24 +141,6 @@ export function renderWikiMentionChip(ref: WikiMentionRef): ReactElement {
 }
 
 /** Thin plug row renderer for `item.type === "wiki"` inside MentionList. */
-export function WikiMentionRow({
-  children,
-  description,
-}: {
-  children: React.ReactNode;
-  description?: string;
-}) {
-  return (
-    <>
-      <span className="flex size-5 shrink-0 items-center justify-center">
-        <BookOpen className="size-3.5 text-muted-foreground" aria-hidden="true" />
-      </span>
-      <span data-slot="mention-label" className="min-w-0 flex-1 truncate font-medium text-foreground">
-        {children}
-      </span>
-      <span className="ml-auto max-w-[40%] truncate text-micro text-muted-foreground">
-        {description || "Wiki"}
-      </span>
-    </>
-  );
+export function WikiMentionRowBadge({ description }: { description?: string }) {
+  return <span className="ml-auto max-w-[40%] truncate text-micro text-muted-foreground">{description || "Wiki"}</span>;
 }

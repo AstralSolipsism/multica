@@ -130,7 +130,7 @@ vi.mock("./chat-virtual-list", () => ({
     footer: ReactElement;
     following: boolean;
   }) {
-    useImperativeHandle(ref, () => ({ scrollToEnd: mocks.scrollToEnd, scrollToIndex: vi.fn() }), []);
+    useImperativeHandle(ref, () => ({ scrollToEnd: mocks.scrollToEnd, scrollToIndex: vi.fn(), readingAnchor: () => null }), []);
     return (
     <div ref={() => void mocks.listCommits.push({ rows: data.length, follows: following })}>
       {data.map((item, i) => (

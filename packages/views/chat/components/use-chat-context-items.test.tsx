@@ -6,6 +6,7 @@ import { useChatContextItems } from "./use-chat-context-items";
 vi.mock("@tanstack/react-query", () => ({
   useQuery: vi.fn(() => ({ data: undefined })),
   useQueries: vi.fn(() => []),
+  useQueryClient: () => ({ getQueryCache: () => ({ find: () => undefined }) }),
 }));
 
 vi.mock("@multica/core/chat", () => {
@@ -29,7 +30,7 @@ vi.mock("@multica/core/projects/queries", () => ({
 }));
 
 vi.mock("@multica/core/docs", () => ({
-  docTreeOptions: (wsId: string) => ({ queryKey: ["doc-tree", wsId] }),
+  docDetailOptions: (wsId: string, id: string) => ({ queryKey: ["docs", wsId, id] }),
 }));
 
 vi.mock("../../navigation", () => ({

@@ -3313,10 +3313,10 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
   const parentListRow = parentIssueId ? allIssues.find((i) => i.id === parentIssueId) : undefined;
   const { data: parentDetail } = useQuery({
     ...issueDetailOptions(wsId, parentIssueId ?? ""),
-    // The list is cache-only here. Refetch the parent on invalidation even
-    // if its detail was evicted before the child finished loading.
-    enabled: (query) => !!parentIssueId &&
-      (!parentListRow || query.state.data !== undefined || query.state.isInvalidated),
+    // A detail entry that already exists is preferred below, so it has to stay
+    // observed: an invalidation only refetches a query that has an enabled
+    // observer, and a disabled one would keep showing the entry's old title.
+    enabled: (query) => !!parentIssueId && (!parentListRow || query.state.data !== undefined),
   });
   const parentIssue = parentDetail ?? parentListRow ?? null;
 
@@ -4424,33 +4424,35 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
   const sidebarContent = !sidebarMounted ? null : landingChromeHeld && (!desktopPage || !sidebarOpen) ? (
     <IssueSidebarSkeletonRows className="p-2" />
   ) : (
-    <>
-      <IssueSidebarSectionsInOrder
-        key={id}
-        issueId={id}
-        sections={sidebarSections}
-        loading={{
-          properties: propertiesLoading,
-          // A list row does not name the issues this one blocks.
-          relations: issueQuery.isPlaceholderData,
-          deliverables: timelineLoading,
-        }}
-        available={ISSUE_SIDEBAR_SECTIONS.filter(
-          (section) =>
-            guest
-              ? GUEST_SIDEBAR_SECTIONS.has(section)
-              : (section !== "pull_requests" || githubSettings.prSidebar) && (section !== "plugins" || pluginsEnabled),
-        )}
-        footer={guest ? undefined : <IssueSidebarFooter issue={issue} />}
-      />
-      {!isPeek && baselineRefs}
-      <YouShouldKnowArchiveSection
-        issueId={id}
-        identifier={issue.identifier}
-        onJumpToComment={jumpToMinimapTarget}
-        commentTime={archiveCommentTime}
-      />
-    </>
+    <IssueSidebarSectionsInOrder
+      key={id}
+      issueId={id}
+      sections={sidebarSections}
+      loading={{
+        properties: propertiesLoading,
+        // A list row does not name the issues this one blocks.
+        relations: issueQuery.isPlaceholderData,
+        deliverables: timelineLoading,
+      }}
+      available={ISSUE_SIDEBAR_SECTIONS.filter(
+        (section) =>
+          guest
+            ? GUEST_SIDEBAR_SECTIONS.has(section)
+            : (section !== "pull_requests" || githubSettings.prSidebar) && (section !== "plugins" || pluginsEnabled),
+      )}
+      footer={(
+        <>
+          {!isPeek && baselineRefs}
+          <YouShouldKnowArchiveSection
+            issueId={id}
+            identifier={issue.identifier}
+            onJumpToComment={jumpToMinimapTarget}
+            commentTime={archiveCommentTime}
+          />
+          {!guest && <IssueSidebarFooter issue={issue} />}
+        </>
+      )}
+    />
   );
 
   // Row renderer for the virtualized timeline.

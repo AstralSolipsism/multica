@@ -655,7 +655,6 @@ function renderV1Sidebar(defaultOpen = true) {
 
 describe("V1Sidebar (Plan 1: dynamic/static separation + independent Issues section)", () => {
   afterEach(() => { vi.unstubAllEnvs(); });
-
   beforeEach(() => {
     vi.stubEnv("VITE_ASSET_WORKSHOP_URL", undefined);
     vi.stubEnv("NEXT_PUBLIC_ASSET_WORKSHOP_URL", undefined);

@@ -262,7 +262,8 @@ describe("AccountMenu What's new entry", () => {
       </AppShellProvider>,
     );
     fireEvent.click(screen.getByRole("button", { name: "Account" }));
-    await screen.findByRole("menuitem", { name: "Changelog" });
+    await screen.findByRole("menuitem", { name: "Sign out" });
+    expect(screen.queryByRole("menuitem", { name: "Changelog" })).toBeNull();
     return screen.queryByRole("menuitem", { name: "What's new" });
   };
 

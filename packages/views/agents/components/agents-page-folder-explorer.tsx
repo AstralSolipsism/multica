@@ -326,6 +326,7 @@ export function useAgentsPageFolderExplorer({
   wsId,
   currentUserId,
   isAdmin,
+  showStatusDot,
   scope,
   search,
   filters,
@@ -336,6 +337,7 @@ export function useAgentsPageFolderExplorer({
   wsId: string;
   currentUserId: string | null;
   isAdmin: boolean;
+  showStatusDot: boolean;
   scope: AgentsScope;
   search: string;
   filters: AgentListFilters;
@@ -542,6 +544,8 @@ export function useAgentsPageFolderExplorer({
             return index === 0 ? (
               <AgentNameCell
                 row={listRow.row}
+                showStatusDot={showStatusDot}
+                showYouTag={scope !== "mine"}
                 pathHints={listRow.pathHints}
                 leaderLabel={listRow.leaderLabel}
                 depth={listRow.depth}
@@ -557,7 +561,7 @@ export function useAgentsPageFolderExplorer({
           return null;
         },
       })),
-    [renderFolderName],
+    [renderFolderName, scope, showStatusDot],
   );
 
   const treeActions = useMemo<AgentTreeActions | undefined>(

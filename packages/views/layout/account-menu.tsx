@@ -322,6 +322,7 @@ export function AccountMenu({
               </DropdownMenuItem>
             ) : null}
           </DropdownMenuGroup>
+          {(arriving || SHOW_MULTICA_HELP_LINKS || showDownload || (v1Enabled && whatsNew.available)) && <>
           <DropdownMenuSeparator />
           <DropdownMenuGroup className="relative">
             {arriving && (
@@ -360,6 +361,7 @@ export function AccountMenu({
               />
             )}
           </DropdownMenuGroup>
+          </>}
           <DropdownMenuSeparator />
           <DropdownMenuGroup>
             <DropdownMenuItem variant="destructive" onClick={logout}>

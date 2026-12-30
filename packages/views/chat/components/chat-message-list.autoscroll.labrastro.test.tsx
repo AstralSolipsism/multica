@@ -13,9 +13,9 @@ import enChat from "../../locales/en/chat.json";
 import { ChatMessageList } from "./chat-message-list";
 
 // The async factory crosses Vitest's hoisted mock boundary before the shared harness initializes.
-vi.mock("react-virtuoso", async () => {
-  const { ChatListVirtuosoMock } = await import("../../test/chat-list-scroll-harness");
-  return { Virtuoso: ChatListVirtuosoMock };
+vi.mock("./chat-virtual-list", async () => {
+  const { ChatVirtualListMock } = await import("../../test/chat-list-scroll-harness");
+  return { ChatVirtualList: ChatVirtualListMock };
 });
 setupChatListScrollDom();
 
@@ -107,7 +107,7 @@ describe("ChatMessageList Labrastro auto-scroll (OL-272)", () => {
     scroll.readerScrollsUp(100);
     expect(followsAtBottom()).toBe("false");
     renderSend(1);
-    expect(scroll.pinCalls()).toEqual([{ index: "LAST", align: "end" }]);
+    expect(scroll.pinCalls()).toEqual(["end"]);
     expect(scroll.distanceFromBottom()).toBe(0);
     streamChunk(9);
     scroll.grow(180);

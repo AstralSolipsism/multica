@@ -250,29 +250,26 @@ function WorkbenchIssuesToolbar({
         showAssigneeType
         hiddenFields={WORKBENCH_HIDDEN_FILTER_FIELDS}
         compactChip={{ key: "milestone", className: "max-w-[35%]" }}
-        trigger={(hasMilestone) => {
-          const activeFilterCount = otherFilterCount + Number(hasMilestone);
-          return (
-            <button
-              type="button"
-              data-testid="project-workbench-issues-filter-btn"
-              className={cn(
-                "inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md border px-2.5 text-caption transition-colors cursor-pointer",
-                activeFilterCount > 0
-                  ? "border-foreground/25 bg-surface-selected font-medium text-foreground"
-                  : "border-border bg-surface text-muted-foreground hover:bg-surface-hover hover:text-foreground",
-              )}
-            >
-              <Filter className="size-3.5" />
-              <span className={hasMilestone ? "@max-[380px]/workbench-right:sr-only" : undefined}>{t(($) => $.workbench.filter)}</span>
-              {activeFilterCount > 0 && (
-                <span className="rounded-full bg-foreground/10 px-1.5 text-micro tabular-nums text-foreground">
-                  {activeFilterCount}
-                </span>
-              )}
-            </button>
-          );
-        }}
+        trigger={(hasMilestone) => (
+          <button
+            type="button"
+            data-testid="project-workbench-issues-filter-btn"
+            className={cn(
+              "inline-flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border px-2.5 text-caption transition-colors cursor-pointer",
+              (otherFilterCount > 0 || hasMilestone)
+                ? "border-foreground/25 bg-surface-selected font-medium text-foreground"
+                : "border-border bg-surface text-muted-foreground hover:bg-surface-hover hover:text-foreground",
+            )}
+          >
+            <Filter className="size-3.5" />
+            <span className={hasMilestone ? "@max-[380px]/workbench-right:sr-only" : undefined}>{t(($) => $.workbench.filter)}</span>
+            {(otherFilterCount > 0 || hasMilestone) && (
+              <span className="rounded-full bg-foreground/10 px-1.5 text-micro tabular-nums text-foreground">
+                {otherFilterCount + Number(hasMilestone)}
+              </span>
+            )}
+          </button>
+        )}
       />
 
       <IssueDisplayControls

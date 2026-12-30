@@ -510,6 +510,7 @@ export function AgentsPage(_props: AgentsPageProps = {}) {
     wsId,
     currentUserId: currentUser?.id ?? null,
     isAdmin: isWorkspaceAdmin,
+    showStatusDot: hiddenColumns.includes("status"),
     scope,
     search,
     filters,

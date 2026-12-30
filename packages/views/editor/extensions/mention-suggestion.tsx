@@ -50,7 +50,7 @@ import type {
   ProjectStatus,
   SearchIssueResult,
 } from "@multica/core/types";
-import { FileText, ListTodo, Lock, Users } from "@multica/ui/icons";
+import { BookOpen, FileText, ListTodo, Lock, Users } from "@multica/ui/icons";
 import { ActorAvatar } from "../../common/actor-avatar";
 import { StatusIcon } from "../../issues/components/status-icon";
 import { ProjectIcon } from "../../projects/components/project-icon";
@@ -96,7 +96,7 @@ import {
   getRecentDocIdSet,
   withRecentVisitBonus,
 } from "../../search/recent-boost";
-import { WikiMentionRow } from "../../projects/components/wiki/engineering-baseline-mention-card";
+import { WikiMentionRowBadge } from "../../projects/components/wiki/engineering-baseline-mention-card";
 import { buildWikiMentionItems, isWikiMentionCacheEvent, RESERVED_WIKI_SLOTS, withCachedWikiMentions } from "../../projects/components/wiki/labrastro-wiki-mention-suggestion";
 
 // Types
@@ -1317,6 +1317,7 @@ function MentionRow({
   }
 
   if (item.type === "doc" || item.type === "wiki") {
+    const Icon = item.type === "wiki" ? BookOpen : FileText;
     return (
       <button
         type="button"
@@ -1336,32 +1337,26 @@ function MentionRow({
         onMouseMove={onHover}
         onClick={onSelect}
       >
-        {item.type === "wiki" ? (
-          <WikiMentionRow description={item.description}>
-            <MentionHighlight text={item.label} query={query} />
-          </WikiMentionRow>
-        ) : (
-          <>
-            <span className="flex size-5 shrink-0 items-center justify-center">
-              <FileText className="size-3.5 text-muted-foreground" />
-            </span>
-            <span
-              data-slot="mention-label"
-              className="min-w-0 flex-1 truncate font-medium text-foreground"
-            >
-              <MentionHighlight text={item.label} query={query} />
-            </span>
-            <span className="ml-auto inline-flex shrink-0 items-center gap-1 text-micro text-muted-foreground">
-              {item.privateDoc && (
-                <Lock
-                  role="img"
-                  aria-label={t(($) => $.mention.private_doc)}
-                  className="size-3 shrink-0 text-faint-foreground"
-                />
-              )}
-              {t(($) => $.mention.doc_badge)}
-            </span>
-          </>
+        <span className="flex size-5 shrink-0 items-center justify-center">
+          <Icon className="size-3.5 text-muted-foreground" />
+        </span>
+        <span
+          data-slot="mention-label"
+          className="min-w-0 flex-1 truncate font-medium text-foreground"
+        >
+          <MentionHighlight text={item.label} query={query} />
+        </span>
+        {item.type === "wiki" ? <WikiMentionRowBadge description={item.description} /> : (
+          <span className="ml-auto inline-flex shrink-0 items-center gap-1 text-micro text-muted-foreground">
+            {item.privateDoc && (
+              <Lock
+                role="img"
+                aria-label={t(($) => $.mention.private_doc)}
+                className="size-3 shrink-0 text-faint-foreground"
+              />
+            )}
+            {t(($) => $.mention.doc_badge)}
+          </span>
         )}
       </button>
     );

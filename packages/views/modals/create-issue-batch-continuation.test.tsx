@@ -402,6 +402,7 @@ vi.mock("sonner", () => ({
 
 vi.mock("./issue-picker-modal", () => ({
   IssuePickerCommand: () => null,
+  IssuePickerModal: () => null,
 }));
 
 import { CreateIssuePanel } from "./create-issue";

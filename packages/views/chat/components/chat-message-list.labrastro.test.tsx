@@ -4,24 +4,13 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { api } from "@multica/core/api";
 import { chatKeys } from "@multica/core/chat/queries";
 import type { Attachment, ChatMessage, TaskMessagePayload } from "@multica/core/types";
-import type { ReactElement, ReactNode } from "react";
+import type { ReactNode } from "react";
 import { renderWithI18n } from "../../test/i18n";
 import { ChatMessageList } from "./chat-message-list";
 import { HistoryProcessContent, useHistoryProcess } from "./labrastro-history-process";
 
-vi.mock("react-virtuoso", () => ({
-  Virtuoso: ({ data, itemContent, computeItemKey, components, context }: {
-    data: unknown[];
-    itemContent: (i: number, item: unknown) => ReactElement;
-    computeItemKey: (i: number, item: unknown) => string;
-    components?: { Header?: (p: { context?: unknown }) => ReactElement | null };
-    context?: unknown;
-  }) => {
-    const Header = components?.Header;
-    return <>{Header ? <Header context={context} /> : null}{data.map((item, i) => (
-      <div key={computeItemKey(i, item)}>{itemContent(i, item)}</div>
-    ))}</>;
-  },
+vi.mock("./chat-virtual-list", async () => ({
+  ChatVirtualList: (await import("../../test/chat-list-scroll-harness")).ChatVirtualListMock,
 }));
 
 vi.mock("@multica/core/api", async (importOriginal) => {
@@ -136,12 +125,12 @@ describe("ChatMessageList older-messages header (OL-272)", () => {
     );
   }
 
-  it("keeps the loading caption mounted at a constant height, toggling only visibility", () => {
+  it("shows the history loading overlay only during a fetch", () => {
     const idle = renderWithFetchState(false);
-    expect(screen.getByText("Loading older messages...")).toHaveClass("invisible");
+    expect(screen.queryByText("Loading older messages...")).toBeNull();
     idle.unmount();
     const fetching = renderWithFetchState(true);
-    expect(screen.getByText("Loading older messages...")).not.toHaveClass("invisible");
+    expect(screen.getByText("Loading older messages...")).toBeVisible();
     fetching.unmount();
   });
 });

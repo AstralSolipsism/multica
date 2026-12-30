@@ -13,21 +13,21 @@ import type { ReactElement } from "react";
 // reader.
 //
 // Usage:
-//   vi.mock("react-virtuoso", async () => {
-//     const { ChatListVirtuosoMock } = await import(
+//   vi.mock("./chat-virtual-list", async () => {
+//     const { ChatVirtualListMock } = await import(
 //       "<relative path>/chat-list-scroll-harness"
 //     );
-//     return { Virtuoso: ChatListVirtuosoMock };
+//     return { ChatVirtualList: ChatVirtualListMock };
 //   });
 //   setupChatListScrollDom();  // top level of the suite's describe/module
 //
 // Every test file gets its own module registry (vitest isolation), so the
 // state below is per-suite despite living in a shared module.
 
-// Virtuoso cannot render rows in jsdom's zero-height viewport. The stub keeps
-// the row count visible, surfaces `followOutput` verdicts as attributes,
-// captures `totalListHeightChanged` so the harness can report content growth
-// the way the real Virtuoso does, and answers `scrollToIndex` by moving the
+// ChatVirtualList cannot render rows in jsdom's zero-height viewport. The stub keeps
+// the row count visible, surfaces `following` verdicts as attributes,
+// captures `onHeightChange` so the harness can report content growth
+// the way the real ChatVirtualList does, and answers `scrollToEnd` by moving the
 // scroller to the bottom — the real component's job, and the only route the
 // bottom-stick may take (MUL-6879).
 let reportContentHeightChanged: (() => void) | undefined;
@@ -38,25 +38,25 @@ export function chatListHeightChangedCallback() {
 let pinCalls: unknown[] = [];
 let scrollToLastItemEnd: (() => void) | undefined;
 
-export function ChatListVirtuosoMock({
+export function ChatVirtualListMock({
   ref,
   data,
   itemContent,
-  computeItemKey,
-  followOutput,
-  totalListHeightChanged,
+  following,
+  onHeightChange,
+  footer,
 }: {
   ref?: { current: unknown } | ((handle: unknown) => void);
-  data: unknown[];
+  data: { key: string }[];
   itemContent: (i: number, item: unknown) => ReactElement;
-  computeItemKey: (i: number, item: unknown) => string;
-  followOutput?: false | ((atBottom: boolean) => "smooth" | "auto" | false);
-  totalListHeightChanged?: () => void;
+  following: boolean;
+  onHeightChange: () => void;
+  footer: ReactElement;
 }) {
-  reportContentHeightChanged = totalListHeightChanged;
+  reportContentHeightChanged = onHeightChange;
   const handle = {
-    scrollToIndex: (location: unknown) => {
-      pinCalls.push(location);
+    scrollToEnd: () => {
+      pinCalls.push("end");
       scrollToLastItemEnd?.();
     },
   };
@@ -64,15 +64,15 @@ export function ChatListVirtuosoMock({
   else if (ref) ref.current = handle;
   return (
     <div
-      data-testid="virtuoso-rows"
-      data-follow-at-bottom={String(followOutput && followOutput(true))}
-      data-follow-away-from-bottom={String(followOutput && followOutput(false))}
+      data-testid="chat-rows"
+      data-follow-at-bottom={String(following)}
     >
       {data.map((item, i) => (
-        <div key={computeItemKey(i, item)} data-row-key={computeItemKey(i, item)}>
+        <div key={item.key} data-row-key={item.key}>
           {itemContent(i, item)}
         </div>
       ))}
+      {footer}
     </div>
   );
 }
@@ -164,7 +164,7 @@ export interface ChatListScroller {
   el: HTMLElement;
   scrollTop: number;
   distanceFromBottom(): number;
-  /** A streamed chunk grew the content; Virtuoso reports the new height. */
+  /** A streamed chunk grew the content; ChatVirtualList reports the new height. */
   grow(px: number): void;
   /** Content shrank (a fold closing); the browser clamps scrollTop. */
   shrinkContent(px: number): void;
@@ -199,9 +199,9 @@ export interface ChatListScroller {
    * positions as distance-from-bottom, then mouseup on the window.
    */
   scrollbarDrag(fromBottomPath: number[]): void;
-  /** Every `scrollToIndex` the bottom-stick asked Virtuoso for. */
+  /** Every `scrollToEnd` the bottom-stick asked ChatVirtualList for. */
   pinCalls(): unknown[];
-  /** Writes to `scrollTop` from outside Virtuoso — always a bug (MUL-6879). */
+  /** Writes to `scrollTop` from outside ChatVirtualList — always a bug (MUL-6879). */
   directScrollTopWrites(): number;
 }
 
@@ -214,7 +214,7 @@ export function chatListScroller(
     contentHeight: initialContent,
     viewportHeight: SCROLL_VIEWPORT,
   };
-  // Open at the bottom, matching Virtuoso's `initialTopMostItemIndex: LAST`.
+  // Open at the bottom, matching ChatVirtualList's `initialTopMostItemIndex: LAST`.
   state.scrollTop = Math.max(0, state.contentHeight - state.viewportHeight);
   let directScrollTopWrites = 0;
 
@@ -231,7 +231,7 @@ export function chatListScroller(
     },
   });
 
-  // What the mock Virtuoso does for `scrollToIndex({ index: "LAST", align:
+  // What the mock ChatVirtualList does for `scrollToEnd({ index: "LAST", align:
   // "end" })`: the list moves its own scroller. Nothing else may write
   // scrollTop, so this bypasses the counted setter.
   scrollToLastItemEnd = () => {
