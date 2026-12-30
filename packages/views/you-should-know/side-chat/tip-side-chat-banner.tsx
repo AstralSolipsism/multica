@@ -37,7 +37,7 @@ export function TipSideChatBanner({
     <section
       data-ysk-side-chat-banner=""
       aria-label={t(($) => $.side_chat.banner_label)}
-      className={cn(CHAT_GUTTER, "shrink-0 border-b py-2.5 text-caption")}
+      className={cn(CHAT_GUTTER, "shrink-0 border-b py-3 text-caption")}
     >
       <div className={cn(CHAT_COLUMN, "flex flex-col gap-1")}>
         <p className="flex min-w-0 items-baseline gap-1.5">

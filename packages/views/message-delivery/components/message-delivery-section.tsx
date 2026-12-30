@@ -353,7 +353,7 @@ function RouteRow({
   };
 
   return (
-    <div className="flex items-center gap-3 px-4 py-2.5">
+    <div className="flex items-center gap-3 px-4 py-3">
       <Switch
         size="sm"
         checked={route.enabled}

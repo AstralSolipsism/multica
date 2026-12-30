@@ -51,7 +51,7 @@ const theme = cn(
   "data-[star-map-theme=light]:[--smc-todo-border:rgba(71,85,105,0.4)] data-[star-map-theme=light]:[--smc-todo-bg:rgba(148,163,184,0.28)]",
 );
 const island = cn(
-  "pointer-events-auto flex min-h-9 min-w-0 items-center rounded-xl border border-[var(--smc-border)] bg-[var(--smc-glass)] p-[3px] text-[var(--smc-ink)] shadow-[var(--smc-shadow)] backdrop-blur-[20px] backdrop-saturate-150 pointer-coarse:min-h-12",
+  "pointer-events-auto flex min-h-9 min-w-0 items-center rounded-xl border border-[var(--smc-border)] bg-[var(--smc-glass)] p-1 text-[var(--smc-ink)] shadow-[var(--smc-shadow)] backdrop-blur-[20px] backdrop-saturate-150 pointer-coarse:min-h-12",
   font,
 );
 const control = cn(
@@ -212,7 +212,7 @@ export function StarMapControls({
       className={cn(theme, font, "pointer-events-none absolute inset-0 z-20 overflow-visible text-[12px] leading-[1.4] text-[var(--smc-ink)] antialiased")}
       data-star-map-theme={colorScheme}
     >
-      <header className="pointer-events-none absolute top-3 right-3.5 left-3.5 flex flex-wrap max-w-[calc(100%_-_28px)] items-center justify-between gap-2.5 @max-[1120px]:flex-wrap @max-[760px]:top-2 @max-[760px]:right-2 @max-[760px]:left-2 @max-[760px]:max-w-[calc(100%_-_16px)] @max-[760px]:gap-[7px]">
+      <header className="pointer-events-none absolute top-3 right-3.5 left-3.5 flex flex-wrap max-w-[calc(100%_-_28px)] items-center justify-between gap-2 @max-[1120px]:flex-wrap @max-[760px]:top-2 @max-[760px]:right-2 @max-[760px]:left-2 @max-[760px]:max-w-[calc(100%_-_16px)] @max-[760px]:gap-[7px]">
         <div className={cn(island, "[flex:1_1_180px] gap-[7px] max-w-[620px] overflow-hidden pr-[9px] pl-[11px] @max-[1120px]:[flex-basis:140px] @max-[760px]:[flex-basis:100px] @max-[540px]:[flex-basis:80px] @max-[540px]:pl-1")}>
           <span className="size-2 flex-none rounded-full [background:var(--smc-brand)] shadow-[var(--smc-brand-shadow)] @max-[540px]:hidden" aria-hidden />
           <nav className="flex min-w-0 items-center gap-[3px] overflow-hidden whitespace-nowrap" aria-label={allSpaceLabel}>
@@ -357,7 +357,7 @@ export function StarMapControls({
         </div>
       </header>
 
-      <div className="pointer-events-none absolute right-3.5 bottom-3.5 left-3.5 flex max-w-[calc(100%_-_28px)] items-end justify-between gap-2.5 @max-[760px]:right-2 @max-[760px]:bottom-2 @max-[760px]:left-2 @max-[760px]:max-w-[calc(100%_-_16px)] @max-[760px]:flex-wrap-reverse @max-[760px]:gap-[7px]">
+      <div className="pointer-events-none absolute right-3.5 bottom-3.5 left-3.5 flex max-w-[calc(100%_-_28px)] items-end justify-between gap-2 @max-[760px]:right-2 @max-[760px]:bottom-2 @max-[760px]:left-2 @max-[760px]:max-w-[calc(100%_-_16px)] @max-[760px]:flex-wrap-reverse @max-[760px]:gap-[7px]">
         <div className={cn(island, "flex-[0_1_auto] gap-0.5 pr-1.5 pl-[5px] @max-[760px]:max-w-full")}>
           <Popover>
             <PopoverTrigger render={<Button type="button" variant="ghost" size="sm" className={cn(control, "gap-[5px] rounded-md! px-2!")} aria-label={t(($) => $.star_map.layers)} />}>
@@ -394,7 +394,7 @@ export function StarMapControls({
             </PopoverContent>
           </Popover>
           <span className={divider} aria-hidden />
-          <div className="flex min-w-0 items-center gap-2.5 px-1 text-[11px] whitespace-nowrap text-[var(--smc-ink-secondary)] @max-[1120px]:gap-[7px] @max-[760px]:gap-2" aria-label={status}>
+          <div className="flex min-w-0 items-center gap-2 px-1 text-[11px] whitespace-nowrap text-[var(--smc-ink-secondary)] @max-[1120px]:gap-[7px] @max-[760px]:gap-2" aria-label={status}>
             <span className="inline-flex items-center gap-[5px] @max-[540px]:gap-[3px] @max-[540px]:text-[0px]">
               <span className="inline-block size-[7px] flex-none rounded-full bg-[#34d399] shadow-[0_0_7px_rgba(52,211,153,0.65)] @max-[540px]:size-[9px]" aria-hidden />
               {t(($) => $.star_map.legend_running)}

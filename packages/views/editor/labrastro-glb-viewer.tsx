@@ -292,7 +292,7 @@ export default function LabrastroGlbViewer(props: LabrastroGlbViewerProps) {
             {pick && (
               <div className={cn(GLASS_CLASS, "flex max-w-full animate-in fade-in-0 slide-in-from-bottom-1.5 items-center gap-0.5 rounded-lg p-0.75 duration-200 ease-ui-out motion-reduce:animate-none @max-3xl/stage:w-full @max-3xl/stage:flex-wrap @max-3xl/stage:gap-1.5 @max-3xl/stage:p-1.5")}>
                 <LocateFixed className="h-4 w-7 shrink-0 text-brand @max-3xl/stage:hidden" />
-                <div className="flex items-center gap-3.5 pr-2.5 pl-0.5 font-mono text-label font-medium whitespace-nowrap tabular-nums @max-3xl/stage:flex-[1_0_100%] @max-3xl/stage:justify-between @max-3xl/stage:gap-1.5 @max-3xl/stage:px-1.5 @max-3xl/stage:pt-0.5 @max-3xl/stage:pb-0">
+                <div className="flex items-center gap-3 pr-2.5 pl-0.5 font-mono text-label font-medium whitespace-nowrap tabular-nums @max-3xl/stage:flex-[1_0_100%] @max-3xl/stage:justify-between @max-3xl/stage:gap-1.5 @max-3xl/stage:px-1.5 @max-3xl/stage:pt-0.5 @max-3xl/stage:pb-0">
                   {pick.map((value, index) => (
                     <span className="inline-flex gap-1.25" key={index}>
                       <span className="text-muted-foreground">{"XYZ"[index]}</span>{formatGlbCoordinate(value)}

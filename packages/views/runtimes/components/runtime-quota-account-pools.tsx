@@ -327,7 +327,7 @@ function QuotaHoverCardBody({
       </div>
       {!state ? null : accountPools && hoverPools ? (
         hoverPools.length === 0 ? null : (
-        <div className="-mx-3 flex flex-col gap-3 border-t border-border px-3 pt-2.5">
+        <div className="-mx-3 flex flex-col gap-3 border-t border-border px-3 pt-2">
           {hoverPools.map((pool) => {
             const relogin = accountPoolNeedsRelogin(pool);
             const recovery = accountPoolRecoveryText(pool, now, t, formatTime);
@@ -380,7 +380,7 @@ function QuotaHoverCardBody({
         </div>
         )
       ) : (
-        <div className="-mx-3 flex flex-col gap-3 border-t border-border px-3 pt-2.5">
+        <div className="-mx-3 flex flex-col gap-3 border-t border-border px-3 pt-2">
           {state.pools.map((pool) => (
             <section key={pool.group ?? "ungrouped"} data-hover-quota-group={pool.group ?? "ungrouped"}>
               {pool.group != null && (

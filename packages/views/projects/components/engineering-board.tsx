@@ -239,7 +239,7 @@ export function EngineeringBoard({
         <div className="flex flex-col p-4 md:px-5">
           <div className="grid shrink-0 grid-cols-2 overflow-hidden rounded-md border @[560px]:grid-cols-4" data-board-buckets>
             {buckets.map((bucket) => (
-              <button key={bucket.key} type="button" className="border-b border-r px-4 py-2.5 text-left even:border-r-0 [&:nth-last-child(-n+2)]:border-b-0 hover:bg-muted/40 @[560px]:border-b-0 @[560px]:even:border-r @[560px]:last:border-r-0" onClick={() => openBucket(bucket.key)} data-board-bucket={bucket.key}>
+              <button key={bucket.key} type="button" className="border-b border-r px-4 py-3 text-left even:border-r-0 [&:nth-last-child(-n+2)]:border-b-0 hover:bg-muted/40 @[560px]:border-b-0 @[560px]:even:border-r @[560px]:last:border-r-0" onClick={() => openBucket(bucket.key)} data-board-bucket={bucket.key}>
                 <span className="block text-h2 font-semibold tabular-nums">{bucket.count}</span>
                 <span className="mt-0.5 block text-caption text-muted-foreground">{bucket.label}</span>
               </button>

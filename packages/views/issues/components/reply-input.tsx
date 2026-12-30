@@ -374,7 +374,7 @@ function ReplyInput({
       />
       <div
         data-testid="reply-text-surface"
-        className="flex min-w-0 flex-1 cursor-text flex-col py-2.5"
+        className="flex min-w-0 flex-1 cursor-text flex-col py-3"
         onMouseDown={submitting ? undefined : (e) => focusComposerOnSurfaceMouseDown(e, lazy.activate)}
       >
       <div

@@ -153,7 +153,7 @@ export function RouteDeliveriesDialog({
                     key={delivery.id}
                     type="button"
                     onClick={() => setDetailId(delivery.id)}
-                    className="flex w-full items-center gap-3 px-4 py-2.5 text-left text-body hover:bg-accent/30 transition-colors"
+                    className="flex w-full items-center gap-3 px-4 py-3 text-left text-body hover:bg-accent/30 transition-colors"
                   >
                     <DeliveryRowBody delivery={delivery} />
                   </button>

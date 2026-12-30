@@ -324,7 +324,7 @@ export function QuotaSourceForm({
             {(["private", "shared"] as const).map((option) => (
               <label
                 key={option}
-                className="flex cursor-pointer items-start gap-2 border-b px-3 py-2.5 last:border-b-0"
+                className="flex cursor-pointer items-start gap-2 border-b px-3 py-3 last:border-b-0"
               >
                 <input
                   type="radio"

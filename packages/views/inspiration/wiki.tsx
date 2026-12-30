@@ -689,7 +689,7 @@ function MountDialog({
                         aria-pressed={selectedKey === item.item_key}
                         onClick={() => choose(item)}
                         className={cn(
-                          "flex w-full items-center gap-3 px-3 py-2.5 text-left outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50",
+                          "flex w-full items-center gap-3 px-3 py-3 text-left outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50",
                           selectedKey === item.item_key && "bg-surface-selected",
                         )}
                       >
@@ -1020,8 +1020,8 @@ function ConceptDetail({
             {concept.scenarios.length ? (
               <ul className="max-w-[68ch] space-y-2">
                 {concept.scenarios.map((scenario, index) => (
-                  <li key={`${index}-${scenario}`} className="flex gap-2.5 text-body leading-6 text-muted-foreground">
-                    <span className="mt-2.5 size-1.5 shrink-0 rounded-full bg-brand" aria-hidden="true" />
+                  <li key={`${index}-${scenario}`} className="flex gap-2 text-body leading-6 text-muted-foreground">
+                    <span className="mt-2 size-1.5 shrink-0 rounded-full bg-brand" aria-hidden="true" />
                     <span>{scenario}</span>
                   </li>
                 ))}

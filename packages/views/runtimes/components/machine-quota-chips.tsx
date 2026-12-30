@@ -144,7 +144,7 @@ function QuotaOverflowHoverCard({
       />
       <HoverCardContent align="start" className="w-max max-w-[calc(100vw-1rem)] p-3">
         <p className="text-body font-medium">{title}</p>
-        <div className="-mx-3 mt-2 border-t border-border px-3 pt-2.5">
+        <div className="-mx-3 mt-2 border-t border-border px-3 pt-2">
           <div className="flex flex-col items-start gap-2">
             {chips.map((chip) => (
               <QuotaChipFace

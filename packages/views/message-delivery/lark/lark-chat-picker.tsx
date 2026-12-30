@@ -40,7 +40,7 @@ export function LarkChatRow({
       aria-disabled={disabled === true}
       tabIndex={disabled ? -1 : 0}
       className={cn(
-        "flex w-full items-start gap-2.5 px-3 py-2 text-left outline-none transition-colors",
+        "flex w-full items-start gap-2 px-3 py-2 text-left outline-none transition-colors",
         disabled
           ? "cursor-not-allowed opacity-60"
           : "cursor-pointer hover:bg-muted focus-visible:bg-muted",

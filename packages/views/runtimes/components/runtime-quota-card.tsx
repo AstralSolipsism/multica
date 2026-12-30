@@ -135,7 +135,7 @@ export function RuntimeQuotaCard({
 
   return (
     <section className="rounded-lg border bg-card">
-      <h3 className="border-b px-4 py-2.5 text-caption font-semibold">
+      <h3 className="border-b px-4 py-3 text-caption font-semibold">
         {t(($) => $.title)}
       </h3>
       <div className="p-4">

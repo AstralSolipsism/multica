@@ -269,7 +269,7 @@ export function InspirationGallery({
         </div>
 
         {isAdmin && (statusQuery.data?.review_pending_total ?? 0) > 0 ? (
-          <div className="mb-4 flex flex-wrap items-center gap-2 rounded-lg border border-dashed border-border bg-card px-3 py-2.5 text-body text-muted-foreground">
+          <div className="mb-4 flex flex-wrap items-center gap-2 rounded-lg border border-dashed border-border bg-card px-3 py-3 text-body text-muted-foreground">
             <ListChecks className="size-4 text-brand" aria-hidden="true" />
             <span>{t(($) => $.gallery.review_notice, { count: statusQuery.data?.review_pending_total ?? 0 })}</span>
             <Button type="button" size="xs" variant="outline" className="ml-auto" onClick={onOpenReview}>{t(($) => $.gallery.open_review)}</Button>
@@ -383,7 +383,7 @@ function GalleryCard({ item, categories, purpose, coverRetryKey, onOpen }: {
           <h3 className="line-clamp-2 text-body font-semibold leading-snug">{item.title}</h3>
           <p className="mt-1 line-clamp-2 text-body text-muted-foreground">{item.highlight}</p>
           {item.concepts.length > 0 ? (
-            <div className="mt-2.5 flex flex-wrap gap-1.5">
+            <div className="mt-2 flex flex-wrap gap-1.5">
               {item.concepts.map((concept) => <span key={concept.concept_id} className="rounded-full border border-border bg-background px-2 py-0.5 text-caption text-muted-foreground">{concept.title}</span>)}
             </div>
           ) : null}

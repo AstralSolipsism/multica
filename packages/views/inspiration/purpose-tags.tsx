@@ -86,7 +86,7 @@ export function InspirationPurposeMarks({ item, active }: {
   const showDuration = item.content_type === "video" && !item.slice;
   if (!item.purposes.length && !showDuration) return null;
   return (
-    <div className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-caption text-muted-foreground">
+    <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-caption text-muted-foreground">
       {purposes.filter((purpose) => item.purposes.includes(purpose)).map((purpose) => {
         const Icon = icons[purpose];
         return (

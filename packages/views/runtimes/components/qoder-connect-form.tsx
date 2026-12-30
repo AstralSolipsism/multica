@@ -328,7 +328,7 @@ export function QoderConnectForm({
           {accountsLabel ? (
             <QoderGitHubAuthNotice
               accountsLabel={accountsLabel}
-              className="flex items-start gap-2 rounded-md bg-muted/60 p-2.5"
+              className="flex items-start gap-2 rounded-md bg-muted/60 p-2"
             />
           ) : (
             <p className="text-caption text-muted-foreground">
