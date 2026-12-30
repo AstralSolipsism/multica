@@ -610,9 +610,6 @@ func (s *engineeringState) loadTraceModels(ctx context.Context, issues map[pgtyp
 		if projects[project] == nil {
 			projects[project] = &traceBoundaryProject{effective: map[string]boundaryVersion{}}
 		}
-		if len(issues[id].tests) > 0 && projects[project].refs == nil {
-			projects[project].refs = map[string]c4Clause{}
-		}
 		versions[key] = &boundaryVersions{effective: projects[project].effective}
 	}
 	for id, t := range issues {
@@ -622,9 +619,11 @@ func (s *engineeringState) loadTraceModels(ctx context.Context, issues map[pgtyp
 			continue
 		}
 		add(id, project)
-		if len(t.tests) > 0 {
-			for _, c := range t.tests {
-				add(id, parseUUID(c.Project))
+		for _, c := range t.tests {
+			target := parseUUID(c.Project)
+			add(id, target)
+			if projects[target].refs == nil {
+				projects[target].refs = map[string]c4Clause{}
 			}
 		}
 	}
@@ -668,18 +667,25 @@ func (s *engineeringState) loadTraceModels(ctx context.Context, issues map[pgtyp
 	for _, row := range wiki {
 		projects[row.ProjectBaselinePage.ProjectID].models.add(db.BoundaryWikiRevisionsRow(row), false)
 	}
-	modelGaps := map[pgtype.UUID][]clauses.TestEvidence{}
-	for key, pins := range versions {
-		t, project := issues[key.issue], projects[key.project]
-		selected, err := pins.selectRevision(project.models, false)
+	// The delivery project initializes the patches first. Keep the remaining
+	// projects in contract order so repeated checks produce the same evidence.
+	for i, id := range params.IssueIds {
+		projectID := params.ProjectIds[i]
+		t, project := issues[id], projects[projectID]
+		selected, err := versions[selection{id, projectID}].selectRevision(project.models, false)
 		var unavailable *engineeringError
 		if err != nil && !errors.As(err, &unavailable) {
 			return err
 		}
-		if key.project == t.issue.ProjectID {
-			t.setPatches(patches[key.issue], selected.ProjectBaselineRevision.ID, unavailable != nil)
+		target := projectID.String()
+		if projectID == t.issue.ProjectID {
+			t.setPatches(patches[id], selected.ProjectBaselineRevision.ID, unavailable != nil)
+			// A delivery or move destination can supply only the boundary model.
+			if !slices.ContainsFunc(t.tests, func(c clauses.TestClause) bool { return c.Project == target }) {
+				continue
+			}
 		}
-		if len(t.tests) == 0 || unavailable == nil && !selected.ProjectBaselineRevision.ID.Valid {
+		if unavailable == nil && !selected.ProjectBaselineRevision.ID.Valid {
 			continue
 		}
 		var tests testsByClause
@@ -689,16 +695,12 @@ func (s *engineeringState) loadTraceModels(ctx context.Context, issues map[pgtyp
 				return err
 			}
 		}
-		tests.apply(key.project.String(), t.tests)
+		tests.apply(target, t.tests)
 		if unowned := tests[""]; unowned != nil {
-			modelGaps[key.issue] = append(modelGaps[key.issue], unowned.Gaps...)
-		}
-	}
-	// Each (issue, project) selects one model. Wait until all projects have
-	// contributed before attaching their unowned gaps to the full PR.
-	for id, gaps := range modelGaps {
-		for i := range issues[id].patches {
-			issues[id].patches[i].TestEvidence = gaps
+			for i := range t.patches {
+				p := &t.patches[i]
+				p.TestEvidence = append(p.TestEvidence, unowned.Gaps...)
+			}
 		}
 	}
 	return nil

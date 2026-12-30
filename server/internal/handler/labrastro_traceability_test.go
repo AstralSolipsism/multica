@@ -997,6 +997,27 @@ func TestTraceabilityReleaseTestSources(t *testing.T) {
 	}
 }
 
+func TestReleaseTestModelScope(t *testing.T) {
+	delivery, target := newTraceTestGate(t), newIssueBaselineTestEnv(t, false)
+	f := delivery.f
+	f.create("admin", "Design", "design", nil, nil, strings.Replace(traceTestModel(), "rules#BR-1", "old-page#BR-99", 1))
+	target.f.create("admin", "Design", "design", nil, nil, traceTestModel())
+	id := dbfx.Issue(t, "Cross-project delivery", testutil.Cols{"project_id": f.project})
+	target.change(id)
+	pr, _ := traceDelivery(t, &f, id)
+	traceSuccess(t, pr, traceTestName)
+	if e := f.testEvidence(id, 200); len(e) != 1 || !e[0].Accepted || e[0].ClauseID != target.clause {
+		t.Fatal(e)
+	}
+
+	// Once both projects have targets, retain both model gaps in selection order.
+	delivery.change(id)
+	target.f.fullWrite("admin", "design", 1, strings.Replace(traceTestModel(), "rules#BR-1", "other#BR-77", 1))
+	if e := f.testEvidence(id, 409); len(e) != 2 || e[0].ClauseRef != "old-page#BR-99" || e[1].ClauseRef != "other#BR-77" {
+		t.Fatal(e)
+	}
+}
+
 func TestReleaseEvidenceAccess(t *testing.T) {
 	source, target := newBaselineWikiFixture(t), newIssueBaselineTestEnv(t, true)
 	source.enable()
