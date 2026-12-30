@@ -688,6 +688,8 @@
     "hint": "선택한 결론만 이슈에 게시됩니다."
   },
   "testEvidence": {
+    "report": "원본 보고서",
+    "version": "조항 버전",
     "reference": "일반 참조",
     "review_attested": "검토자 확인",
     "ci": "CI 검사",

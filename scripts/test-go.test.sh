@@ -124,6 +124,10 @@ $migration_call
 $delivery_call
 $agent_call"
 
+isolated=github.com/multica-ai/multica/server/internal/daemon
+TESTED_GO_PACKAGE="$isolated" PATH="$BIN_DIR:$PATH" bash "$SCRIPT_DIR/test-go.sh" --race --only regular
+expect_calls "isolated package already executed" "${regular_only_call/ $isolated/}"
+
 # CI runs each group on its own runner: regular leaves out internal/handler.
 PATH="$BIN_DIR:$PATH" bash "$SCRIPT_DIR/test-go.sh" --race --only regular
 expect_calls "--only regular" "$regular_only_call"

@@ -688,6 +688,8 @@
     "hint": "選択した結論のみが課題に投稿されます。"
   },
   "testEvidence": {
+    "report": "元のレポート",
+    "version": "条項のバージョン",
     "reference": "参考資料",
     "review_attested": "レビュアーの確認",
     "ci": "CI の実行結果",

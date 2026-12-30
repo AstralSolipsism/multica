@@ -688,6 +688,8 @@
     "hint": "只有你選取的結論會回填工單。"
   },
   "testEvidence": {
+    "report": "原始報告",
+    "version": "條款版本",
     "reference": "一般引用",
     "review_attested": "審閱確認",
     "ci": "CI 實測",

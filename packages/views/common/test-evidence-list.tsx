@@ -47,13 +47,34 @@ export function TestEvidenceList({ wsId, issue, patches }: Location & { patches:
           <code className="text-micro text-muted-foreground" title={`${p.base_sha} → ${p.head_sha}`}>#{p.number} · {p.head_sha.slice(0, 8)}</code>
         </div>
         {e.source === "ci" ? <>
-          <p>{e.component_fqn} · <code>{e.test}</code></p>
+          {(e.component_fqn || e.test || e.clause_ref) && <p>
+            {e.component_fqn}{e.component_fqn && (e.test || e.clause_ref) && " · "}<code>{e.test || e.clause_ref}</code>
+          </p>}
+          {e.execution && <>
+            <code className="block text-micro">{e.execution.case_id} · {e.execution.result}</code>
+            <div className="flex flex-wrap gap-x-2 text-micro text-muted-foreground">
+              {e.execution.report_ref.startsWith("https://") &&
+                <a className={link} href={e.execution.report_ref} target="_blank" rel="noopener noreferrer">
+                  {t(($) => $.testEvidence.report)} #{e.execution.run_id} / {e.execution.attempt} ↗
+                </a>}
+              <span title={Object.values(e.execution.environment).join(" · ")}>
+                {e.execution.environment.toolchain} {e.execution.environment.target}
+              </span>
+              <code title={e.execution.commit_sha}>{e.execution.commit_sha.slice(0, 8)}</code>
+              <span title={e.execution.scope.target_clause_version_id}>
+                {t(($) => $.testEvidence.version)} · {e.execution.scope.target_clause_version_id.slice(0, 8)}
+              </span>
+            </div>
+          </>}
           <div className="flex flex-wrap items-baseline gap-x-2 text-micro text-muted-foreground">
+            {e.name || e.required_job}
             {e.details_url?.startsWith("https://") ?
               <a className={link} href={e.details_url} target="_blank" rel="noopener noreferrer">{e.conclusion || e.status} ↗</a>
               : e.conclusion || e.status}
-            <time title={e.snapshot_fetched_at} dateTime={e.snapshot_fetched_at}>{timeAgo(e.snapshot_fetched_at)}</time>
+            {e.snapshot_fetched_at &&
+              <time title={e.snapshot_fetched_at} dateTime={e.snapshot_fetched_at}>{timeAgo(e.snapshot_fetched_at)}</time>}
           </div>
+          {e.reason && <p className="text-caption text-muted-foreground"><code>{e.reason}</code> · {e.recovery_action}</p>}
         </> : <div className="flex flex-wrap items-baseline gap-x-2">
           {e.source === "review_attested" && <Reviewer type={e.actor_type} id={e.actor_id} />}
           <span className="text-muted-foreground" title={e.verdict_id}>{t(($) => $.reviews.stage[e.stage_kind])} · {e.verdict_id.slice(0, 8)}</span>

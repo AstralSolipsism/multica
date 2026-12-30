@@ -688,6 +688,8 @@
     "hint": "Only conclusions you select are posted to issues."
   },
   "testEvidence": {
+    "report": "Report",
+    "version": "Clause version",
     "reference": "Reference",
     "review_attested": "Reviewer confirmation",
     "ci": "CI check",

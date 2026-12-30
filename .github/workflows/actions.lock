@@ -24,9 +24,6 @@ workflows:
         - 'actions/setup-node@v4.4.0'
         - 'actions/upload-artifact@v4.6.2'
         - 'pnpm/action-setup@v4.3.0'
-    '.github/workflows/labrastro-tests.yml':
-        - 'actions/checkout@v6.1.0'
-        - 'actions/upload-artifact@v4.6.2'
     '.github/workflows/migration-numbers.yml':
         - 'actions/checkout@v6.1.0'
     '.github/workflows/mobile-verify.yml':
