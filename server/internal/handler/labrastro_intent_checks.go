@@ -235,21 +235,15 @@ func (h *Handler) requestIntent(w http.ResponseWriter, r *http.Request, a *wikiA
 	return nil
 }
 
-func (h *Handler) intentRecovered(last db.ProjectIntentResult) (bool, error) {
+func intentRecovered(ctx context.Context, last db.ProjectIntentResult) (bool, error) {
 	var info struct {
-		ModelUnavailable bool   `json:"model_unavailable"`
-		FailedTool       string `json:"failed_tool_sha256"`
-		Environment      string `json:"environment_sha256"`
+		Runtime         replay.Runtime `json:"runtime"`
+		Unavailable     bool           `json:"runtime_unavailable"`
+		CollectionError string         `json:"collection_error"`
+		Environment     string         `json:"environment_sha256"`
 	}
 	if err := json.Unmarshal(last.Tools, &info); err != nil {
 		return false, err
-	}
-	if info.Environment != "" && info.Environment != replay.Environment() {
-		return true, nil
-	}
-	_, available := any(h).(replay.Evaluator)
-	if !available || info.ModelUnavailable {
-		return available, nil
 	}
 	var evidence struct {
 		Reason string `json:"reason"`
@@ -257,8 +251,18 @@ func (h *Handler) intentRecovered(last db.ProjectIntentResult) (bool, error) {
 	if err := json.Unmarshal(last.Evaluations, &evidence); err != nil {
 		return false, err
 	}
-	current := replay.FailedTool(evidence.Reason)
-	return current != "" && current != info.FailedTool, nil
+	failed := evidence.Reason != "" || info.CollectionError != ""
+	if !info.Unavailable && info.Environment == "" && !failed {
+		return false, nil
+	}
+	rt, err := replay.Probe(ctx)
+	if err != nil {
+		return false, nil
+	}
+	if info.Unavailable || info.Environment != "" && rt.Environment != info.Environment {
+		return true, nil
+	}
+	return failed && (rt.Tools != info.Runtime.Tools || rt.ID != info.Runtime.ID), nil
 }
 
 // The project lock serializes idempotency checks with binding changes.
@@ -313,7 +317,7 @@ func (h *Handler) saveIntent(ctx context.Context, q *db.Queries, p db.CreateInte
 		if err != nil || len(results) == 0 {
 			return old, false, err
 		}
-		recovered, err := h.intentRecovered(results[len(results)-1])
+		recovered, err := intentRecovered(ctx, results[len(results)-1])
 		if err != nil || !recovered {
 			return old, false, err
 		}
@@ -719,8 +723,7 @@ func (h *Handler) runIntent(ctx context.Context, row db.ProjectIntentCheck) erro
 	if err = s.tx.Commit(ctx); err != nil {
 		return err
 	}
-	evaluator, _ := any(h).(replay.Evaluator)
-	result := h.executeIntent(ctx, row, evaluator)
+	result := h.executeIntent(ctx, row)
 	s, err = h.intentLock(ctx, row.WorkspaceID, row.ProjectID)
 	if err != nil {
 		return err
@@ -762,11 +765,12 @@ func (e intentEvidence) encode() []byte {
 	return intentJSON(e)
 }
 
-func (h *Handler) executeIntent(ctx context.Context, row db.ProjectIntentCheck, evaluator replay.Evaluator) (rec db.AppendIntentResultParams) {
+func (h *Handler) executeIntent(ctx context.Context, row db.ProjectIntentCheck) (rec db.AppendIntentResultParams) {
 	var in replay.Input
 	var patch replay.Patch
+	var contract intentmodel.Manifest
 	rec = db.AppendIntentResultParams{WorkspaceID: row.WorkspaceID, ProjectID: row.ProjectID, CheckID: row.ID, Tools: []byte("{}"), Evaluations: intentEvidence{}.encode(), Observations: []byte("[]")}
-	if json.Unmarshal(row.Input, &in) != nil || in.Invalid || row.Patch != nil && json.Unmarshal(row.Patch, &patch) != nil || row.Scene == "delivery" && (!validComparisonSHA(patch.Head) || !validComparisonSHA(patch.Base) || in.Policy == nil) {
+	if json.Unmarshal(row.Input, &in) != nil || in.Invalid || json.Unmarshal(row.Contract, &contract) != nil || row.Patch != nil && json.Unmarshal(row.Patch, &patch) != nil || row.Scene == "delivery" && (!validComparisonSHA(patch.Head) || !validComparisonSHA(patch.Base) || in.Policy == nil) {
 		rec.Findings = intentJSON(replay.Unverified(in.Lanes, "missing_frozen_input"))
 		return rec
 	}
@@ -783,11 +787,21 @@ func (h *Handler) executeIntent(ctx context.Context, row db.ProjectIntentCheck, 
 			rec.CollectionSha256 = pgtype.Text{}
 		}
 	}()
+	rt, err := replay.Probe(ctx)
+	if err != nil {
+		tools["runtime_unavailable"] = true
+		rec.Findings = intentJSON(replay.Unverified(in.Lanes, err.Error()))
+		return rec
+	}
+	attempt := replay.Attempt{Runtime: rt, Token: replay.Hash([]any{row.ID, row.UpdatedAt, row.InputSha256})}
+	tools["runtime"] = rt
+	tools["attempt_sha256"] = attempt.Token
 	var readings replay.Readings
 	var values map[string][]int
+	var digest string
 	if slices.Contains(in.Lanes, "implementation") {
 		start := time.Now()
-		digest := replay.Collection(patch, in.Manifest)
+		digest = replay.Collection(patch, in.Manifest, rt.Environment)
 		key := pgtype.Text{String: digest, Valid: digest != ""}
 		if key.Valid && row.Audience == "project" {
 			prev, err := h.Queries.ReusableIntentResult(ctx, db.ReusableIntentResultParams{WorkspaceID: row.WorkspaceID, ProjectID: row.ProjectID, IssueID: row.IssueID, ClauseID: row.ClauseID, CollectionSha256: key})
@@ -802,16 +816,22 @@ func (h *Handler) executeIntent(ctx context.Context, row db.ProjectIntentCheck, 
 			}
 		}
 		if !rec.ReusedResultID.Valid && key.Valid {
-			capture, err := replay.Collect(ctx, row.WorkspaceID.String(), row.ProjectID.String(), patch, in.Manifest, limit)
+			capture, err := attempt.Collect(ctx, row.WorkspaceID.String(), row.ProjectID.String(), patch, in.Manifest)
 			if err != nil {
-				// Collect can return conservative upper bounds on failure.
-				// Only completed captures contain measured resource use.
-				tools["collection_error"] = "isolated_replay_unavailable"
+				tools["collection_error"] = err.Error()
 				tools["collection_usage"] = "unavailable"
-				readings = replay.Readings{}
+				readings = replay.Readings{Failure: err.Error()}
 			} else {
+				tools["commit_sha"] = capture.Commit
 				readings = capture.Readings
-				tools["collection_usage"] = map[string]int64{"cpu_ms": capture.Used.CPU, "memory_mib": capture.Used.Memory, "db_runs": capture.Used.DB}
+				usage := map[string]int64{"db_runs": capture.Used.DB}
+				if capture.Used.CPU > 0 {
+					usage["cpu_ms"] = capture.Used.CPU
+				}
+				if capture.Used.Memory > 0 {
+					usage["memory_mib"] = capture.Used.Memory
+				}
+				tools["collection_usage"] = usage
 				tools["stages"] = capture.Timings
 			}
 		}
@@ -823,32 +843,35 @@ func (h *Handler) executeIntent(ctx context.Context, row db.ProjectIntentCheck, 
 			rec.Observations = intentJSON(readings.Observations)
 		}
 		tools["versions"] = readings.Versions
-		tools["environment_sha256"] = replay.Environment()
+		tools["environment_sha256"] = rt.Environment
 		tools["collection_ms"] = time.Since(start).Milliseconds()
 	}
-	if evaluator == nil {
-		tools["model_unavailable"] = true
-		rec.Findings = intentJSON(replay.Unverified(in.Lanes, "model_unavailable"))
-		return rec
-	}
 	start := time.Now()
-	raw, err := evaluator.EvaluateIntent(ctx, intentJSON(map[string]any{"schema": in.Schema, "values": values, "contract": json.RawMessage(row.Contract), "scenario": in.Scenario, "content_markdown": in.Markdown, "limits": limit}))
+	raw, err := attempt.EvaluateIntent(ctx, intentJSON(map[string]any{"schema": in.Schema, "values": values, "contract": contract, "scenario": in.Scenario, "content_markdown": in.Markdown, "limits": limit}))
 	tools["evaluation_ms"] = time.Since(start).Milliseconds()
 	var model struct {
 		intentEvidence
 		Tools json.RawMessage `json:"tools"`
 	}
 	if err != nil || json.Unmarshal(raw, &model) != nil {
+		tools["runtime_unavailable"] = true
 		rec.Findings = intentJSON(replay.Unverified(in.Lanes, "evaluation_failed"))
 		return rec
 	}
 	rec.Evaluations = model.intentEvidence.encode()
 	tools["model"] = model.Tools
 	if model.Reason != "" {
-		if tool := replay.FailedTool(model.Reason); tool != "" {
-			tools["failed_tool_sha256"] = tool
-		}
 		rec.Findings = intentJSON(replay.Unverified(in.Lanes, model.Reason))
+		return rec
+	}
+	var provenance struct {
+		Spec   string `json:"spec_sha256"`
+		Events string `json:"event_sha256"`
+		VDMJ   string `json:"vdmj"`
+		Quint  string `json:"quint"`
+	}
+	if json.Unmarshal(model.Tools, &provenance) != nil || provenance.Spec != in.Spec || provenance.Events != in.Events || provenance.VDMJ == "" || len(in.Scenario.Quint) > 0 && provenance.Quint == "" {
+		rec.Findings = intentJSON(replay.Unverified(in.Lanes, "invalid_model_receipt"))
 		return rec
 	}
 	var controls struct {
@@ -856,7 +879,7 @@ func (h *Handler) executeIntent(ctx context.Context, row db.ProjectIntentCheck, 
 	}
 	_ = json.Unmarshal(model.Controls, &controls)
 	valid := controls.Passed
-	if valid && in.Schema == intentmodel.V1 && in.Policy != nil && slices.Contains(in.Lanes, "implementation") && replay.Collection(patch, in.Manifest) != "" {
+	if valid && in.Schema == intentmodel.V1 && in.Policy != nil && digest != "" {
 		control, ok := replay.ActivationControl(in, model.Evaluations)
 		tools["negative_control"] = control
 		valid = ok

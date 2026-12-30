@@ -52,12 +52,12 @@ func TestSpecObservation(t *testing.T) {
 		Defs:   map[string]json.RawMessage{"approve": []byte(`{"kind":"ApproveA","args":[]}`), "finish": []byte(`{"kind":"DoneA","args":[]}`)},
 		Traces: []Trace{{"pair", []string{"approve", "finish"}}},
 	}
-	key := Collection(Patch{}, in.Manifest)
+	key := Collection(Patch{}, in.Manifest, "test")
 	if key == "" {
 		t.Fatal("missing projection")
 	}
 	in.Policy = new("alternative")
-	if key != Collection(Patch{}, in.Manifest) {
+	if key != Collection(Patch{}, in.Manifest, "test") {
 		t.Fatal("policy entered collection")
 	}
 	in.Policy = &policy
@@ -78,7 +78,7 @@ func TestSpecObservation(t *testing.T) {
 	ev.Steps[1].Expected = []int{}
 	check("unverified", "unverified")
 	in.Scenario.Adapter = ""
-	if Collection(Patch{}, in.Manifest) != "" {
+	if Collection(Patch{}, in.Manifest, "test") != "" {
 		t.Fatal("unknown adapter fell back to activation")
 	}
 }

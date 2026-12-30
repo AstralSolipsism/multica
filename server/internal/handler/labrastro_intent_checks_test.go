@@ -3,6 +3,8 @@ package handler
 import (
 	"context"
 	"encoding/json"
+	"net"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -51,7 +53,22 @@ func TestIntentProposalHandoff(t *testing.T) {
 	a.preview(map[string]any{"page_slug": "rules", "proposal_id": saved.ID}).Want(409)
 }
 
-const incompleteManifest = `{"schema":"intent.v1","policy":"replay","policies":["replay"],"required_lanes":["design"],"scenario":{"traces":[{"trace_id":"APB","events":["A","P","B"]}]}}`
+func serveIntentVerifier(t *testing.T, verifier http.Handler) {
+	t.Helper()
+	dir := t.TempDir()
+	if err := os.Chmod(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	socket := filepath.Join(dir, "v")
+	listener, err := net.Listen("unix", socket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := &http.Server{Handler: verifier}
+	go server.Serve(listener)
+	t.Cleanup(func() { server.Close() })
+	t.Setenv(replay.SocketEnv, socket)
+}
 
 func waitIntent(t *testing.T, project string, count int) {
 	t.Helper()
@@ -223,7 +240,7 @@ func checkIntentReadings(t *testing.T, in replay.Input, e []replay.Evaluation, r
 
 func TestIntentCompare(t *testing.T) {
 	in, e, r := intentSample(t)
-	if replay.Collection(replay.Patch{}, in.Manifest) == "" {
+	if replay.Collection(replay.Patch{}, in.Manifest, "test") == "" {
 		t.Fatal("renamed trace lost collection key")
 	}
 	traces := in.Scenario.Traces
@@ -234,7 +251,7 @@ func TestIntentCompare(t *testing.T) {
 		{ID: original.ID, Events: traces[0].Events},
 	} {
 		traces[3] = bad
-		if replay.Collection(replay.Patch{}, in.Manifest) != "" {
+		if replay.Collection(replay.Patch{}, in.Manifest, "test") != "" {
 			t.Fatal("accepted missing ID, duplicate ID or duplicate order", bad)
 		}
 		traces[3] = original
@@ -463,37 +480,30 @@ func TestIntentInvestigationPatch(t *testing.T) {
 	}
 }
 
-type intentModelResponse string
-
-func (m intentModelResponse) EvaluateIntent(context.Context, json.RawMessage) (json.RawMessage, error) {
-	return json.RawMessage(m), nil
-}
-
 func TestIntentEvidenceShape(t *testing.T) {
-	var in replay.Input
-	if err := json.Unmarshal([]byte(incompleteManifest), &in.Manifest); err != nil {
-		t.Fatal(err)
-	}
+	in, _ := freezeIntent(localActivation(t))
 	row := db.ProjectIntentCheck{Input: intentJSON(in), Contract: []byte("{}")}
-	for _, tc := range []struct {
-		name      string
-		evaluator replay.Evaluator
-		count     int
-	}{
-		{"missing evaluator", nil, 0},
-		{"invalid output", intentModelResponse("broken"), 0},
-		{"model response", intentModelResponse(`{"evaluations":[{"policy":"replay","trace_id":"APB","steps":[{"step":1,"event":"A","expected":0},{"step":2,"event":"P","expected":0},{"step":3,"event":"B","expected":0}]}],"comparisons":[{"trace_id":"APB"}],"controls":{"passed":true},"tools":{"vdmj":"4.7.0"}}`), 1},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			rec := testHandler.executeIntent(t.Context(), row, tc.evaluator)
-			var evidence intentEvidence
-			if json.Unmarshal(rec.Evaluations, &evidence) != nil || evidence.Evaluations == nil || evidence.Comparisons == nil || len(evidence.Evaluations) != tc.count || len(evidence.Comparisons) != tc.count || evidence.Controls == nil || strings.Contains(string(rec.Evaluations), "tools") {
-				t.Fatal(string(rec.Evaluations))
-			}
-			if tc.count > 0 && (!strings.Contains(string(rec.Tools), "vdmj") || !strings.Contains(string(rec.Findings), "in_scope_pass")) {
-				t.Fatal(string(rec.Tools), string(rec.Findings))
-			}
-		})
+	t.Setenv(replay.SocketEnv, "")
+	verifier := replay.Verifier()
+	for _, reason := range []string{"verification_runtime_unavailable", "evaluation_failed"} {
+		if reason == "evaluation_failed" {
+			serveIntentVerifier(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/evaluate" {
+					w.Header().Set("Intent-Request", "previous-attempt")
+					w.Write([]byte(`{"controls":{"passed":true}}`))
+					return
+				}
+				verifier.ServeHTTP(w, r)
+			}))
+		}
+		rec := testHandler.executeIntent(t.Context(), row)
+		var evidence intentEvidence
+		if json.Unmarshal(rec.Evaluations, &evidence) != nil || evidence.Evaluations == nil || evidence.Comparisons == nil || evidence.Controls == nil || strings.Contains(string(rec.Evaluations), "tools") {
+			t.Fatal(string(rec.Evaluations))
+		}
+		if !strings.Contains(string(rec.Findings), reason) || !strings.Contains(string(rec.Findings), "unverified") {
+			t.Fatal(string(rec.Findings))
+		}
 	}
 }
 
@@ -515,8 +525,8 @@ func TestIntentModelEvidence(t *testing.T) {
 	in := renamedIntent(t)
 	in.Lanes = []string{"design"}
 	row := db.ProjectIntentCheck{Input: intentJSON(in), Contract: intentJSON(intentContract{Policy: in.Policy, Policies: in.Policies, Spec: in.Spec, Events: in.Events})}
-	evaluator, _ := any(testHandler).(replay.Evaluator)
-	rec := testHandler.executeIntent(t.Context(), row, evaluator)
+	serveIntentVerifier(t, replay.Verifier())
+	rec := testHandler.executeIntent(t.Context(), row)
 	var evidence intentEvidence
 	if json.Unmarshal(rec.Evaluations, &evidence) != nil || len(evidence.Evaluations) != 12 || len(evidence.Comparisons) != 3 || !strings.Contains(string(rec.Findings), "in_scope_pass") || !strings.Contains(string(rec.Tools), "vdmj") {
 		t.Fatal(string(rec.Evaluations), string(rec.Findings), string(rec.Tools))
@@ -567,18 +577,40 @@ func TestIntentFailedReplayRetry(t *testing.T) {
 			issue := dbfx.Issue(t, "Replay", testutil.Cols{"project_id": a.project})
 			dbfx.Insert(t, "project_resource", testutil.Cols{"project_id": a.project, "workspace_id": testWorkspaceID, "resource_type": "github_repo", "resource_ref": `{"url":"https://github.com/owner/repo"}`, "position": 0})
 			dir := t.TempDir()
-			for name, script := range map[string]string{"git": "exit 0", "podman": `echo "$1" >> "$MULTICA_INTENT_MIRRORS/actions"
-[ "$1" = run ] || exit 0
-` + tc.script} {
-				if err := os.WriteFile(filepath.Join(dir, name), []byte("#!/bin/sh\n"+script+"\n"), 0700); err != nil {
-					t.Fatal(err)
-				}
+			repo := filepath.Join(dir, testWorkspaceID, a.project, replay.Digest([]byte("owner/repo")))
+			if err := os.MkdirAll(filepath.Dir(repo), 0755); err != nil {
+				t.Fatal(err)
 			}
-			t.Setenv("PATH", dir)
+			git := func(args ...string) string {
+				t.Helper()
+				cmd := exec.CommandContext(t.Context(), "git", args...)
+				cmd.Dir = dir
+				out, err := cmd.CombinedOutput()
+				if err != nil {
+					t.Fatal(err, string(out))
+				}
+				return strings.TrimSpace(string(out))
+			}
+			git("init", "--separate-git-dir", repo)
+			if err := os.WriteFile(filepath.Join(dir, "server"), []byte("test"), 0644); err != nil {
+				t.Fatal(err)
+			}
+			git("add", "server")
+			head := git("-c", "user.name=Test", "-c", "user.email=test@example.com", "commit-tree", git("write-tree"), "-m", "test")
+			script := `#!/bin/sh
+echo "$1" >> "$MULTICA_INTENT_MIRRORS/actions"
+[ "$1" = run ] || exit 0
+` + tc.script
+			if err := os.WriteFile(filepath.Join(dir, "podman"), []byte(script), 0700); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
+			t.Setenv("VDMJ_JAR", "")
+			serveIntentVerifier(t, replay.Verifier())
 			t.Setenv("MULTICA_INTENT_MIRRORS", dir)
 			t.Setenv("MULTICA_INTENT_IMAGE", "fixture@sha256:"+strings.Repeat("f", 64))
 			legacyRequest := replay.Resources{Wall: 1, CPU: 1, Memory: 1, DB: 8}
-			req := map[string]any{"schema": "intent.v1", "request_id": "first", "page_slug": "rules", "section": "BR-4", "revision_number": 1, "lanes": []string{"implementation"}, "candidate_markdown": body, "patch_ref": map[string]string{"issue_id": issue, "commit_sha": strings.Repeat("b", 40)}, "requested": legacyRequest}
+			req := map[string]any{"schema": "intent.v1", "request_id": "first", "page_slug": "rules", "section": "BR-4", "revision_number": 1, "lanes": []string{"implementation"}, "candidate_markdown": body, "patch_ref": map[string]string{"issue_id": issue, "commit_sha": head}, "requested": legacyRequest}
 			a.call("agent", "POST", "/intent-checks", req).Want(202)
 			waitIntent(t, a.project, 1)
 			req["request_id"] = "second"
@@ -619,6 +651,7 @@ func TestIntentToolRecovery(t *testing.T) {
 	if jar == "" {
 		t.Skip("set VDMJ_JAR to test recovery with the pinned model tool")
 	}
+	serveIntentVerifier(t, replay.Verifier())
 	body := localActivation(t)
 	t.Setenv("VDMJ_JAR", "")
 	f, pr := intentDeliveryFixture(t)
@@ -627,7 +660,10 @@ func TestIntentToolRecovery(t *testing.T) {
 	intentCleanup(t, a.project)
 	testHandler.RegisterLabrastroIntentCheckRoutes(a.route.(chi.Router))
 	a.start()
-	req := map[string]any{"schema": "intent.v1", "request_id": "model", "page_slug": "rules", "section": "BR-4", "revision_number": 1, "candidate_markdown": body, "lanes": []string{"design"}}
+	// A private, PR-free alternative incorrectly lets B trigger approval.
+	const done = "<DoneA> in set elems events(1,...,i)"
+	candidate := strings.Replace(body, done, done+" and (events(2) <> <ApproveA> or i = 3)", 1)
+	req := map[string]any{"schema": "intent.v1", "request_id": "model", "page_slug": "rules", "section": "BR-4", "revision_number": 1, "candidate_markdown": candidate, "lanes": []string{"design"}}
 	investigate := func() { a.call("agent", "POST", "/intent-checks", req).Want(202) }
 	investigate()
 	repeat := func() {
@@ -653,9 +689,16 @@ func TestIntentToolRecovery(t *testing.T) {
 	check(2, "")
 	repeat()
 	check(2, "")
+	if dbfx.Count(t, `SELECT count(*) FROM project_intent_check c JOIN project_intent_result r ON c.id=r.check_id
+		WHERE c.project_id=$1 AND c.audience='turn' AND c.patch IS NULL
+		AND r.findings @> '[{"lane":"design","status":"counterexample","trace_id":"APB","first_diff":{"step":3}}]'
+		AND NOT r.findings @> '[{"lane":"implementation"}]'`, a.project) != 1 {
+		t.Fatal("candidate must reproduce the third-step counterexample only in its investigation")
+	}
 }
 
 func TestIntentWikiVersions(t *testing.T) {
+	serveIntentVerifier(t, replay.Verifier())
 	a := newWikiAgentFixture(t)
 	intentCleanup(t, a.project)
 	testHandler.RegisterLabrastroIntentCheckRoutes(a.route.(chi.Router))
@@ -872,7 +915,7 @@ func TestIntentCancelledEvidence(t *testing.T) {
 	expired, stop := context.WithDeadline(t.Context(), time.Now().Add(-time.Second))
 	defer stop()
 	for _, interrupted := range []context.Context{ctx, expired} {
-		rec := testHandler.executeIntent(interrupted, row, testHandler)
+		rec := testHandler.executeIntent(interrupted, row)
 		var findings []replay.Finding
 		if json.Unmarshal(rec.Findings, &findings) != nil || len(findings) != 1 || findings[0].Status != "unverified" || findings[0].Reason != "timeout_or_cancelled" || rec.CollectionSha256.Valid {
 			t.Fatal(interrupted.Err(), string(rec.Findings))
@@ -884,6 +927,7 @@ func TestIntentMultipleRequests(t *testing.T) {
 	if os.Getenv("VDMJ_JAR") == "" {
 		t.Skip("requires the pinned VDMJ jar")
 	}
+	serveIntentVerifier(t, replay.Verifier())
 	a := newWikiAgentFixture(t)
 	intentCleanup(t, a.project)
 	testHandler.RegisterLabrastroIntentCheckRoutes(a.route.(chi.Router))
