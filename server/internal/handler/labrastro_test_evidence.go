@@ -127,8 +127,9 @@ func snapshotTestPins(ctx context.Context, q *db.Queries, ws, pr pgtype.UUID) ([
 	return pins, nil
 }
 
-// Resolve once per applicable revision. An empty index means no obligations,
-// a nil index means the model could not establish the required set.
+// The empty key holds gaps with no identifiable owner. They apply once to
+// the model, outside the intersection with the delivery's clause IDs.
+// A nil index means the model could not establish the required set.
 type testsByClause map[string]*clauses.TestClause
 
 func (p *traceBoundaryProject) modelTests(ctx context.Context, row db.BoundaryWikiRevisionsRow) (testsByClause, error) {
@@ -152,9 +153,6 @@ func (p *traceBoundaryProject) modelTests(ctx context.Context, row db.BoundaryWi
 	tests := testsByClause{}
 	for _, c := range idx.Components {
 		for _, b := range componentItem(c, p.refs).TestBindings {
-			if b.ClauseID == "" {
-				continue
-			}
 			target := tests[b.ClauseID]
 			if target == nil {
 				target = &clauses.TestClause{Explicit: map[clauses.TestItem]bool{}}
@@ -162,7 +160,8 @@ func (p *traceBoundaryProject) modelTests(ctx context.Context, row db.BoundaryWi
 			}
 			item := clauses.TestItem{Component: c.FQN, Test: b.Test, Model: c.RevisionID}
 			if b.Reason != "" {
-				target.Gaps = append(target.Gaps, clauses.TestEvidence{Source: "ci", ClauseID: b.ClauseID, TestItem: &item, Reason: b.Reason, Recovery: b.Recovery})
+				target.Gaps = append(target.Gaps, clauses.TestEvidence{Source: "ci", ClauseID: b.ClauseID, ClauseRef: b.ClauseRef,
+					TestItem: &item, Reason: b.Reason, Recovery: b.Recovery})
 				continue
 			}
 			target.Items = append(target.Items, item)

@@ -22,6 +22,7 @@ func (h *Handler) RegisterLabrastroC4ComponentRoutes(r chi.Router) {
 
 type c4Clause struct {
 	candidates []pgtype.UUID
+	rawRef     string      // Keep local spelling for diagnostics while Key remains page-qualified.
 	ID         pgtype.UUID `json:"clause_id"`
 	Key        string      `json:"clause_key"`
 	Page       string      `json:"page_slug,omitempty"`
@@ -204,7 +205,7 @@ func componentClause(c c4.Component, refs map[string]c4Clause, raw string) c4Cla
 	if clause.ID.Valid && len(clause.candidates) == 0 {
 		return clause
 	}
-	return c4Clause{Key: key, candidates: clause.candidates}
+	return c4Clause{Key: key, rawRef: strings.TrimSpace(raw), candidates: clause.candidates}
 }
 
 func componentItem(c c4.Component, refs map[string]c4Clause) c4ComponentItem {
@@ -239,7 +240,7 @@ func componentTests(c c4.Component, declared []c4Clause, refs map[string]c4Claus
 		if strings.TrimSpace(test) == "" {
 			reason = cmp.Or(reason, "missing_test_entry")
 		}
-		b := c4.TestBinding{ClauseRef: ref.Key, Test: test, Reason: reason}
+		b := c4.TestBinding{ClauseRef: cmp.Or(ref.rawRef, ref.Key), Test: test, Reason: reason}
 		if reason != "" {
 			b.Recovery = `Declare a unique clause reference and full metadata.test entry on this component and list ["clause","test"] in metadata.testBindings.`
 		}
@@ -262,29 +263,16 @@ func componentTests(c c4.Component, declared []c4Clause, refs map[string]c4Claus
 	for _, b := range c.TestBindings {
 		ref := componentClause(c, refs, b.ClauseRef)
 		if i := slices.IndexFunc(declared, ref.matches); i >= 0 {
+			// A matching declaration accounts for the pair. Only a resolved
+			// identity can make it a runnable test.
 			covered[i] = true
-			if !slices.Contains(c.Tests, b.Test) {
+			if ref.ID.Valid && !slices.Contains(c.Tests, b.Test) {
 				b.Reason = cmp.Or(b.Reason, "undeclared_test_entry")
 			}
-			add(ref, b.Test, b.Reason)
-			continue
+		} else {
+			b.Reason = cmp.Or(b.Reason, "unresolved_test_clause")
 		}
-
-		reason := cmp.Or(b.Reason, "unresolved_test_clause")
-		if b.ClauseRef != "" || len(declared) == 0 {
-			add(ref, b.Test, reason)
-		}
-		// Known candidates localize the gap. Without any candidate, no
-		// declared clause can prove its required set is complete.
-		if ref.ID.Valid || len(ref.candidates) > 0 {
-			continue
-		}
-		for i, owner := range declared {
-			add(owner, b.Test, reason)
-			if b.ClauseRef == "" {
-				covered[i] = true // Already reported the missing pair as invalid.
-			}
-		}
+		add(ref, b.Test, b.Reason)
 	}
 	for i, ref := range declared {
 		if !covered[i] {

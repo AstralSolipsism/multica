@@ -52,10 +52,11 @@ func testBindings(e Element) []TestBinding {
 		if len(pair) > 0 {
 			b.ClauseRef = strings.TrimSpace(pair[0])
 		}
-		if err != nil || len(pair) != 2 || b.ClauseRef == "" || strings.TrimSpace(pair[1]) == "" {
-			b.Reason = "invalid_test_binding"
-		} else {
+		if len(pair) > 1 {
 			b.Test = pair[1]
+		}
+		if err != nil || len(pair) != 2 || b.ClauseRef == "" || strings.TrimSpace(b.Test) == "" {
+			b.Reason = "invalid_test_binding"
 		}
 		bindings = append(bindings, b)
 	}

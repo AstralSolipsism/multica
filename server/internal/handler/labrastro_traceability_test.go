@@ -705,10 +705,14 @@ func TestTraceabilityClauseTestBindings(t *testing.T) {
 		!slices.Equal(got.Tests[0].Path, []string{"rules#BR-1", "design#api"}) {
 		t.Fatal(got.Tests)
 	}
-	for key, want := range map[string]string{"BR-1": motion, "BR-2": diagnostics} {
+	rowFor := func(query string) traceRow {
+		t.Helper()
 		var matrix struct{ Items []traceRow }
-		f.matrix("clause=" + key + "&component=api").Want(200).JSON(&matrix)
-		row := matrix.Items[0]
+		f.matrix(query).Want(200).JSON(&matrix)
+		return matrix.Items[0]
+	}
+	for key, want := range map[string]string{"BR-1": motion, "BR-2": diagnostics} {
+		row := rowFor("clause=" + key + "&component=api")
 		b := row.Bindings[0]
 		e := b.Patches[0].TestEvidence
 		c := row.Components[0]
@@ -724,6 +728,35 @@ func TestTraceabilityClauseTestBindings(t *testing.T) {
 		}
 	}
 
+	// Renaming the page breaks the qualified reference without changing
+	// the contract or the run. The gap belongs to the model alone.
+	f.tryPatch("admin", "art-page", map[string]any{"base_revision_number": 1, "slug": "art-next"}).Want(200)
+	renamed := check(409)
+	if !slices.ContainsFunc(renamed, func(e clauses.TestEvidence) bool {
+		return e.ClauseID == "" && e.ClauseRef == "art-page#BR-2" && e.Reason == "unresolved_test_clause" &&
+			e.Test == diagnostics && e.Recovery != "" && !e.Accepted && e.CheckRun == nil
+	}) || !slices.ContainsFunc(renamed, func(e clauses.TestEvidence) bool { return e.ClauseID == env.clause && e.Accepted }) {
+		t.Fatal(renamed)
+	}
+	verified := rowFor("clause=BR-1&issue=" + issue).Bindings[0]
+	if e := verified.Patches[0].TestEvidence; verified.Cells.Tests != traceability.Verified || len(e) != 1 || !e[0].Accepted || e[0].Test != motion {
+		t.Fatal(verified.Cells, e)
+	}
+	unmapped := rowFor("clause=BR-2&issue=" + issue).Bindings[0]
+	if e := unmapped.Patches[0].TestEvidence; unmapped.Cells.Tests != traceability.Unverified || len(e) != 0 {
+		t.Fatal(unmapped.Cells, e)
+	}
+	if got := preview("rules", "BR-1"); len(got.Tests) != 1 || got.Tests[0].Entry != motion || len(got.Implementations[0].TestBindings) != 1 {
+		t.Fatal(got)
+	}
+	if got := preview("art-next", "BR-2"); len(got.Tests) != 0 || len(got.Implementations) != 0 {
+		t.Fatal(got)
+	}
+	f.tryPatch("admin", "art-next", map[string]any{"base_revision_number": 2, "slug": "art-page"}).Want(200)
+	if restored := check(409); !reflect.DeepEqual(restored, gate) {
+		t.Fatal(restored, gate)
+	}
+
 	// Only the catalog changes. An alias collision must keep the obligation
 	// visible without invalidating the independently verified motion test.
 	f.create("admin", "Collision", "collision", nil, nil, "## [art-page#BR-2] Another active clause")
@@ -731,9 +764,7 @@ func TestTraceabilityClauseTestBindings(t *testing.T) {
 	if item := f.component("kind=clause&query=" + art.clause); item.FQN != "api" || !slices.Equal(item.Tests, []string{diagnostics, motion}) {
 		t.Fatal(item)
 	}
-	var matrix struct{ Items []traceRow }
-	f.matrix("clause=BR-2&component=api").Want(200).JSON(&matrix)
-	binding := matrix.Items[0].Bindings[0]
+	binding := rowFor("clause=BR-2&component=api").Bindings[0]
 	gap := binding.Patches[0].TestEvidence
 	if binding.Cells.Tests != traceability.Unverified || len(gap) != 1 || gap[0].ClauseID != art.clause ||
 		gap[0].Reason != "unresolved_test_clause" || gap[0].Test != diagnostics || gap[0].Recovery == "" ||
@@ -816,61 +847,86 @@ func TestTraceabilityRequiredTestSet(t *testing.T) {
 	if e := f.testEvidence(issue, 409); len(e) != 2 || e[0].Reason != "ambiguous_test" || e[1].Reason != "ambiguous_test" {
 		t.Fatal(e)
 	}
+	// A separate component with a dangling single-clause shorthand must
+	// block release even though the other component's test passed.
 	dbfx.Exec(t, "DELETE FROM github_pull_request_check_run WHERE pr_id=$1", pr)
+	f.fullWrite("admin", "design", 2, strings.Replace(traceTestModel(), "path 'db'", "path 'db' clause '#BR-3' test 'db/limits.go::TestLimit'", 1))
+	if item := f.component("kind=clause&query=design%23BR-3"); item.FQN != "data" || len(item.TestBindings) != 1 || item.TestBindings[0].ClauseRef != "#BR-3" {
+		t.Fatal(item)
+	}
+	traceSuccess(t, pr, traceTestName)
+	if e := f.testEvidence(issue, 409); len(e) != 2 || !slices.ContainsFunc(e, func(e clauses.TestEvidence) bool {
+		return e.ClauseID == "" && e.ClauseRef == "#BR-3" && e.Component == "data" && e.Test == "db/limits.go::TestLimit" &&
+			e.Reason == "unresolved_test_clause" && e.Recovery != ""
+	}) {
+		t.Fatal(e)
+	}
 
 	const pair = `'["BR-1","api/orders_test.go::TestWindow"]'`
 	const second = `'["BR-1","api/orders_test.go::TestLimit"]'`
 	const typo = `'["BR-1-typo","api/extra_test.go::TestExtra"]'`
 	const shared = `clauses ['BR-1','other#BR-3'] testBindings [` + pair + `,'["BR-3","api/orders_test.go::TestWindow"]'`
+	type gap struct{ clause, reason, test string }
+	missing := gap{env.clause, "missing_test_binding", ""}
+	unrun := gap{env.clause, "case_not_run", "api/orders_test.go::TestLimit"}
+	invalid := gap{"", "invalid_test_binding", ""}
+	unknown := gap{"", "unresolved_test_clause", "api/extra_test.go::TestExtra"}
 	for i, tc := range []struct {
 		declaration string
 		pins        int
-		gap         string
+		gaps        []gap
 	}{
-		{"clauses ['BR-1','BR-2']", 0, "missing_test_binding"}, // Only BR-1 is targeted.
-		{"clause 'BR-1' testBindings ''", 0, "invalid_test_binding"},
-		{`clause 'BR-1' testBindings '["BR-1"]'`, 0, "invalid_test_binding"},
-		{`clause 'BR-1' testBindings '["BR-2","api/orders_test.go::TestWindow"]'`, 0, "missing_test_binding"},
-		{"clause 'BR-1' testBindings [" + pair + `,'["BR-2","api/orders_test.go::TestWindow"]']`, 1, ""},
-		{"clause 'BR-1' testBindings [" + pair + ",' ']", 1, "invalid_test_binding"},
-		{"clause 'BR-1' testBindings [" + pair + "," + typo + "]", 1, "unresolved_test_clause"},
-		{shared + "]", 2, ""},
-		{shared + ",' ']", 2, "invalid_test_binding"},
-		{shared + `,'["BR-1","api/extra_test.go::TestExtra"']`, 2, "invalid_test_binding"},
-		{shared + "," + typo + "]", 2, "unresolved_test_clause"},
-		{"clause 'BR-1' testBindings [" + pair + "," + second + "]", 1, "undeclared_test_entry"},
-		{"clause 'BR-1' test 'api/orders_test.go::TestLimit' testBindings [" + pair + "," + second + "]", 2, "case_not_run"},
-		{"clause 'BR-1' test 'api/orders_test.go::TestLimit'", 2, "case_not_run"},
-		{"clauses ['BR-1','BR-2'] testBindings " + pair, 1, ""},
+		{"clauses ['BR-1','BR-2']", 0, []gap{missing}}, // Only BR-1 is targeted.
+		{"clause 'BR-1' testBindings ''", 0, []gap{invalid, missing}},
+		{`clause 'BR-1' testBindings '["BR-1"]'`, 0, []gap{{env.clause, "invalid_test_binding", ""}}},
+		{`clause 'BR-1' testBindings '["BR-2","api/orders_test.go::TestWindow"]'`, 0, []gap{missing}},
+		{"clause 'BR-1' testBindings [" + pair + `,'["BR-2","api/orders_test.go::TestWindow"]']`, 1, nil},
+		{"clause 'BR-1' testBindings [" + pair + ",' ']", 1, []gap{invalid}},
+		{"clause 'BR-1' testBindings [" + pair + "," + typo + "]", 1, []gap{unknown}},
+		{shared + "]", 2, nil},
+		{shared + ",' ']", 2, []gap{invalid}},
+		{shared + `,'["BR-1","api/extra_test.go::TestExtra"']`, 2, []gap{invalid}},
+		{shared + `,'["","api/extra_test.go::TestExtra"]']`, 2, []gap{{"", "invalid_test_binding", "api/extra_test.go::TestExtra"}}},
+		{shared + "," + typo + "]", 2, []gap{unknown}},
+		{"clause 'BR-1' testBindings [" + pair + "," + second + "]", 1, []gap{{env.clause, "undeclared_test_entry", "api/orders_test.go::TestLimit"}}},
+		{"clause 'BR-1' test 'api/orders_test.go::TestLimit' testBindings [" + pair + "," + second + "]", 2, []gap{unrun}},
+		{"clause 'BR-1' test 'api/orders_test.go::TestLimit'", 2, []gap{unrun}},
+		{"clauses ['BR-1','BR-2'] testBindings " + pair, 1, nil},
 	} {
 		model := strings.Replace(traceTestModel(), "clause 'rules#BR-1'", tc.declaration, 1)
-		f.fullWrite("admin", "design", int32(i+2), model)
+		f.fullWrite("admin", "design", int32(i+3), model)
 		pins, err := snapshotTestPins(t.Context(), testHandler.Queries, parseUUID(testWorkspaceID), parseUUID(pr))
 		if err != nil || len(pins) != tc.pins {
 			t.Fatal(tc, pins, err)
 		}
+		dbfx.Exec(t, "DELETE FROM github_pull_request_check_run WHERE pr_id=$1", pr)
 		if tc.pins != 0 {
-			dbfx.Exec(t, "DELETE FROM github_pull_request_check_run WHERE pr_id=$1", pr)
 			traceSuccess(t, pr, traceTestName)
 		}
 		status := 200
-		if tc.gap != "" {
+		if len(tc.gaps) > 0 {
 			status = 409
 		}
 		evidence := f.testEvidence(issue, status)
-		// BR-1 is required even with no pins. A shared run must account
-		// for the second rule independently.
-		missing := map[string]bool{env.clause: true}
-		for _, pin := range pins {
-			missing[pin.Clause] = true
-		}
+		var got []gap
 		for _, e := range evidence {
-			if e.Reason == tc.gap && e.Accepted == (tc.gap == "") && (e.Accepted || e.Recovery != "") {
-				delete(missing, e.ClauseID)
+			if e.Accepted {
+				continue
 			}
+			if e.Recovery == "" {
+				t.Fatal(tc, e)
+			}
+			got = append(got, gap{e.ClauseID, e.Reason, e.Test})
 		}
-		if len(missing) > 0 {
-			t.Fatal(tc, missing, evidence)
+		if !slices.Equal(got, tc.gaps) {
+			t.Fatal(tc, got, evidence)
+		}
+		for _, pin := range pins {
+			if !slices.ContainsFunc(evidence, func(e clauses.TestEvidence) bool {
+				return e.ClauseID == pin.Clause && e.Test == pin.Test && e.Accepted == (pin.Test == traceTestName)
+			}) {
+				t.Fatal(tc, pin, evidence)
+			}
 		}
 	}
 }

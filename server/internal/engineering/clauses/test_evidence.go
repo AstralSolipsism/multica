@@ -130,6 +130,7 @@ type TestEvidence struct {
 	VerdictID string `json:"verdict_id,omitempty"`
 	Stage     string `json:"stage_kind,omitempty"`
 	ClauseID  string `json:"clause_id,omitempty"`
+	ClauseRef string `json:"clause_ref,omitempty"`
 	*TestItem
 	*CheckRun
 }
@@ -143,6 +144,12 @@ func (r PatchReviews) MissingTestResult() bool {
 // The caller has already selected the latest decisions for this comparison.
 func (r PatchReviews) TestsPassed(p Patch, current bool) (bool, []TestEvidence) {
 	evidence := []TestEvidence{}
+	// Full PRs carry model gaps that have no clause identity. These cannot
+	// be satisfied by an execution or projected onto an individual row.
+	if p.ClauseID == "" {
+		evidence = append(evidence, p.TestEvidence...)
+	}
+	covered, required := len(evidence) == 0, false
 	current = current && p.Head != "" && p.Base != ""
 	attested := false
 	for _, v := range []*Verdict{r.Admission, r.Review, r.QA} {
@@ -162,7 +169,6 @@ func (r PatchReviews) TestsPassed(p Patch, current bool) (bool, []TestEvidence) 
 		}
 	}
 	ambiguous := p.Tests.AmbiguousTests()
-	covered, required := true, false
 	for _, c := range p.Tests {
 		if p.ClauseID != "" && c.ID != p.ClauseID {
 			continue

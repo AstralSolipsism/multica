@@ -668,6 +668,7 @@ func (s *engineeringState) loadTraceModels(ctx context.Context, issues map[pgtyp
 	for _, row := range wiki {
 		projects[row.ProjectBaselinePage.ProjectID].models.add(db.BoundaryWikiRevisionsRow(row), false)
 	}
+	modelGaps := map[pgtype.UUID][]clauses.TestEvidence{}
 	for key, pins := range versions {
 		t, project := issues[key.issue], projects[key.project]
 		selected, err := pins.selectRevision(project.models, false)
@@ -689,6 +690,16 @@ func (s *engineeringState) loadTraceModels(ctx context.Context, issues map[pgtyp
 			}
 		}
 		tests.apply(key.project.String(), t.tests)
+		if unowned := tests[""]; unowned != nil {
+			modelGaps[key.issue] = append(modelGaps[key.issue], unowned.Gaps...)
+		}
+	}
+	// Each (issue, project) selects one model. Wait until all projects have
+	// contributed before attaching their unowned gaps to the full PR.
+	for id, gaps := range modelGaps {
+		for i := range issues[id].patches {
+			issues[id].patches[i].TestEvidence = gaps
+		}
 	}
 	return nil
 }
@@ -698,7 +709,7 @@ func (t *traceIssue) setPatches(rows []db.ListReviewPatchesRow, model pgtype.UUI
 	for _, p := range rows {
 		patch := clauses.Patch{
 			Workspace: t.issue.WorkspaceID.String(), Project: t.bindingProject.String(), Issue: t.issue.ID.String(), Kind: p.Kind,
-			Digest: t.contract.Digest, Tests: t.tests, Checks: t.checks[p.ID], TestEvidence: []clauses.TestEvidence{},
+			Digest: t.contract.Digest, Tests: t.tests, Checks: t.checks[p.ID],
 			ID: p.ID.String(), Number: p.PrNumber, URL: p.HtmlUrl, State: p.State, Head: p.HeadSha, Base: p.BaseSha,
 			Boundary: p.BoundaryStatus, ModelRevision: p.C4RevisionNumber}
 		if p.CheckID.Valid {
@@ -732,6 +743,7 @@ func (t *traceIssue) binding(item issueBaselineBindingItem) traceBinding {
 		Notes: append([]traceNote{}, t.notes[item.ID+" "+item.Target.ID]...)}
 	for i := range b.Patches {
 		b.Patches[i].ClauseID = item.ClauseID
+		b.Patches[i].TestEvidence = []clauses.TestEvidence{}
 	}
 	for _, v := range t.verdicts {
 		if v.Clause.ClauseID == item.ClauseID && v.Clause.RelationKind == item.RelationKind {
