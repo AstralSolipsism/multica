@@ -70,8 +70,13 @@ done
 // contractStreamScript fakes a CLI that streams JSON lines: opening is what it
 // prints once the turn is in flight.
 func contractStreamScript(opening string) string {
+	return contractStreamScriptAfter("", opening)
+}
+
+func contractStreamScriptAfter(setup, opening string) string {
 	return "#!/bin/sh\n" +
 		`if [ "$1" = "--version" ]; then echo "9999.9.9"; exit 0; fi` + "\n" +
+		setup + "\n" +
 		`if [ "$FAKE_MODE" = setup-failure ]; then echo "startup failed" >&2; exit 1; fi` + "\n" +
 		opening + "\n" +
 		`if [ "$FAKE_MODE" = crash ]; then exit 1; fi` + "\nexec sleep 60\n"
@@ -148,7 +153,9 @@ func sessionReportContracts() map[string]sessionReportContract {
 		},
 		"antigravity": {script: contractStreamLine(`{"event":"init","conversation_id":"%s","init":{}}`)},
 		"dsh": {
-			script: contractStreamScript(`printf '{"v":1,"type":"ready","runtime":"dsh","plugin_version":"test","capabilities":{}}\n'
+			// DSH writes the execute frame synchronously. Consume it before a
+			// simulated setup failure can close stdin and race that write.
+			script: contractStreamScriptAfter(`IFS= read -r request || exit 1`, `printf '{"v":1,"type":"ready","runtime":"dsh","plugin_version":"test","capabilities":{}}\n'
 printf '{"v":1,"type":"session","request_id":"task-1","session_id":"%s"}\n' "$FAKE_SESSION"`),
 			cfg: Config{TaskID: "task-1"},
 		},
