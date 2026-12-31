@@ -1,6 +1,6 @@
 import { BookOpenText, Box, CircleCheck, Flag } from "@multica/ui/icons";
 import { LABRASTRO_3D_MODELING_HERO, LABRASTRO_BASELINE_WIKI_HERO, LABRASTRO_ENGINEERING_HERO, LABRASTRO_GOVERNANCE_HERO } from "./labrastro-heroes";
-import type { CompleteWhatsNewRelease } from "./releases";
+import type { CompleteWhatsNewRelease, WhatsNewRelease } from "./releases";
 
 const GOVERNANCE: CompleteWhatsNewRelease["highlights"][number] = {
   id: "engineering-governance",
@@ -194,5 +194,15 @@ export function withLabrastroWhatsNewReleases(releases: CompleteWhatsNewRelease[
         ...release.highlights.filter((highlight) => highlight.id !== "workspace-plans"),
       ],
     };
+  });
+}
+
+export function workspaceReleases(releases: readonly WhatsNewRelease[], workbenchEnabled: boolean) {
+  return releases.flatMap((release) => {
+    const highlights = workbenchEnabled
+      ? release.highlights
+      : release.highlights.filter((card) => !card.requiresProjectWorkbench);
+    if (!highlights.length) return [];
+    return highlights.length === release.highlights.length ? release : { ...release, highlights };
   });
 }

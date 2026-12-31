@@ -326,7 +326,7 @@ type DaemonGithubStarResultRequest struct {
 // sending one immediate heartbeat for RuntimeID instead of waiting for its next
 // scheduled tick; the request itself is still claimed through the normal
 // heartbeat path, so this event carries no work and is safe to lose, duplicate,
-// or ignore (MUL-5444). Environment kinds use their own rendezvous or claim.
+// or ignore (MUL-5444).
 type PendingWorkPayload struct {
 	RuntimeID string `json:"runtime_id"`
 	Kind      string `json:"kind,omitempty"`

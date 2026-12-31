@@ -31,6 +31,7 @@ vi.mock("@multica/core/paths", async () => {
     ...actual,
     useWorkspacePaths: () => ({ chat: () => "/acme/chat", runtimes: () => "/acme/runtimes" }),
     useCurrentWorkspace: () => ({ id: "ws-1", slug: "acme" }),
+    useProjectWorkbenchEnabled: () => false,
   };
 });
 vi.mock("@multica/core/whats-new", async () => {

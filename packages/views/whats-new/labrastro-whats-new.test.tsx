@@ -1,11 +1,16 @@
-import { render } from "@testing-library/react";
+import { render, renderHook } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { describe, expect, it } from "vitest";
 import { SUPPORTED_LOCALES } from "@multica/core/i18n";
 import { I18nProvider } from "@multica/core/i18n/react";
+import { WorkspaceSlugProvider } from "@multica/core/paths";
+import { workspaceKeys } from "@multica/core/workspace/queries";
 import en from "../locales/en";
 import zhHans from "../locales/zh-Hans";
+import { signInForTest, signOutForTest } from "../test/session";
 import { HeroFrame } from "./heroes";
 import { WHATS_NEW_RELEASES } from "./releases";
+import { useWhatsNew } from "./use-whats-new";
 
 const withHeroes = WHATS_NEW_RELEASES.flatMap((release) => release.highlights).filter((highlight) => highlight.hero);
 
@@ -19,6 +24,34 @@ function renderHero(id: string, locale: "en" | "zh-Hans") {
 }
 
 describe("Labrastro highlights", () => {
+  it("follows the active workspace when listing visible and unread workbench cards", ({ onTestFinished }) => {
+    const auth = signInForTest();
+    onTestFinished(signOutForTest);
+    auth.getState().setUser({ ...auth.getState().user!, whats_new_seen_version: "0.18.0" });
+    const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } });
+    client.setQueryData(workspaceKeys.list(), [
+      { slug: "classic", feature_flags: { new_project: false, multica_v1: false } },
+      { slug: "projects", feature_flags: { new_project: true } },
+      { slug: "v1", feature_flags: { multica_v1: true } },
+    ]);
+    let slug = "classic";
+    const { result, rerender } = renderHook(() => useWhatsNew(), {
+      wrapper: ({ children }) => (
+        <QueryClientProvider client={client}>
+          <WorkspaceSlugProvider slug={slug}>{children}</WorkspaceSlugProvider>
+        </QueryClientProvider>
+      ),
+    });
+    const cards = ["engineering-governance", "project-page", "project-check-ins"];
+    for (slug of ["classic", "projects", "v1", "classic"]) {
+      rerender();
+      for (const releases of [result.current.visible, result.current.unread]) {
+        const release = releases.find((r) => r.version === "0.19.0")!;
+        expect(release.highlights.map((h) => h.id)).toEqual(slug === "classic" ? [cards[0]] : cards);
+      }
+    }
+  });
+
   it("keeps the self-hosted releases free of cloud prerequisites", () => {
     for (const version of ["0.19.0", "0.18.0"]) {
       const release = WHATS_NEW_RELEASES.find((entry) => entry.version === version)!;
