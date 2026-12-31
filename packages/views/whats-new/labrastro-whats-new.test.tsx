@@ -9,6 +9,7 @@ import en from "../locales/en";
 import zhHans from "../locales/zh-Hans";
 import { signInForTest, signOutForTest } from "../test/session";
 import { HeroFrame } from "./heroes";
+import { workspaceReleases } from "./labrastro-releases";
 import { WHATS_NEW_RELEASES } from "./releases";
 import { useWhatsNew } from "./use-whats-new";
 
@@ -50,6 +51,12 @@ describe("Labrastro highlights", () => {
         expect(release.highlights.map((h) => h.id)).toEqual(slug === "classic" ? [cards[0]] : cards);
       }
     }
+  });
+
+  it("omits a release when all its highlights need the workbench", () => {
+    const release = WHATS_NEW_RELEASES.find((r) => r.version === "0.19.0")!;
+    const highlights = [release.highlights.find((card) => card.id === "project-page")!];
+    expect(workspaceReleases([{ ...release, highlights }], false)).toEqual([]);
   });
 
   it("keeps the self-hosted releases free of cloud prerequisites", () => {

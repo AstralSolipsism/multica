@@ -13,7 +13,7 @@ vi.mock("@multica/core/auth", () => ({ useAuthStore: () => ({ id: "user-1", name
 vi.mock("../navigation", () => ({ AppLink: "a" }));
 vi.mock("@multica/core/paths", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@multica/core/paths")>();
-  return { ...actual, useWorkspacePaths: () => actual.paths.workspace("acme") };
+  return { ...actual, useWorkspacePaths: () => actual.paths.workspace("acme"), useProjectWorkbenchEnabled: () => false };
 });
 
 afterEach(() => { vi.unstubAllGlobals(); });
