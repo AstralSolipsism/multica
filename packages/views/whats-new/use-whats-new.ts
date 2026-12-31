@@ -16,10 +16,8 @@ export function useWhatsNew(releases: readonly WhatsNewRelease[] = WHATS_NEW_REL
   const serverVersion = useConfigStore((s) => s.serverVersion);
   const workbenchEnabled = useProjectWorkbenchEnabled();
 
-  const visible = useMemo(
-    () => visibleReleases(workspaceReleases(releases, workbenchEnabled), serverVersion),
-    [releases, serverVersion, workbenchEnabled],
-  );
+  const catalog = useMemo(() => workspaceReleases(releases, workbenchEnabled), [releases, workbenchEnabled]);
+  const visible = useMemo(() => visibleReleases(catalog, serverVersion), [catalog, serverVersion]);
   const unread = useMemo(() => unreadReleases(visible, user), [visible, user]);
 
   const newest = visible[0]?.version;
@@ -31,5 +29,5 @@ export function useWhatsNew(releases: readonly WhatsNewRelease[] = WHATS_NEW_REL
     });
   }, [newest, hasUnread]);
 
-  return { visible, unread, markSeen };
+  return { catalog, visible, unread, markSeen };
 }

@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { configStore } from "@multica/core/config";
 import { I18nProvider } from "@multica/core/i18n/react";
 import { useDevPromptStore, useSessionPromptStore } from "@multica/core/session-prompt";
 import type { User } from "@multica/core/types";
@@ -16,6 +17,7 @@ const stores = vi.hoisted(() => {
   const { create } = require("zustand") as typeof import("zustand");
   return {
     auth: create<{ user: Partial<User> | null }>(() => ({ user: null })),
+    workbench: create<boolean>(() => true),
     chat: create<{ isOpen: boolean; floatingChatEnabled: boolean }>(() => ({
       isOpen: false,
       floatingChatEnabled: true,
@@ -31,7 +33,7 @@ vi.mock("@multica/core/paths", async () => {
     ...actual,
     useWorkspacePaths: () => ({ chat: () => "/acme/chat", runtimes: () => "/acme/runtimes" }),
     useCurrentWorkspace: () => ({ id: "ws-1", slug: "acme" }),
-    useProjectWorkbenchEnabled: () => false,
+    useProjectWorkbenchEnabled: stores.workbench,
   };
 });
 vi.mock("@multica/core/whats-new", async () => {
@@ -56,6 +58,7 @@ const RELEASES: WhatsNewRelease[] = [
       },
       {
         id: "runtimes",
+        requiresProjectWorkbench: true,
         icon: Terminal,
         hero: ART,
         action: { kind: "route", to: (p) => p.runtimes() },
@@ -119,6 +122,7 @@ const title = (name: string) => screen.queryByRole("heading", { name });
 beforeEach(() => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   mocks.markWhatsNewSeen.mockResolvedValue(undefined);
+  stores.workbench.setState(true);
   stores.chat.setState({ isOpen: false });
   useSessionPromptStore.setState({ prompted: false, deckDealt: false, surveyPending: false, corner: null });
   useDevPromptStore.setState({ request: null });
@@ -126,6 +130,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  configStore.getState().setServerVersion("");
   window.localStorage.removeItem("multica.source_backfill.dismiss.u1");
   vi.useRealTimers();
   vi.clearAllMocks();
@@ -143,6 +148,17 @@ describe("WhatsNewDeck", () => {
     // 0.1.0 shipped before the account existed.
     expect(screen.getAllByRole("button", { name: /^Update \d of 3$/ })).toHaveLength(3);
     expect(useSessionPromptStore.getState()).toMatchObject({ deckDealt: true, corner: "whats-new", prompted: false });
+  });
+
+  it("drops the active card when workbench access changes without marking it seen", async () => {
+    renderDeck();
+    await wait(WHATS_NEW_DECK_DELAY_MS);
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    expect(title("Runtimes title")).toBeVisible();
+    act(() => stores.workbench.setState(false));
+    expect(screen.queryByText("Runtimes title")).not.toBeInTheDocument();
+    expect(title("Palette title")).toBeVisible();
+    expect(mocks.markWhatsNewSeen).not.toHaveBeenCalled();
   });
 
   it("walks the deck with Next and marks the newest release seen on Got it", async () => {
@@ -295,6 +311,15 @@ describe("WhatsNewDeck", () => {
     await wait(300);
     expect(screen.queryByRole("region", { name: "What's new" })).not.toBeInTheDocument();
     expect(useSessionPromptStore.getState().corner).toBeNull();
+  });
+
+  it("keeps the preview workspace-scoped when the server has no hero art", () => {
+    stores.workbench.setState(false);
+    configStore.getState().setServerVersion("0.1.0");
+    renderDeck();
+    act(() => useDevPromptStore.getState().trigger("whats-new"));
+    expect(title("Palette title")).toBeVisible();
+    expect(screen.queryByText("Runtimes title")).not.toBeInTheDocument();
   });
 
   it("leaves highlights without hero art to the What's new panel", async () => {
