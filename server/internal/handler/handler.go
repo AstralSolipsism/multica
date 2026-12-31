@@ -952,12 +952,10 @@ func (h *Handler) notifyDaemonWorkspacesChanged(userIDs ...string) {
 // NotifyRuntimeGone emits the post-commit runtime invalidation signal. It is
 // exported so the runtime GC can use the same publisher as request handlers.
 func (h *Handler) NotifyRuntimeGone(runtimeID string) {
-	if h == nil || runtimeID == "" {
+	if h == nil || h.DaemonRuntimeGone == nil || runtimeID == "" {
 		return
 	}
-	if h.DaemonRuntimeGone != nil {
-		h.DaemonRuntimeGone.NotifyRuntimeGone(runtimeID)
-	}
+	h.DaemonRuntimeGone.NotifyRuntimeGone(runtimeID)
 }
 
 // NotifyRuntimeRecovered republishes the workspace-scoped daemon:register

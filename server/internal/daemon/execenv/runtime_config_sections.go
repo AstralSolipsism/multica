@@ -975,6 +975,8 @@ const SessionContinuityNoticeChatTranscript = "## Session Continuity Notice\n\n"
 const SessionContinuityNoticeUnrecoverable = "## Session Continuity Notice\n\n" +
 	"This run was meant to continue an earlier conversation, but that session's context could NOT be restored — you are starting fresh with no memory of the previous turns. That history is not readable from anywhere now: there is no command that fetches it, and only the context already in this message survives. **When you reply, tell the user up front (one short sentence) that the previous conversation context was unavailable and this is a new session**, so they understand why the thread did not carry over.\n\n" + sessionContinuityWorkdirNotice
 
+const sessionContinuityWorkdirNotice = "Files in the working directory may be left over from earlier runs, including unfinished changes from an interrupted run. Inspect them before continuing work on top of them.\n\n"
+
 // writeWorkflowHeader emits the unconditional `### Workflow` heading.
 func writeWorkflowHeader(b *strings.Builder) {
 	b.WriteString("### Workflow\n\n")

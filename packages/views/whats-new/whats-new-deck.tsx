@@ -26,7 +26,7 @@ import { useT } from "../i18n";
 import { useNavigation } from "../navigation";
 import { HighlightActionButton } from "./highlight-action";
 import { HeroFrame, type WhatsNewHero } from "./heroes";
-import { highlightCopy, WHATS_NEW_RELEASES, type WhatsNewHighlight, type WhatsNewRelease } from "./releases";
+import { highlightCopy, type WhatsNewHighlight, type WhatsNewRelease } from "./releases";
 import { useWhatsNew } from "./use-whats-new";
 import { formatReleaseDate, versionLabel } from "./whats-new-panel";
 
@@ -79,29 +79,27 @@ export function deckBlocker(): DeckBlocker | null {
 export function WhatsNewDeck() {
   // Shells mount this while the workspace slug is still resolving.
   const wsId = useCurrentWorkspace()?.id ?? null;
-  const { visible, unread, markSeen } = useWhatsNew();
+  const { catalog, visible, unread, markSeen } = useWhatsNew();
   const chatOpen = useChatStore((s) => s.isOpen);
   const floatingChatEnabled = useChatStore((s) => s.floatingChatEnabled);
   const { pathname } = useNavigation();
   const chatPath = useWorkspacePaths().chat();
   const launcherVisible =
     floatingChatEnabled && !chatOpen && !isFloatingChatRouteSuppressed(pathname, chatPath);
-  const [cards, setCards] = useState<DeckCard[] | null>(null);
-  // Dealt from the dev toolbar: shown whether or not anything is unread.
-  const [forced, setForced] = useState(false);
-  const [leaving, setLeaving] = useState(false);
+  const [deal, setDeal] = useState<"unread" | "preview" | null>(null);
+  // Marking a release seen clears unread immediately. Keep its cards only for the exit animation.
+  const [closingCards, setClosingCards] = useState<DeckCard[] | null>(null);
   const [checkNow, setCheckNow] = useState(0);
 
-  const hasUnread = unread.length > 0;
   const dealable = useMemo(() => deckCards(unread), [unread]);
-  const dealableRef = useRef(dealable);
-  dealableRef.current = dealable;
-  const visibleRef = useRef(visible);
-  visibleRef.current = visible;
+  const preview = useMemo(() => {
+    const fromVisible = deckCards(visible);
+    return fromVisible.length > 0 ? fromVisible : deckCards(catalog);
+  }, [visible, catalog]);
   const hasDealable = dealable.length > 0;
 
   useEffect(() => {
-    if (cards || !wsId || !hasDealable) return;
+    if (deal || !wsId || !hasDealable) return;
     let timer: number | undefined;
     const consider = () => {
       const blocker = deckBlocker();
@@ -111,54 +109,53 @@ export function WhatsNewDeck() {
         return;
       }
       useSessionPromptStore.getState().markDeckDealt();
-      setCards(dealableRef.current);
+      setDeal("unread");
     };
     timer = window.setTimeout(consider, checkNow > 0 ? 0 : WHATS_NEW_DECK_DELAY_MS);
     return () => window.clearTimeout(timer);
-  }, [cards, wsId, hasDealable, checkNow]);
+  }, [deal, wsId, hasDealable, checkNow]);
 
   useEffect(() => {
     if (!wsId) return;
     const answer = () => {
       const devPrompts = useDevPromptStore.getState();
       if (devPrompts.take("whats-new-check")) setCheckNow((n) => n + 1);
-      if (devPrompts.take("whats-new")) {
-        const fromVisible = deckCards(visibleRef.current);
-        const preview = fromVisible.length > 0 ? fromVisible : deckCards(WHATS_NEW_RELEASES);
-        if (preview.length === 0) return;
+      if (devPrompts.take("whats-new") && preview.length > 0) {
         useSessionPromptStore.getState().claimCorner("whats-new");
         useSessionPromptStore.getState().markDeckDealt();
-        setLeaving(false);
-        setForced(true);
-        setCards(preview);
+        setClosingCards(null);
+        setDeal("preview");
       }
     };
     answer();
     return useDevPromptStore.subscribe(answer);
-  }, [wsId]);
+  }, [wsId, preview]);
 
   useEffect(() => {
-    if (!leaving) return;
+    if (!closingCards) return;
     const timer = window.setTimeout(() => {
-      setCards(null);
-      setForced(false);
-      setLeaving(false);
+      setDeal(null);
+      setClosingCards(null);
     }, LEAVE_MS);
     return () => window.clearTimeout(timer);
-  }, [leaving]);
+  }, [closingCards]);
 
-  // Opening What's new from the Help menu also marks the release seen.
-  const onScreen = cards !== null && (hasUnread || leaving || forced);
+  const cards = closingCards ?? (deal === "preview" ? preview : dealable);
+  const onScreen = deal !== null && cards.length > 0;
+  // A scope change or opening What's new from Help can empty an active deal.
   useEffect(() => {
-    if (!onScreen) useSessionPromptStore.getState().releaseCorner("whats-new");
+    if (deal && !onScreen) setDeal(null);
+  }, [deal, onScreen]);
+  useEffect(() => {
+    if (!onScreen) return;
+    return () => useSessionPromptStore.getState().releaseCorner("whats-new");
   }, [onScreen]);
-  useEffect(() => () => useSessionPromptStore.getState().releaseCorner("whats-new"), []);
 
-  if (!cards || !onScreen) return null;
+  if (!onScreen) return null;
 
   const finish = () => {
     markSeen();
-    setLeaving(true);
+    setClosingCards(cards);
   };
 
   return (
@@ -166,7 +163,7 @@ export function WhatsNewDeck() {
       // A fresh deal from the dev toolbar starts again from the first card.
       key={cards.map((c) => `${c.release.version}:${c.highlight.id}`).join()}
       cards={cards}
-      leaving={leaving}
+      leaving={closingCards !== null}
       // The chat window covers this corner while it is open; the deck keeps its place behind it.
       hidden={chatOpen}
       onFinish={finish}

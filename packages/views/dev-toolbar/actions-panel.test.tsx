@@ -6,12 +6,13 @@ import { useDevActionsStore } from "@multica/core/dev-actions";
 import { useDevPromptStore, useSessionPromptStore } from "@multica/core/session-prompt";
 import { configureShortcutPlatform } from "@multica/core/shortcuts";
 import type { User } from "@multica/core/types";
+import { workspaceReleases } from "../whats-new/labrastro-releases";
 import { WHATS_NEW_RELEASES } from "../whats-new/releases";
 import { deckCards } from "../whats-new/whats-new-deck";
 import { ActionsPanel, DevActions } from "./actions-panel";
 
 // Follow the release list, so adding a release doesn't break the deck status test.
-const [latest, previous] = WHATS_NEW_RELEASES;
+const [latest, previous] = workspaceReleases(WHATS_NEW_RELEASES, false);
 
 const stores = vi.hoisted(() => {
   // eslint-disable-next-line @typescript-eslint/no-require-imports

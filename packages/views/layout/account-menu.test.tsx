@@ -51,7 +51,7 @@ vi.mock("../navigation", () => ({
 }));
 vi.mock("@multica/core/paths", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@multica/core/paths")>();
-  return { ...actual, useWorkspacePaths: () => actual.paths.workspace("acme") };
+  return { ...actual, useWorkspacePaths: () => actual.paths.workspace("acme"), useProjectWorkbenchEnabled: () => false };
 });
 vi.mock("../auth", () => ({ useLogout: () => vi.fn() }));
 vi.mock("@multica/core/i18n/react", async (importOriginal) => ({

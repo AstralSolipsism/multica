@@ -24,6 +24,7 @@ export interface WhatsNewHighlight {
   /** English is required; production entries in WHATS_NEW_RELEASES must cover every SupportedLocale. */
   copy: { en: HighlightCopy } & Partial<Record<SupportedLocale, HighlightCopy>>;
   action?: HighlightAction;
+  requiresProjectWorkbench?: boolean;
   /** Puts the highlight in the What's new deck; highlights without one stay in the panel. */
   hero?: WhatsNewHero;
 }
@@ -59,6 +60,7 @@ export const WHATS_NEW_RELEASES: CompleteWhatsNewRelease[] = withLabrastroWhatsN
     highlights: [
       {
         id: "project-page",
+        requiresProjectWorkbench: true,
         icon: FolderKanban,
         hero: PROJECT_PAGE_HERO,
         action: { kind: "route", to: (p) => p.projects() },
@@ -103,6 +105,7 @@ export const WHATS_NEW_RELEASES: CompleteWhatsNewRelease[] = withLabrastroWhatsN
       },
       {
         id: "project-check-ins",
+        requiresProjectWorkbench: true,
         icon: AlarmClock,
         hero: PROJECT_CHECKIN_HERO,
         action: { kind: "route", to: (p) => p.projects() },

@@ -30,6 +30,7 @@ vi.mock("@multica/core/whats-new", async () => {
 });
 
 vi.mock("@multica/core/paths", () => ({
+  useProjectWorkbenchEnabled: () => false,
   useWorkspacePaths: () => ({ runtimes: () => "/acme/runtimes", settings: () => "/acme/settings" }),
 }));
 

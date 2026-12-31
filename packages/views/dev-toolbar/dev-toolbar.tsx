@@ -4,7 +4,7 @@ import { useState, useSyncExternalStore, type ReactNode } from "react";
 import { useIsFetching, useQuery, useQueryClient } from "@tanstack/react-query";
 import { agentTaskSnapshotOptions } from "@multica/core/agents/queries";
 import { useAuthStore } from "@multica/core/auth";
-import { paths } from "@multica/core/paths";
+import { paths, WorkspaceSlugProvider } from "@multica/core/paths";
 import { cachedIssueRouteRef } from "@multica/core/issues/canonical-id";
 import {
   getCurrentSlug,
@@ -270,7 +270,9 @@ export function DevToolbar({ build, apiUrl, route, onNavigate }: DevToolbarProps
         <Metric label="Errors" value={String(errors)} tone={errors > 0 ? "bad" : "normal"}>
           <ErrorsPanel recording={recording} />
         </Metric>
-        <DevActions wsId={wsId} />
+        <WorkspaceSlugProvider slug={slug}>
+          <DevActions wsId={wsId} />
+        </WorkspaceSlugProvider>
         <button
           type="button"
           onClick={() => setMinimized(true)}
