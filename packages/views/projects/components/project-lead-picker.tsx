@@ -43,7 +43,7 @@ export function ProjectLeadPicker({ project, handleUpdate, renderTrigger, align 
       onSelect={(lead) => handleUpdate({ lead_type: lead?.type ?? null, lead_id: lead?.id ?? null })}
       renderTrigger={renderTrigger}
       align={align}
-      disabled={!editable || (!canChangeLead && config.data?.engineering?.enabled !== false)}
+      disabled={!editable || (!canChangeLead && config.data?.engineering?.enabled === true)}
     />
   );
 }

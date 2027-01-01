@@ -258,7 +258,7 @@ func (h *Handler) signRecheck(ctx context.Context, q *db.Queries, project db.Pro
 		return wikiDecision{}, err
 	}
 	state := engineeringState{q: q, project: project, config: config}
-	if state.deciderID, err = state.projectDeciderID(ctx); err != nil {
+	if state.deciderID, err = state.projectDeciderID(ctx, q); err != nil {
 		return wikiDecision{}, err
 	}
 	if actor.kind == "member" {

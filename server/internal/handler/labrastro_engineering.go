@@ -455,7 +455,7 @@ func (s *engineeringState) loadEngineeringConfig(w http.ResponseWriter, r *http.
 	if err != nil {
 		return s.fail(w, r, err)
 	}
-	if s.deciderID, err = s.projectDeciderID(r.Context()); err != nil {
+	if s.deciderID, err = s.projectDeciderID(r.Context(), q); err != nil {
 		return s.fail(w, r, err)
 	}
 	return s, true
@@ -515,13 +515,13 @@ func projectHumanCreator(ctx context.Context, q *db.Queries, project db.Project)
 
 // Resolve the designated human once per request. The caller or mention query
 // checks current workspace membership for the creator as well.
-func (s *engineeringState) projectDeciderID(ctx context.Context) (pgtype.UUID, error) {
+func (s *engineeringState) projectDeciderID(ctx context.Context, q *db.Queries) (pgtype.UUID, error) {
 	p := s.project
 	if p.LeadType.String == "member" && p.LeadID.Valid {
 		lead := s.member
 		if lead.UserID != p.LeadID {
 			var err error
-			lead, err = s.q.GetMemberByUserAndWorkspace(ctx, db.GetMemberByUserAndWorkspaceParams{WorkspaceID: p.WorkspaceID, UserID: p.LeadID})
+			lead, err = q.GetMemberByUserAndWorkspace(ctx, db.GetMemberByUserAndWorkspaceParams{WorkspaceID: p.WorkspaceID, UserID: p.LeadID})
 			if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 				return pgtype.UUID{}, err
 			}
@@ -530,7 +530,7 @@ func (s *engineeringState) projectDeciderID(ctx context.Context) (pgtype.UUID, e
 			return lead.UserID, nil
 		}
 	}
-	return projectHumanCreator(ctx, s.q, p)
+	return projectHumanCreator(ctx, q, p)
 }
 
 // The project row is locked against concurrent lead changes and enablement.
