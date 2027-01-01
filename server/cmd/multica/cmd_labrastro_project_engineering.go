@@ -26,7 +26,7 @@ func newLabrastroProjectEngineeringCmd() *cobra.Command {
 		sub.Flags().String("output", "text", "Output format: text or json")
 		if action == "set" {
 			sub.Short = "Update the approach and milestone plan"
-			sub.Long = "On enabled projects, task agents and human deciders can update the approach and replace or clear milestones. Only human deciders can change the current milestone. Only human workspace owners and admins can enable or disable engineering and manage deciders."
+			sub.Long = "On enabled projects, task agents and human deciders can update the approach and replace or clear milestones. Only human deciders can change the current milestone or enable or disable Engineering. Deciders are workspace owners and the current non-guest human project lead. Without an eligible lead, the human creator (or the creating agent's owner) takes that role."
 			sub.Flags().Int32("current-milestone", 0, "Current milestone (positive integer)")
 			sub.Flags().String("mode-summary", "", "Engineering approach summary")
 			sub.Flags().String("milestones-file", "", "UTF-8 JSON milestone array inside the current directory")

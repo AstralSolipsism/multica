@@ -17,11 +17,12 @@ import { NavigationProvider, type NavigationAdapter } from "../../navigation";
 import { useProjectTabStore } from "@multica/core/projects/tab-store";
 import { EngineeringDecisions } from "./engineering-decisions";
 import { ProjectDetail } from "./project-detail";
+import { ProjectLeadPicker } from "./project-lead-picker";
 import { waitForEngineeringPreloads } from "./project-engineering-entry";
 import { readSavedWorkbenchExpanded, saveWorkbenchExpanded, saveWorkbenchTab } from "./workbench-storage";
 
 const mocks = vi.hoisted(() => ({
-  role: "admin",
+  role: "owner",
   boardContent: null as React.ReactNode,
   defaultLayout: undefined as Record<string, number> | undefined,
   onLayoutChanged: vi.fn(),
@@ -213,7 +214,7 @@ function renderProjectDetail(search = "", options: { cacheEngineering?: boolean 
 }
 
 beforeEach(() => {
-  mocks.role = "admin";
+  mocks.role = "owner";
   mocks.boardContent = null;
   mocks.defaultLayout = undefined;
   mocks.onLayoutChanged.mockReset();
@@ -376,6 +377,19 @@ describe("Lead project engineering", () => {
 });
 
 describe("ProjectDetail engineering shell", () => {
+  it.each([true, false])("gates an unrelated admin's public lead picker with Engineering enabled=%s", (enabled) => {
+    mocks.role = "admin";
+    mocks.engineering = engineeringResponse(enabled);
+    qc.setQueryData(["members"], [{ user_id: "user-1", name: "User One", role: mocks.role }]);
+    qc.setQueryData(projectKeys.engineeringConfig("workspace-1", PROJECT.id), mocks.engineering);
+    renderWithI18n(<QueryClientProvider client={qc}>
+      <ProjectLeadPicker project={PROJECT} handleUpdate={vi.fn()} renderTrigger={() => <button>Change lead</button>} />
+    </QueryClientProvider>);
+    const trigger = screen.getByRole("button", { name: "Change lead" });
+    if (enabled) expect(trigger).toBeDisabled();
+    else expect(trigger).toBeEnabled();
+  });
+
   it("shows five project views and only the single header settings action when enabled", async () => {
     mocks.engineering = engineeringResponse(true);
     renderProjectDetail();
@@ -411,8 +425,8 @@ describe("ProjectDetail engineering shell", () => {
     await waitFor(() => expect(mocks.updateProjectEngineering).toHaveBeenCalledWith("workspace-1", PROJECT.id, { enabled: true }));
   });
 
-  it("hides the enable entry from regular members", () => {
-    mocks.role = "member";
+  it.each(["member", "admin"])("hides the enable entry from an unrelated %s", (role) => {
+    mocks.role = role;
     mocks.engineering = engineeringResponse(false);
     renderProjectDetail();
     expect(screen.queryByRole("button", { name: "Enable Engineering" })).not.toBeInTheDocument();

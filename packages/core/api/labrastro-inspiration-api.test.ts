@@ -17,7 +17,7 @@ import {
   InspirationSubmissionListSchema,
   InspirationUndoSchema,
 } from "./labrastro-inspiration-schemas";
-// Byte-identical to kb/tests/fixtures at 55776f2a2e2497456993eb4bfe8a5badeb1aebb0.
+// Byte-identical to kb/tests/fixtures at 7db890a690e3902517165c5fa745f4c195258aba.
 import contract from "./__fixtures__/inspiration-contract.v1.json";
 
 afterEach(() => vi.unstubAllGlobals());
@@ -70,14 +70,12 @@ describe("inspiration transport contracts", () => {
     category_create: InspirationOperationSchema,
     category_recreate: InspirationOperationSchema,
     concept: InspirationConceptDetailSchema,
-    concept_ai_admin: InspirationConceptDetailSchema,
-    concept_ai_approved: InspirationConceptDetailSchema,
+    concept_ai: InspirationConceptDetailSchema,
+    concept_ai_archive: InspirationOperationSchema,
     concept_create: InspirationOperationSchema,
     concept_for_mount: InspirationOperationSchema,
+    concept_proposed_with_ai_sample: InspirationConceptDetailSchema,
     concepts: InspirationConceptListSchema,
-    decide_concept_ai_approve: InspirationOperationSchema,
-    decide_concept_ai_reject: InspirationOperationSchema,
-    decide_mount_ai: InspirationOperationSchema,
     ingest_duplicate: InspirationIngestResultSchema,
     ingest_failed: InspirationIngestResultSchema,
     ingest_paused: InspirationIngestResultSchema,
@@ -95,11 +93,10 @@ describe("inspiration transport contracts", () => {
     mount: InspirationOperationSchema,
     my_submissions: InspirationSubmissionListSchema,
     purposes_replace: InspirationOperationSchema,
+    review_ai: InspirationReviewSchema,
     review_all: InspirationReviewSchema,
     review_concept: InspirationReviewSchema,
-    review_concept_ai: InspirationReviewSchema,
     review_mount: InspirationReviewSchema,
-    review_mount_ai: InspirationReviewSchema,
     review_newcat: InspirationReviewSchema,
     review_uncertain: InspirationReviewSchema,
     review_unsorted: InspirationReviewSchema,

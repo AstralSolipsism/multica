@@ -223,18 +223,12 @@
     "title": "工程管理设置",
     "enabledLabel": "启用工程管理",
     "enabledHint": "停用后，项目将停止工程检查和放行限制，结束未完成的 Wiki 调查和对话回合。已有工单、设置和历史记录会保留。",
-    "decidersLabel": "拍板权限（决定人）",
-    "decidersHint": "工作区 owner 和 admin 始终是决定人。未选择任何人时，由人类项目负责人拍板。",
-    "searchMembers": "搜索成员",
-    "noMembers": "没有匹配的成员。",
     "disableTitle": "停用工程管理",
     "disableHint": "停用后，项目将停止工程检查和放行限制，结束未完成的 Wiki 调查和对话回合。已有工单、设置和历史记录会保留。",
     "disableAction": "停用工程管理"
   },
   "disabled": {
-    "title": "尚未启用工程管理",
-    "description": "项目仍保持原有界面。请联系工作区 owner 或 admin 启用工程管理。",
-    "adminDescription": "开启后，可按里程碑追踪交付、集中处理待拍板事项，并与智能体协同维护项目基线 Wiki。"
+    "title": "尚未启用工程管理"
   },
   "errors": {
     "title": "暂时无法读取工程数据",

@@ -1,5 +1,5 @@
 import { engineeringStageNumbers } from "@multica/core/projects/queries";
-import type { EngineeringConfig, EngineeringStage, IssueGraphNode } from "@multica/core/api";
+import type { EngineeringStage, IssueGraphNode } from "@multica/core/api";
 import { normalizeIssueStatusCategory } from "@multica/core/issue-statuses/queries";
 import type { Agent, Member, Project } from "@multica/core/types";
 
@@ -9,22 +9,22 @@ export const STRIXNOVA_ENGINEERING_SKILLS = [
   "strixnova-tdd-and-debugging",
 ] as const;
 
-export interface EngineeringPermissions {
-  isAdmin: boolean;
-  isDecider: boolean;
-}
-
 export function engineeringPermissions(
   userId: string | undefined,
   members: readonly Member[],
   project: Project | undefined,
-  config: EngineeringConfig,
-): EngineeringPermissions {
-  const isAdmin = members.some((member) => member.user_id === userId && (member.role === "owner" || member.role === "admin"));
-  const isDecider = isAdmin || (!!userId && (config.deciderMemberIds.length > 0
-    ? config.deciderMemberIds.includes(userId)
-    : project?.lead_type === "member" && project.lead_id === userId));
-  return { isAdmin, isDecider };
+  agents: readonly Pick<Agent, "id" | "owner_id">[],
+) {
+  const role = members.find((member) => member.user_id === userId)?.role;
+  if (!userId || !role || role === "guest") return { isDecider: false, canChangeLead: false };
+  const lead = project?.lead_type === "member"
+    ? members.find((member) => member.user_id === project.lead_id && member.role !== "guest")
+    : undefined;
+  const creatorId = project?.creator_type === "agent"
+    ? agents.find((agent) => agent.id === project.creator_id)?.owner_id
+    : project?.creator_type === "member" ? project.creator_id : null;
+  const isDecider = role === "owner" || userId === (lead?.user_id ?? creatorId);
+  return { isDecider, canChangeLead: isDecider || userId === creatorId };
 }
 
 export type EngineeringStageStatus = "completed" | "review" | "current" | "locked";

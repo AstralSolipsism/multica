@@ -28,7 +28,7 @@ func (a *wikiAgentRequest) permissions(ctx context.Context) (wikiPermissions, er
 	last, err := a.permissionReceipt(ctx, 0)
 	c := a.binding
 	if errors.Is(err, pgx.ErrNoRows) {
-		lead := c.WikiAgentID.Valid && len(a.config.DeciderMemberIds) == 0 && a.project.LeadType.String == "agent" && a.project.LeadID == c.WikiAgentID
+		lead := c.WikiAgentID.Valid && a.project.LeadType.String == "agent" && a.project.LeadID == c.WikiAgentID
 		return wikiPermissions{Decide: lead, Execute: lead}, nil
 	}
 	if err != nil {
@@ -91,7 +91,7 @@ func (h *Handler) setWikiPermissions(w http.ResponseWriter, r *http.Request, a *
 	} else if req.Input.Valid {
 		return baselineError(400, "invalid_request")
 	}
-	if !IsWorkspaceAdmin(member.Role) {
+	if !a.memberDecider(member) {
 		return baselineError(403, "engineering_permission_denied")
 	}
 	if req.Input.Valid && req.Input == p.last.InputID {
