@@ -19,6 +19,7 @@ import (
 	"github.com/multica-ai/multica/server/internal/engineering/followup"
 	"github.com/multica-ai/multica/server/internal/engineering/intentmodel"
 	"github.com/multica-ai/multica/server/internal/engineering/traceability"
+	obsmetrics "github.com/multica-ai/multica/server/internal/metrics"
 	"github.com/multica-ai/multica/server/internal/middleware"
 	"github.com/multica-ai/multica/server/internal/projectaccess"
 	"github.com/multica-ai/multica/server/internal/service"
@@ -409,14 +410,37 @@ func (h *Handler) wikiRequester(ctx context.Context, s *engineeringState, c db.P
 	if !c.WikiAgentID.Valid {
 		return projectaccess.Hidden{}, baselineError(409, "wiki_agent_unbound")
 	}
-	agent, err := s.q.GetAgentInWorkspace(ctx, db.GetAgentInWorkspaceParams{WorkspaceID: c.WorkspaceID, ID: c.WikiAgentID})
+	_, hidden, err := wikiAgentForRequester(ctx, s.q, s.project, c.WikiAgentID, user)
+	return hidden, err
+}
+
+// A Lead can invite the maintainer only on behalf of the turn's originator.
+// Match comment dispatch: an offline runtime can still accept queued work.
+func (r *AgentTaskResponse) includeWikiMaintainer(ctx context.Context, q *db.Queries, project db.Project, id pgtype.UUID) {
+	if r.InitiatorID == "" || r.renderEngineering == nil {
+		return
+	}
+	agent, _, err := wikiAgentForRequester(ctx, q, project, id, parseUUID(r.InitiatorID))
 	if err != nil {
-		return projectaccess.Hidden{}, err
+		return
 	}
-	if agent.ArchivedAt.Valid || !canInvokeAgentWithQueries(ctx, s.q, agent, "member", user.String(), "", c.WorkspaceID.String()) {
-		return projectaccess.Hidden{}, baselineError(403, "wiki_agent_invoke_denied")
+	lookup := service.RuntimeLookup{Queries: q, Source: obsmetrics.RuntimeLookupSourceChat}
+	if verdict, err := service.AgentReadiness(ctx, lookup, agent); err != nil || verdict.Blocked() {
+		return
 	}
-	return wikiAgentAccess(ctx, s.q, s.project, agent, user)
+	r.ProjectDescription = r.renderEngineering(fmt.Sprintf("Wiki 维护者：%s（agent ID: %s）", engineeringContextText(agent.Name, 40), agent.ID))
+}
+
+func wikiAgentForRequester(ctx context.Context, q *db.Queries, project db.Project, id, user pgtype.UUID) (db.Agent, projectaccess.Hidden, error) {
+	agent, err := q.GetAgentInWorkspace(ctx, db.GetAgentInWorkspaceParams{WorkspaceID: project.WorkspaceID, ID: id})
+	if err != nil {
+		return db.Agent{}, projectaccess.Hidden{}, err
+	}
+	if agent.ArchivedAt.Valid || !canInvokeAgentWithQueries(ctx, q, agent, "member", user.String(), "", project.WorkspaceID.String()) {
+		return db.Agent{}, projectaccess.Hidden{}, baselineError(403, "wiki_agent_invoke_denied")
+	}
+	hidden, err := wikiAgentAccess(ctx, q, project, agent, user)
+	return agent, hidden, err
 }
 
 func (h *Handler) enqueueWikiTurn(ctx context.Context, s *engineeringState, c db.ProjectWikiAgentConfig, requester pgtype.UUID, t followup.WikiTurn, details string) (db.AgentTaskQueue, error) {

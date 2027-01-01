@@ -100,13 +100,18 @@ func lockIssueContract(ctx context.Context, q *db.Queries, ws, issueID pgtype.UU
 	if err != nil {
 		return nil, err
 	}
-	config, err := q.LabrastroGetEngineering(ctx, db.LabrastroGetEngineeringParams{WorkspaceID: ws, ProjectID: source})
+	config, err := q.LabrastroClaimEngineering(ctx, db.LabrastroClaimEngineeringParams{
+		WorkspaceID: ws, ProjectID: source, ProjectMain: response.IsProjectMainChat,
+	})
 	if err != nil {
 		return nil, err
 	}
 	if !config.Enabled {
 		response.ProjectDescription = project.Description.String
 		return nil, nil
+	}
+	if config.WikiAgentID.Valid {
+		response.includeWikiMaintainer(ctx, q, project, config.WikiAgentID)
 	}
 	if len(projects) == 0 {
 		return nil, nil

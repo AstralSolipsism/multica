@@ -11,6 +11,15 @@ SELECT * FROM member WHERE workspace_id = $1 AND user_id = $2 FOR SHARE;
 -- name: LabrastroGetEngineering :one
 SELECT * FROM project_engineering WHERE workspace_id = $1 AND project_id = $2;
 
+-- name: LabrastroClaimEngineering :one
+-- Recheck both facts under the project lock, after any concurrent rebind.
+SELECT e.enabled, w.wiki_agent_id
+FROM project_engineering e
+LEFT JOIN project_wiki_agent_config w
+    ON sqlc.arg(project_main)::boolean AND e.enabled
+    AND w.workspace_id = e.workspace_id AND w.project_id = e.project_id
+WHERE e.workspace_id = sqlc.arg(workspace_id) AND e.project_id = sqlc.arg(project_id);
+
 -- name: LabrastroEngineeringPendingComments :many
 -- Rank only candidate IDs. Fetch full comment rows only for the winners.
 WITH RECURSIVE scoped AS (

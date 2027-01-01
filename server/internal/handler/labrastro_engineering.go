@@ -27,6 +27,13 @@ import (
 	"github.com/multica-ai/multica/server/pkg/protocol"
 )
 
+// The binding is read under the delivery lock. Keep the directory budget
+// adjustable until then without reloading pages or caching an agent identity.
+type engineeringClaim struct {
+	contractProjectID pgtype.UUID
+	renderEngineering func(maintainer string) string
+}
+
 // The directory is optional. Bound clauses are delivered separately after
 // the run's principals and resume source are known.
 func (h *Handler) appendEngineeringProjectDescription(ctx context.Context, workspaceID, projectID, issueID pgtype.UUID, out *claimProjectContext) {
@@ -102,7 +109,6 @@ func (h *Handler) appendEngineeringProjectDescription(ctx context.Context, works
 			visible++
 		}
 	}
-	directory := append([]string{}, fmt.Sprintf("基线 Wiki 目录（共 %d 页；slug 标题 vN）：", visible))
 	type treeLine struct {
 		text  string
 		depth int
@@ -164,10 +170,20 @@ func (h *Handler) appendEngineeringProjectDescription(ctx context.Context, works
 	if len(flat) == 0 || maxM == 0 {
 		tail = append(tail, fmt.Sprintf("可按需用 `multica project engineering set %[1]s` 拟定推进方针与里程碑、`multica project engineering milestone set %[1]s` 绑定任务，并用 `multica project baseline create %[1]s` 建基线页。", pid))
 	}
-	if len(flat) == 0 {
-		lines = append(lines, "当前 Wiki 尚无页面")
-	} else {
-		remaining := engineeringContextBudget - engineeringContextRunes(lines) - engineeringContextRunes(directory) - engineeringContextRunes(tail)
+	prefix := out.Description
+	if prefix != "" {
+		prefix += "\n\n"
+	}
+	describe := func(maintainer string) string {
+		heading := lines
+		if maintainer != "" {
+			heading = append(heading, maintainer)
+		}
+		directory := []string{fmt.Sprintf("基线 Wiki 目录（共 %d 页；slug 标题 vN）：", visible)}
+		if len(flat) == 0 {
+			directory[0] = "当前 Wiki 尚无页面"
+		}
+		remaining := engineeringContextBudget - engineeringContextRunes(heading) - engineeringContextRunes(directory) - engineeringContextRunes(tail)
 		listed := 0
 		for i, item := range flat {
 			// Depth beyond 3 never lists but must not stop the walk: later
@@ -186,13 +202,12 @@ func (h *Handler) appendEngineeringProjectDescription(ctx context.Context, works
 		if listed < len(flat) {
 			directory = append(directory, overflow(len(flat)-listed))
 		}
-		lines = append(lines, directory...)
+		return prefix + strings.Join(slices.Concat(heading, directory, tail), "\n")
 	}
-	lines = append(lines, tail...)
-	if out.Description != "" {
-		out.Description += "\n\n"
+	out.Description = describe("")
+	if !issueID.Valid {
+		out.renderEngineering = describe
 	}
-	out.Description += strings.Join(lines, "\n")
 }
 
 // engineeringContextBudget bounds the claim summary in runes.

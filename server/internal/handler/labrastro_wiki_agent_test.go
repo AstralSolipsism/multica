@@ -95,6 +95,56 @@ func (a *wikiAgentFixture) start() {
 	a.token = inboxTaskCredential(a.t, task, a.agent, testWorkspaceID, testUserID)
 }
 
+func TestWikiAgentLeadContext(t *testing.T) {
+	f := newBaselineWikiFixture(t)
+	h, _ := newWorkbenchHandler(t, true)
+	lead, runtime, daemon := createRuntimeGuardAgent(t, t.Context())
+	chat := dbfx.ChatSession(t, lead, testutil.Cols{"project_id": f.project, "is_project_main": true})
+	dbfx.Exec(t, "UPDATE project SET chat_session_id=$1, lead_agent_id=$2 WHERE id=$3", chat, lead, f.project)
+	ordinary := dbfx.ChatSession(t, lead, testutil.Cols{"project_id": f.project})
+	claim := func(session string) string {
+		t.Helper()
+		id := sendDirectChat(t, t.Context(), lead, session, "Check the rule")
+		var got struct{ Task AgentTaskResponse }
+		claimForRuntimeExpecting(t, h, runtime, daemon, 200).JSON(&got)
+		if got.Task.ID != id {
+			t.Fatalf("claimed %s instead of %s", got.Task.ID, id)
+		}
+		dbfx.Exec(t, "UPDATE agent_task_queue SET status='completed', completed_at=now() WHERE id=$1", id)
+		return got.Task.ProjectDescription
+	}
+	disabled := claim(chat)
+	f.enable()
+	f.create("session", "Rules", "rules", nil, nil, "## [BR-4] Configuration")
+	plain := claim(chat)
+	a := bindWikiAgent(t, f)
+	if got := claim(chat); !strings.Contains(got, a.agent) || !strings.Contains(got, "rules Rules v1") {
+		t.Fatalf("missing maintainer or directory: %s", got)
+	}
+	if claim(ordinary) != plain {
+		t.Fatal("ordinary chat received the maintainer")
+	}
+	next := dbfx.Agent(t, "New\nmaintainer", testRuntimeID)
+	a.call("session", "PATCH", "", map[string]any{"wiki_agent_id": next}).Want(200)
+	if got := claim(chat); strings.Contains(got, a.agent) || !strings.Contains(got, "New maintainer") || !strings.Contains(got, next) {
+		t.Fatalf("wrong maintainer after swap: %s", got)
+	}
+	a.call("session", "PATCH", "", map[string]any{"wiki_agent_id": nil}).Want(200)
+	if claim(chat) != plain {
+		t.Fatal("unbinding did not restore the directory")
+	}
+	a.call("session", "PATCH", "", map[string]any{"wiki_agent_id": a.agent}).Want(200)
+	dbfx.Exec(t, "UPDATE agent SET owner_id=$1 WHERE id=$2", f.memberUser, a.agent)
+	if claim(chat) != plain {
+		t.Fatal("private maintainer disclosed after invocation access was lost")
+	}
+	a.call("session", "PATCH", "", map[string]any{"wiki_agent_id": next}).Want(200)
+	f.disable()
+	if claim(chat) != disabled || dbfx.Count(t, "SELECT count(*) FROM agent_task_queue WHERE chat_session_id=$1", a.session) != 0 {
+		t.Fatal("disabled engineering leaked context or a claim started a Wiki turn")
+	}
+}
+
 func TestWikiAgentPrivateAnswer(t *testing.T) {
 	a := newWikiAgentFixture(t)
 	task := a.ask("session")
