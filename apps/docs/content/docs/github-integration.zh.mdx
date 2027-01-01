@@ -130,7 +130,7 @@ PR 是怎么关联上的，不影响结果：标题、分支名和正文里的 `
 
 停用工程管理会停止项目工程检查并结束未完成的 Wiki 回合，保留工单、设置和历史记录。仓库 CI 独立运行。若策略要求独立 QA，即使流程没有 QA 阶段，也可由另一位审阅人登记结论。
 
-在任务里选择**运行放行核验**，或运行 `multica issue release-check <issue-id> --pr <number>` 查看缺项和补齐方式。启用工程管理后，任务进入 `in_review` 时会自动检查每个关联 PR。审阅期间新关联 PR 或变更 head、base 时，只检查对应 PR。请更新受影响的审阅结论。直接在 GitHub 合并时，平台只能在检测到合并后审计，任务自动完成仍须满足项目规则。
+从任务侧栏或快览打开**交付详情**，可逐项展开证据。需要预览时，选择目标并点击**预览交付条件**。预览不改变状态、不交接、不合并，也不写核验历史。可直接按原工作流操作，届时会重新核验。也可在命令行运行 `multica issue release-check <issue-id> --pr <number>` 查看缺项和补齐方式。启用工程管理后，任务进入 `in_review` 时会自动检查每个关联 PR。审阅期间新关联 PR 或变更 head、base 时，只检查对应 PR。请更新受影响的审阅结论。直接在 GitHub 合并时，平台只能在检测到合并后审计，任务自动完成仍须满足项目规则。
 
 任务的架构边界检查和 `multica issue boundary-check get <issue-id>` 会列出当前比较。请根据命中路径和 C4 组件判断是否补绑 Wiki 条款。提示不会阻断放行。缺少补丁时，切到 PR 最新提交，运行 `multica issue boundary-check run <issue-id> --pr <number> --worktree . --base-sha <base>`。
 

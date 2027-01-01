@@ -40,6 +40,7 @@ const bindings = vi.fn(), projects = vi.fn(), clauses = vi.fn(), receipts = vi.f
 const boundaryCheck = vi.fn();
 const verdicts = vi.fn();
 const previewWikiImpact = vi.fn();
+const preview = vi.fn(), trace = vi.fn();
 const createBinding = vi.fn(), updateBinding = vi.fn(), deleteBinding = vi.fn();
 let client: ReturnType<typeof createQueryClient>;
 
@@ -63,6 +64,10 @@ beforeEach(() => {
   setMilestones.mockReset().mockResolvedValue({ issueIds: ["task"], milestone: 1, updated: 1 });
   setApiInstance({
     previewWikiImpact,
+    checkIssueRelease: preview.mockReset(),
+    getTraceability: trace.mockReset(),
+    listIssueWorkflows: async () => ({ workflows: [{ id: "flow", is_default: true, steps: [{ status_key: "done" }] }] }),
+    listIssueStatuses: async () => ({ statuses: [] }),
     listWorkspaces: async () => [],
     getProjectEngineeringConfig: config,
     getProjectWikiIssueRefs: refs,
@@ -94,6 +99,15 @@ function renderRefs(projectId: string | null, variant?: "page" | "peek", closed 
   </QueryClientProvider>);
 }
 
+async function openDetails() {
+  fireEvent.click(await screen.findByRole("button", { name: "Delivery details" }));
+  return screen.findByRole("dialog", { name: "Delivery details" });
+}
+
+async function openVersions() {
+  for (const row of await screen.findAllByText("Versions and binding")) fireEvent.click(row);
+}
+
 const approval = {
   id: "review", pull_request_id: "pr", stage_kind: "primary_review", verdict: "approved",
   head_sha: "cafebabe", base_sha: "11223344", created_at: "2026-10-01T12:00:00Z",
@@ -111,8 +125,10 @@ it("shows the old approval alongside the current patch warning and evidence", as
     }],
   });
   renderRefs("project", "peek");
+  await openDetails();
   const card = within(await screen.findByRole("region", { name: "Review and QA" }));
-  expect(screen.getByRole("region", { name: "Check release conditions" })).toBeVisible();
+  expect(card.queryByText("server/main.go")).toBeNull();
+  fireEvent.click(card.getByRole("button", { name: "View evidence" }));
   expect(card.getByText("Approved")).toBeVisible();
   expect(card.getByText("Patch changed")).toBeVisible();
   expect(card.getByText("BR-4 v2")).toBeVisible();
@@ -134,8 +150,10 @@ it.each([
     items: [{ ...approval, latest: false, historical: true, validity: "missing", affected_components: [], incremental_recheck_paths: [] }],
   });
   renderRefs(projectId, "page", closed);
+  await openDetails();
   const card = within(await screen.findByRole("region", { name: "Review and QA" }));
-  expect(screen.queryByRole("region", { name: "Check release conditions" })).toBeNull();
+  expect(screen.queryByRole("region", { name: "Preview delivery conditions" })).toBeNull();
+  fireEvent.click(card.getByRole("button", { name: "View evidence" }));
   expect(card.getByText("Approved")).toBeVisible();
   expect(card.getByText("Unknown")).toBeVisible();
   expect(card.getByRole("link", { name: "Comment abc123 · v2" })).toBeVisible();
@@ -146,6 +164,51 @@ const report = {
   status: "passed", pull_request_id: "pr1", pr_number: 1, head_sha: "head", base_sha: "base", findings: [],
   c4_page_slug: "design", c4_revision_number: 3, allowed_count: 0, forbidden_count: 0, unknown_count: 0, uncovered_count: 0,
 };
+
+it.each(["page", "peek"] as const)("keeps %s passive until the user previews an applicable target", async variant => {
+  projects.mockResolvedValue({ projects: [{ id: "project", workflow_id: "flow" }] });
+  const outside = { ...report, status: "not_applicable", pr_number: 80 };
+  boundaryCheck.mockResolvedValue({ ...outside, additional_reports: [{
+    ...report, status: "violated", pull_request_id: "pr2", pr_number: 543, forbidden_count: 1,
+    uncovered_count: 2, findings: [{ kind: "forbidden", rule: "missing_directed_relation", file: "secret.ts" }],
+  }] });
+  preview.mockResolvedValue({
+    release_gate_mode: "enforce", allowed: false, patches: [],
+    missing_items: [{ code: "boundary_violated", detail: "PR #543", recovery_action: "Check dependencies" }],
+  });
+  renderRefs("project", variant);
+  expect(await screen.findByText("Architecture conflicts · 1")).toBeVisible();
+  expect(screen.getByText("Needs verification · 2")).toBeVisible();
+  expect(screen.queryByText("secret.ts")).toBeNull();
+  expect(screen.queryByText("Preview delivery conditions")).toBeNull();
+  const dialog = within(await openDetails());
+  const button = await dialog.findByRole("button", { name: "Preview delivery conditions" });
+  expect(dialog.getAllByRole("option").map(o => o.textContent)).toEqual(["Complete issue"]);
+  expect(preview).not.toHaveBeenCalled();
+  fireEvent.click(button);
+  expect(await dialog.findByText("The policy would block this action.")).toBeVisible();
+  expect(preview).toHaveBeenCalledExactlyOnceWith("ws", "task", { target_status: "done" }, true);
+  fireEvent.click(dialog.getByText("Missing items and next steps · 1"));
+  expect(dialog.getByText("Check dependencies")).toBeVisible();
+  await act(() => client.invalidateQueries({ queryKey: projectKeys.all("ws") }));
+  await waitFor(() => expect(screen.queryByText("The policy would block this action.")).toBeNull());
+  expect(preview).toHaveBeenCalledTimes(1);
+});
+
+it("loads test evidence only for the expanded binding", async () => {
+  bindings.mockResolvedValue({ items: [clauseBinding], restrictedCount: 0 });
+  trace.mockResolvedValue({ items: [{ bindings: [
+    { id: "other", cells: { tests: "verified" }, patches: [] },
+    { id: clauseBinding.id, cells: { tests: "unverified" }, patches: [] },
+  ] }] });
+  renderRefs("project");
+  const dialog = within(await openDetails());
+  const button = await dialog.findByRole("button", { name: "Tests" });
+  expect(trace).not.toHaveBeenCalled();
+  fireEvent.click(button);
+  expect(await dialog.findByText("Unverified")).toBeVisible();
+  expect(trace).toHaveBeenCalledExactlyOnceWith("ws", "project", clauseBinding.clauseId, expect.anything());
+});
 
 it("shows the candidate once with its sources and the other PR's recovery command", async () => {
   const command = "multica issue boundary-check run task --pr 2 --worktree . --base-sha base";
@@ -161,12 +224,17 @@ it("shows the candidate once with its sources and the other PR's recovery comman
     ],
   });
   renderRefs("project");
+  await openDetails();
   const card = within(await screen.findByRole("region", { name: "Architecture check" }));
+  fireEvent.click(card.getByText("Possible missing bindings · advisory"));
+  expect(card.queryByText(command)).toBeNull();
+  fireEvent.click(card.getAllByText("Report and scope")[1]!);
   expect(card.getByText("rules#BR-7@v2")).toBeTruthy();
   expect(card.getByText("api/docs.md → orders.api")).toBeTruthy();
   expect(card.getByText("Passed")).toBeVisible();
   expect(card.getByText(command)).toBeVisible();
-  expect(card.getByText("Missing input")).toBeVisible();
+  expect(card.getByText("Outdated architecture report")).toBeVisible();
+  expect(card.getByText("Missing input", { exact: false })).toBeVisible();
   expect(card.queryByText("#3")).toBeNull();
 });
 
@@ -177,9 +245,11 @@ it("keeps out-of-scope comparisons quiet and preserves stale recovery instructio
     { ...outside, pull_request_id: "pr2", pr_number: 2, stale_patch: true, missing_basis: "patch", recovery_action: "recheck PR 2" },
   ] });
   renderRefs("project", "page");
+  await openDetails();
   const card = within(await screen.findByRole("region", { name: "Architecture check" }));
   expect(card.queryByText("Passed")).toBeNull();
   expect(card.queryByText("Uncovered")).toBeNull();
+  fireEvent.click(card.getByText("Report and scope"));
   expect(card.getByText("recheck PR 2")).toBeVisible();
   const row = card.getByRole("button", { name: "PR #1 · No architecture check needed" });
   expect(row).toHaveAttribute("aria-expanded", "false");
@@ -203,16 +273,25 @@ it("groups only matching gaps in peek and keeps risks visible alongside excluded
       ] }],
   });
   renderRefs("project", "peek");
+  await openDetails();
   const card = within(await screen.findByRole("region", { name: "Architecture check" }));
   expect(card.getByText("Violation")).toBeVisible();
+  expect(card.queryByText("entry.ts:4")).toBeNull();
+  fireEvent.click(card.getByText("View evidence"));
+  expect(card.getByText("entry.ts:4")).toBeVisible();
+  expect(card.queryByText("entry.ts:7")).toBeNull();
+  fireEvent.click(card.getByText("Unknown · 1"));
   expect(card.getByText("entry.ts:7")).toBeVisible();
   expect(card.getByText("ui → db")).toBeVisible();
   expect(card.getByText("./db")).toBeVisible();
-  expect(card.getByText("package.json")).toBeVisible();
+  expect(card.queryByText("package.json")).toBeNull();
   expect(card.queryByText("two.ts")).toBeNull();
   fireEvent.click(card.getByText("Uncovered · 2"));
   for (const text of ["one.ts:3:2", "two.ts", "Import analysis", "Supply imports"]) expect(card.getByText(text)).toBeVisible();
   expect(card.queryByText("Restore manifest")).toBeNull();
+  fireEvent.click(card.getByText("Uncovered · 1"));
+  expect(card.getByText("package.json")).toBeVisible();
+  fireEvent.click(card.getByText("Report and scope"));
   fireEvent.click(card.getByRole("button", { name: "Out of scope · 1" }));
   expect(card.getByText("notes.md")).toBeVisible();
   fireEvent.click(card.getByRole("button", { name: "PR #1 · No architecture check needed" }));
@@ -229,7 +308,12 @@ it("keeps boundary evidence visible when the patch and model have changed", asyn
     ],
   });
   renderRefs("project");
+  await openDetails();
   const card = within(await screen.findByRole("region", { name: "Architecture check" }));
+  expect(card.queryByText("api/main.go:12")).toBeNull();
+  fireEvent.click(card.getByText("Report and scope"));
+  fireEvent.click(card.getByText("View evidence"));
+  fireEvent.click(card.getByText("Uncovered · 1"));
   expect(card.getByText("api/main.go:12")).toBeTruthy();
   expect(card.getByText("api → db")).toBeTruthy();
   expect(card.getByText("api/run.sh")).toBeTruthy();
@@ -261,6 +345,8 @@ it.each([
   const history = IssueClauseBindingSchema.parse({ ...clauseBindingWire, historical: true });
   bindings.mockResolvedValue({ items: [history], restrictedCount: 0 });
   renderRefs(projectId, "page", closed);
+  await openDetails();
+  await openVersions();
   expect(await screen.findByText("Historical binding")).toBeInTheDocument();
   expect(screen.getByRole("link", { name: "Rules § Release rule" })).toHaveAttribute("href", "/dev/projects/project?tab=wiki&page=rules&section=BR-1&history=1&rev=2");
   expect(screen.getByText("Basis v1 history")).toBeInTheDocument();
@@ -281,6 +367,8 @@ it("keeps a reopened issue's delivery project and receipts visible without a con
     assembled_clauses: [{ clause_key: "BR-1", revision_number: 2 }], omitted_clauses: [{ clause_key: "BR-2", revision_number: 4 }],
   }]);
   renderRefs("destination", "peek");
+  await openDetails();
+  await openVersions();
   expect(await screen.findByText("Historical binding")).toBeVisible();
   expect(screen.getByText("Target v3")).toBeVisible();
   expect(screen.queryByRole("link")).toBeNull();
@@ -301,6 +389,7 @@ it("keeps a reopened issue's delivery project and receipts visible without a con
 it("opens the delivered revision while a newer draft is being edited", async () => {
   bindings.mockResolvedValue({ items: [{ ...clauseBinding, pinnedRevision: true }], restrictedCount: 0 });
   renderRefs("project");
+  await openDetails();
   expect(await screen.findByRole("link", { name: "Rules § Release rule" })).toHaveAttribute("href", "/dev/projects/project?tab=wiki&page=rules&section=BR-1&history=1&rev=2");
   expect(screen.queryByText("Historical binding")).toBeNull();
 });
@@ -308,6 +397,7 @@ it("opens the delivered revision while a newer draft is being edited", async () 
 it("explains why a disabled project offers no clauses", async () => {
   clauses.mockRejectedValue(new ApiError("disabled", 409, "Conflict", { code: "engineering_disabled" }));
   renderRefs("project");
+  await openDetails();
   fireEvent.click(await screen.findByRole("button", { name: "Bind clause" }));
   expect(await screen.findByText("Engineering is not enabled")).toBeVisible();
   expect(clauses).toHaveBeenCalledTimes(1);
@@ -322,6 +412,7 @@ it.each([
   clauses.mockResolvedValue([{ id: "c", clause_key: "BR-1", title: "Refunds", effective: clauseBindingWire.latest_effective }]);
   createBinding.mockRejectedValue(new ApiError("conflict", 409, "Conflict", { code }));
   renderRefs("project");
+  await openDetails();
   fireEvent.click(await screen.findByRole("button", { name: "Bind clause" }));
   fireEvent.click(await screen.findByText("Refunds"));
   fireEvent.click(screen.getByRole("button", { name: "Save" }));
@@ -427,12 +518,14 @@ it("renders the peek pill milestone picker alongside baseline refs", async () =>
   client.setQueryData(sharedKey, { items: [ref] });
   renderRefs("project", "peek");
   expect(await screen.findByRole("button", { name: "M1 · Foundation" })).toBeInTheDocument();
+  await openDetails();
   expect(await screen.findByRole("link", { name: /Release steps/ })).toBeInTheDocument();
 });
 
 it("drops an unlinked reference when the mounted sidebar's shared cache is invalidated", async () => {
   client.setQueryData(sharedKey, { items: [ref] });
   renderRefs("project");
+  await openDetails();
   const link = await screen.findByRole("link", { name: /Release steps/ });
   expect(link).toHaveAttribute("href", "/dev/projects/project?tab=wiki&page=guide&section=Release+plan&thread=thread");
   expect(refs).not.toHaveBeenCalled();
@@ -447,6 +540,7 @@ it("fetches the new binding when opened with an already invalidated empty projec
   await client.invalidateQueries({ queryKey: sharedKey });
   refs.mockResolvedValue({ items: [ref] });
   renderRefs("project");
+  await openDetails();
 
   expect(await screen.findByRole("link", { name: /Release steps/ })).toBeVisible();
   expect(refs.mock.calls).toEqual([["ws", "project", "task"]]);
@@ -464,6 +558,8 @@ it("renders multiple relation and version chips with a restricted-count row", as
     restrictedCount: 2,
   });
   renderRefs("project");
+  await openDetails();
+  await openVersions();
 
   expect(await screen.findByRole("link", { name: "Rules § Release rule" })).toHaveAttribute("href", "/dev/projects/project?tab=wiki&page=rules&section=BR-1");
   expect(screen.getByText("Changes")).toBeInTheDocument();
@@ -485,6 +581,7 @@ it("creates a cross-project changes binding with basis and target versions", asy
     ],
   }]);
   renderRefs("project");
+  await openDetails();
 
   fireEvent.click(await screen.findByRole("button", { name: "Bind clause" }));
   await screen.findByRole("option", { name: "Target" });
@@ -513,11 +610,13 @@ it("opens the bound impact preview in a standalone issue window without a dashbo
     existing_implementations: [], verification_entries: [], uncertainties: { unregistered: [] },
   });
   renderRefs("project", "page");
+  await openDetails();
+  await openVersions();
   fireEvent.click(await screen.findByRole("button", { name: "Preview impact" }));
   await waitFor(() => expect(previewWikiImpact).toHaveBeenCalledWith("ws", "target", {
     page_slug: "rules", issue_id: "task", clause_id: "clause-1",
   }, expect.any(AbortSignal)));
-  const dialog = await screen.findByRole("dialog");
+  const dialog = (await screen.findByText("In Progress")).closest('[role="dialog"]')! as HTMLElement;
   expect(await within(dialog).findByText("In Progress")).toBeInTheDocument();
   expect(dialog).toHaveTextContent("rules");
 });
@@ -525,6 +624,8 @@ it("opens the bound impact preview in a standalone issue window without a dashbo
 it("edits versions and unbinds through the existing binding routes", async () => {
   bindings.mockResolvedValue({ items: [clauseBinding], restrictedCount: 0 });
   renderRefs("project");
+  await openDetails();
+  await openVersions();
 
   fireEvent.click(await screen.findByRole("button", { name: "Edit clause binding: BR-1" }));
   fireEvent.change(screen.getByLabelText("Target"), { target: { value: "version-3" } });
@@ -549,6 +650,8 @@ it.each([
   });
   bindings.mockResolvedValue({ items: [binding], restrictedCount: 0 });
   renderRefs("project");
+  await openDetails();
+  await openVersions();
 
   fireEvent.click(await screen.findByRole("button", { name: "Review versions" }));
   expect(screen.getByLabelText("Basis")).toHaveValue(basisId);
@@ -567,6 +670,7 @@ it("revalidates on project access changes and hides stale titles until the respo
   bindings.mockResolvedValueOnce({ items: [clauseBinding], restrictedCount: 0 });
   bindings.mockImplementationOnce(() => refresh.promise);
   renderRefs("project");
+  await openDetails();
   expect(await screen.findByRole("link", { name: "Rules § Release rule" })).toBeInTheDocument();
 
   act(() => { void client.invalidateQueries({ queryKey: projectKeys.all("ws") }); });
@@ -582,12 +686,14 @@ it("refetches on remount and never revives cached titles after a failed permissi
   client.setQueryDefaults(["projects"], { retry: false });
   bindings.mockResolvedValueOnce({ items: [clauseBinding], restrictedCount: 0 });
   const first = renderRefs("project");
+  await openDetails();
   expect(await screen.findByRole("link", { name: "Rules § Release rule" })).toBeInTheDocument();
   first.unmount();
 
   bindings.mockRejectedValueOnce(new Error("revoked"));
   renderRefs("project", "peek");
-  expect(await screen.findByText("Couldn't load clause bindings. Try again.")).toBeInTheDocument();
+  await openDetails();
+  expect(await screen.findByRole("alert")).toHaveTextContent("Couldn't load clause bindings. Try again.");
   expect(screen.queryByRole("link", { name: "Rules § Release rule" })).not.toBeInTheDocument();
   expect(bindings).toHaveBeenCalledTimes(2);
 });
@@ -599,6 +705,8 @@ it("preserves target-only verifies and unchanged follows versions", async () => 
   };
   bindings.mockResolvedValueOnce({ items: [verifies], restrictedCount: 0 });
   renderRefs("project");
+  await openDetails();
+  await openVersions();
   fireEvent.click(await screen.findByRole("button", { name: "Edit clause binding: BR-1" }));
   expect(screen.getByLabelText("Target")).toHaveValue("version-2");
   expect(screen.queryByLabelText("Basis")).not.toBeInTheDocument();
@@ -613,6 +721,8 @@ it("preserves target-only verifies and unchanged follows versions", async () => 
   cleanup();
   client.clear();
   renderRefs("project");
+  await openDetails();
+  await openVersions();
   fireEvent.click(await screen.findByRole("button", { name: "Edit clause binding: BR-1" }));
   expect(screen.getByLabelText("Basis")).toHaveValue("version-1");
   fireEvent.click(screen.getByRole("button", { name: "Save" }));
@@ -630,6 +740,8 @@ it("roundtrips handler verifies basis and server-defaulted follows targets", asy
   });
   bindings.mockResolvedValueOnce({ items: [verifies], restrictedCount: 0 });
   renderRefs("project");
+  await openDetails();
+  await openVersions();
   fireEvent.click(await screen.findByRole("button", { name: "Edit clause binding: BR-1" }));
   expect(screen.getByLabelText("Basis")).toHaveValue("version-1");
   expect(screen.getByLabelText("Target")).toHaveValue("version-3");
@@ -649,6 +761,8 @@ it("roundtrips handler verifies basis and server-defaulted follows targets", asy
   cleanup();
   client.clear();
   renderRefs("project");
+  await openDetails();
+  await openVersions();
   fireEvent.click(await screen.findByRole("button", { name: "Edit clause binding: BR-1" }));
   expect(screen.getByLabelText("Basis")).toHaveValue("");
   expect(screen.getByLabelText("Target")).toHaveValue("version-3");
@@ -674,6 +788,7 @@ it.each(["project", "engineering"] as const)("clears an open add dialog througho
   projects.mockResolvedValue({ projects: [{ id: "project", title: "Current" }, { id: "target", title: "Target" }] });
   clauses.mockImplementation(async (_ws: string, project: string) => project === "target" ? [restricted] : []);
   renderRefs("project");
+  await openDetails();
   fireEvent.click(await screen.findByRole("button", { name: "Bind clause" }));
   fireEvent.change(await screen.findByLabelText("Target project"), { target: { value: "target" } });
   fireEvent.click(await screen.findByText("Restricted rule"));
@@ -720,6 +835,8 @@ it.each(["project", "engineering"] as const)("clears an open add dialog througho
 it("uses semantic supersession and labels retired clauses without a stale warning", async () => {
   bindings.mockResolvedValueOnce({ items: [{ ...clauseBinding, basisSuperseded: false }], restrictedCount: 0 });
   renderRefs("project");
+  await openDetails();
+  await openVersions();
   expect(await screen.findByRole("link", { name: "Rules § Release rule" })).toBeInTheDocument();
   expect(screen.queryByText("Basis superseded", { exact: false })).not.toBeInTheDocument();
   expect(screen.queryByRole("status")).not.toBeInTheDocument();
@@ -731,6 +848,8 @@ it("uses semantic supersession and labels retired clauses without a stale warnin
   cleanup();
   client.clear();
   renderRefs("project");
+  await openDetails();
+  await openVersions();
   expect(await screen.findByRole("link", { name: "Rules § Release rule" })).toBeInTheDocument();
   expect(screen.getByText("retired", { exact: false })).toBeInTheDocument();
   expect(screen.queryByRole("status")).not.toBeInTheDocument();
@@ -742,6 +861,7 @@ it("Enter confirms the highlighted clause and submits its id", async () => {
     { id: "clause-2", clause_key: "BR-2", title: "Second rule", effective: { id: "version-2", revision_number: 1, version_state: "effective" }, approved_pending: null, versions: [] },
   ]);
   renderRefs("project");
+  await openDetails();
   fireEvent.click(await screen.findByRole("button", { name: "Bind clause" }));
   const search = await screen.findByPlaceholderText("Search clauses");
   await screen.findByText("First rule");
@@ -759,7 +879,8 @@ it("offers retry after a binding read failure", async () => {
   client.setQueryDefaults(["projects"], { retry: false });
   bindings.mockRejectedValueOnce(new Error("offline"));
   renderRefs("project");
-  expect(await screen.findByText("Couldn't load clause bindings. Try again.")).toBeInTheDocument();
+  await openDetails();
+  expect(await screen.findByRole("alert")).toHaveTextContent("Couldn't load clause bindings. Try again.");
 
   fireEvent.click(screen.getByRole("button", { name: "Retry" }));
   expect(await screen.findByText("No clauses bound yet.", { exact: false })).toBeInTheDocument();
@@ -781,6 +902,7 @@ it("renders multiple source-issue revision refs with distinct keys and clean wik
   });
   client.setQueryData(sharedKey, { items: [revA, revB, ref] });
   renderRefs("project");
+  await openDetails();
 
   expect(await screen.findByRole("link", { name: /Overview/ })).toHaveAttribute(
     "href",

@@ -21,7 +21,7 @@ export function useSetReleasePolicy(wsId: string, projectId: string) {
 
 export function useCheckIssueRelease(wsId: string, issueId: string) {
   return useMutation({
-    mutationFn: (target: ReleaseTarget) => api.checkIssueRelease(wsId, issueId, target),
+    mutationFn: (target: ReleaseTarget) => api.checkIssueRelease(wsId, issueId, target, true),
     retry: false,
   });
 }

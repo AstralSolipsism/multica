@@ -4419,6 +4419,10 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
       issueId={id}
       variant={variant}
       closed={issueClosed}
+      status={issue.status}
+      assignee={issue.assignee_type && issue.assignee_id ? getActorName(issue.assignee_type, issue.assignee_id) : undefined}
+      question={openQuestions[0]}
+      onQuestion={handleJumpToOpenQuestion}
     />
   );
   const sidebarContent = !sidebarMounted ? null : landingChromeHeld && (!desktopPage || !sidebarOpen) ? (

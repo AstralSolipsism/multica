@@ -1,154 +1,199 @@
 "use client";
 
-import type { ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { type BoundaryComparison, issueBoundaryCheckOptions } from "@multica/core/projects/queries";
+import { useWorkspacePaths } from "@multica/core/paths";
+import { c4Options } from "@multica/core/projects/c4-queries";
 import { Badge } from "@multica/ui/components/ui/badge";
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@multica/ui/components/ui/collapsible";
-import { ChevronRight } from "@multica/ui/icons";
+import { ArrowRight } from "@multica/ui/icons";
 import { useT } from "../../i18n";
+import { AppLink } from "../../navigation";
+import { DeliveryDisclosure } from "./delivery-disclosure";
 
 const variants = { not_applicable: "neutral", missing: "warning", passed: "success", passed_with_unknowns: "warning", violated: "destructive", unknown: "neutral" } as const;
 const kinds = ["forbidden", "unknown", "uncovered"] as const;
 
-export function IssueBoundaryCheckCard({ wsId, projectId, issueId }: {
-  wsId: string; projectId: string; issueId: string;
-}) {
+type Location = { wsId: string; projectId: string };
+
+function outdated(report: BoundaryComparison) {
+  return report.stale_patch || report.stale_model;
+}
+
+export function useBoundaryReports(wsId: string, projectId: string, issueId: string, enabled: boolean) {
+  const query = useQuery({ ...issueBoundaryCheckOptions(wsId, projectId, issueId), enabled });
+  const data = enabled && query.isSuccess && !query.isFetching ? query.data : null;
+  const reports = data ? [data, ...(data.additional_reports ?? [])].filter(
+    report => report.status !== "no_model" || report.missing_basis,
+  ) : [];
+  const current = reports.filter(r => !outdated(r) && !r.missing_basis && r.status !== "missing" && r.status !== "unknown");
+  const conflicts = current.reduce((n, r) => n + r.forbidden_count, 0);
+  const uncertain = current.reduce((n, r) => n + r.unknown_count + r.uncovered_count, 0);
+  return { query, reports, candidates: data?.binding_candidates, conflicts, uncertain, current };
+}
+
+type Reports = ReturnType<typeof useBoundaryReports>;
+
+export function BoundarySummary({ result }: { result: Reports }) {
   const { t } = useT("engineering");
-  const { data, isError } = useQuery(issueBoundaryCheckOptions(wsId, projectId, issueId));
-  if (isError) return <p className="p-2 text-caption text-muted-foreground">{t(($) => $.boundary.failed)}</p>;
-  if (!data) return null;
-  const reports = [data, ...(data.additional_reports ?? [])].filter(
-    (report) => report.status !== "no_model" || report.missing_basis,
-  );
+  const { query, reports, conflicts, uncertain, current } = result;
+  if (query.isFetching) return <span aria-busy="true">{t(($) => $.delivery.checking)}</span>;
+  if (query.isError) return <p>{t(($) => $.boundary.failed)}</p>;
+  return <>
+    {conflicts > 0 && <>
+      <p className="font-medium text-destructive">{t(($) => $.delivery.conflicts, { total: conflicts })}</p>
+      <p>{t(($) => $.delivery.impact)}</p>
+    </>}
+    {uncertain > 0 && <p className="text-warning">{t(($) => $.delivery.uncertain, { total: uncertain })}</p>}
+    {reports.some(outdated) && <p>{t(($) => $.delivery.outdated)}</p>}
+    {(!reports.length || reports.some(r => r.missing_basis || r.status === "missing" || r.status === "unknown")) &&
+      <p>{t(($) => $.delivery.unverified)}</p>}
+    {!!current.length && current.length === reports.length && current.every(r => r.status === "not_applicable") && <p>{t(($) => $.boundary.status.not_applicable)}</p>}
+    {!!reports.length && current.length === reports.length && current.some(r => r.status === "passed")
+      && current.every(r => r.status === "passed" || r.status === "not_applicable") &&
+      <p>{t(($) => $.boundary.title)} · {t(($) => $.boundary.status.passed)}</p>}
+  </>;
+}
+
+export function IssueBoundaryCheckCard({ result, ...location }: Location & { result: Reports }) {
+  const { t } = useT("engineering");
+  const { reports, candidates, query } = result;
+  if (query.isError) return <button className="p-2 text-caption" onClick={() => void query.refetch()}>
+    {t(($) => $.boundary.failed)} {t(($) => $.actions.retry)}
+  </button>;
   if (!reports.length) return null;
-  const candidates = data.binding_candidates;
+  const priority = (r: BoundaryComparison) => outdated(r) || r.status === "not_applicable" ? 2 : r.forbidden_count ? 0 : 1;
   return (
-    <section aria-label={t(($) => $.boundary.title)} className="mx-2 my-2 min-w-0 space-y-2 rounded-lg border bg-card px-3 py-2 text-caption wrap-anywhere">
-      {reports.map((report) => <Comparison key={report.pull_request_id ?? "worktree"} data={report} />)}
-      {reports.some(r => r.status === "violated" || r.status === "passed_with_unknowns") && (
-        <p className="text-muted-foreground">{t(($) => $.boundary.release)}</p>
-      )}
+    <section aria-label={t(($) => $.boundary.title)} className="min-w-0 divide-y px-2 text-caption wrap-anywhere">
+      {reports.toSorted((a, b) => priority(a) - priority(b)).map(report => (
+        <div className="py-2" key={report.pull_request_id ?? "worktree"}>
+          <Comparison data={report} {...location} />
+        </div>
+      ))}
       {!!candidates?.length && (
         <div className="space-y-2 border-t pt-2">
-          <h4 className="font-medium">{t(($) => $.boundary.candidates)}</h4>
-          {candidates.map((candidate) => (
-            <div className="space-y-1 break-words" key={candidate.target_project_id + candidate.clause_id}>
-              <p><code>{`${candidate.page_slug}#${candidate.section_anchor}@v${candidate.revision_number}`}</code> {candidate.title}</p>
-              {candidate.hits.map((hit) => (
-                <div key={hit.pull_request_id + hit.path} className="text-muted-foreground">
-                  <code className="block break-all text-foreground">{hit.path} → {hit.component_fqn}</code>
-                  {t(($) => $.boundary.pr)} {`#${hit.pr_number} · ${hit.c4_page_slug}@v${hit.c4_revision_number}`}
-                </div>
-              ))}
-            </div>
-          ))}
+          <DeliveryDisclosure label={t(($) => $.boundary.candidates)}>
+            {candidates.map((candidate) => (
+              <div className="space-y-1 break-words" key={candidate.target_project_id + candidate.clause_id}>
+                <p><code>{`${candidate.page_slug}#${candidate.section_anchor}@v${candidate.revision_number}`}</code> {candidate.title}</p>
+                {candidate.hits.map((hit) => (
+                  <div key={hit.pull_request_id + hit.path} className="text-muted-foreground">
+                    <code className="block break-all text-foreground">{hit.path} → {hit.component_fqn}</code>
+                    {t(($) => $.boundary.pr)} {`#${hit.pr_number} · ${hit.c4_page_slug}@v${hit.c4_revision_number}`}
+                  </div>
+                ))}
+              </div>
+            ))}
+          </DeliveryDisclosure>
         </div>
       )}
     </section>
   );
 }
 
-function Disclosure({ label, children }: { label: ReactNode; children: ReactNode }) {
-  return (
-    <Collapsible>
-      <CollapsibleTrigger className="group flex w-full items-start gap-1 rounded-sm py-1 text-left hover:bg-muted focus-visible:outline-ring">
-        <ChevronRight aria-hidden="true" className="mt-0.5 size-3.5 shrink-0 transition-transform duration-200 ease-ui-out group-aria-expanded:rotate-90 motion-reduce:transition-none" />
-        <span className="min-w-0">{label}</span>
-      </CollapsibleTrigger>
-      <CollapsibleContent>{children}</CollapsibleContent>
-    </Collapsible>
-  );
-}
-
-function Comparison({ data }: { data: BoundaryComparison }) {
+function Comparison({ data, wsId, projectId }: Location & { data: BoundaryComparison }) {
   const { t } = useT("engineering");
-  const status = data.status === "no_model" ? "missing" : data.status;
-  const stale = data.stale_patch || data.stale_model;
+  const paths = useWorkspacePaths();
+  const stale = outdated(data);
+  const status = data.missing_basis || data.status === "no_model" ? "missing" : data.status;
   const scope = data.boundary_scope;
   const reason = scope?.reason;
+  const excluded = reason === "repository_out_of_scope" ? data.changed_paths ?? scope?.excluded_paths : scope?.excluded_paths;
   const result = t(($) => $.boundary.status[status]);
-  const compact = status === "not_applicable" && !stale && !data.missing_basis;
+  const compact = status === "not_applicable" && !stale;
   const comparison = <>
     {data.pull_request_id || data.missing_basis === "comparison" ? t(($) => $.boundary.pr) : t(($) => $.boundary.worktree)}
     {data.pr_number && <> <span>#{data.pr_number}</span></>}
   </>;
   const details = (
-    <div className="space-y-0.5 text-muted-foreground">
+    <div className="space-y-1 text-muted-foreground">
       {reason && <p>{t(($) => $.boundary.scope[reason])}</p>}
-      {reason && scope?.repository && <code className="block">{scope.repository}</code>}
-      <div className="flex flex-wrap gap-x-1.5">
-        {!compact && comparison}
-        <code title={[data.base_sha, data.head_sha].filter(Boolean).join(" → ")}>
-          {data.base_sha && `${data.base_sha.slice(0, 8)} → `}{data.head_sha.slice(0, 8)}
-        </code>
-      </div>
-      {data.c4_page_slug && <p>{t(($) => $.boundary.model, { page: data.c4_page_slug, version: data.c4_revision_number })}</p>}
-      {data.stale_patch && <p className="text-warning">{t(($) => $.boundary.stalePatch)}</p>}
-      {data.stale_model && <p className="text-warning">{t(($) => $.boundary.staleModel)}</p>}
+      {scope?.repository && <code className="block">{scope.repository}</code>}
+      <code className="block">{[data.base_sha, data.head_sha].filter(Boolean).join(" → ")}</code>
+      {data.c4_page_slug && <AppLink className="text-info hover:underline"
+        href={paths.projectDetail(projectId, { tab: "wiki", page: data.c4_page_slug, history: true, rev: data.c4_revision_number })}>
+        {t(($) => $.boundary.model, { page: data.c4_page_slug, version: data.c4_revision_number })}
+      </AppLink>}
+      {data.recovery_action && <code className="block rounded-md bg-muted p-2">{data.recovery_action}</code>}
+      {!!excluded?.length && (
+        <DeliveryDisclosure label={`${t(($) => $.boundary.scope.excluded)} · ${excluded.length}`}>
+          <ul className="max-h-48 overflow-y-auto">
+            {excluded.map(path => <li key={path}><code>{path}</code></li>)}
+          </ul>
+        </DeliveryDisclosure>
+      )}
     </div>
   );
-  if (compact) return <Disclosure label={<>{comparison} · {result}</>}>{details}</Disclosure>;
+  if (compact) return <DeliveryDisclosure label={<>{comparison} · {result}</>}>{details}</DeliveryDisclosure>;
+  const findings = <div className="divide-y empty:hidden">
+    {kinds.map(kind => {
+      const groups = Map.groupBy(data.findings.filter(f => f.kind === kind),
+        f => JSON.stringify([f.kind, f.rule, f.missing_basis, f.recovery_action, kind === "forbidden" && [f.source, f.target]]));
+      return Array.from(groups, ([key, items]) =>
+        <FindingGroup key={key} items={items} data={data} wsId={wsId} projectId={projectId} />);
+    })}
+  </div>;
   return (
-    <div className="space-y-2">
-      <div className="flex flex-wrap items-center justify-between gap-1">
-        <h3 className="font-medium">{t(($) => $.boundary.title)}</h3>
-        <Badge size="sm" variant={stale ? "neutral" : variants[status]} className="h-auto min-h-4.5 max-w-full whitespace-normal leading-tight">
-          {stale && status !== "missing" && `${t(($) => $.reviews.history)} · `}{result}
+    <div className="space-y-1">
+      <div className="flex flex-wrap items-center gap-2">
+        <h3 className="font-medium">{t(($) => $.boundary.title)} · {comparison}</h3>
+        <Badge size="sm" variant={stale ? "neutral" : variants[status]}>
+          {stale ? t(($) => $.delivery.outdated) : result}
         </Badge>
       </div>
-      {details}
-      {data.missing_basis && (
-        <div className="space-y-1 text-muted-foreground">
-          <p>{data.missing_basis === "comparison" ? t(($) => $.boundary.comparison)
-            : data.missing_basis === "patch" ? t(($) => $.boundary.patch) : t(($) => $.boundary.selectModel)}</p>
-          {data.missing_basis === "patch" && <code className="block break-all rounded-md bg-muted p-2">{data.recovery_action}</code>}
-        </div>
-      )}
-      {status !== "missing" && status !== "not_applicable" && <div className="flex flex-wrap gap-x-2 gap-y-1 tabular-nums">
-        {(["allowed", ...kinds] as const).map((kind) => (
-          <span key={kind}>{t(($) => $.boundary.kind[kind])} <b className="font-medium">{data[`${kind}_count`]}</b></span>
-        ))}
-      </div>}
-      <div className="divide-y empty:hidden">
-        {kinds.map(kind => {
-          const groups = Map.groupBy(data.findings.filter(f => f.kind === kind),
-            f => JSON.stringify([f.kind, f.rule, f.missing_basis, f.recovery_action]));
-          return Array.from(groups, ([key, items]) => <FindingGroup key={key} items={items} />);
-        })}
-      </div>
-      {!!scope?.excluded_paths.length && (
-        <Disclosure label={`${t(($) => $.boundary.scope.excluded)} · ${scope.excluded_paths.length}`}>
-          {scope.repository && <code>{scope.repository}</code>}
-          <ul className="max-h-48 overflow-y-auto text-muted-foreground">
-            {scope.excluded_paths.map(path => <li key={path}><code>{path}</code></li>)}
-          </ul>
-        </Disclosure>
-      )}
+      {data.stale_patch && <p>{t(($) => $.boundary.stalePatch)}</p>}
+      {data.stale_model && <p>{t(($) => $.boundary.staleModel)}</p>}
+      {data.missing_basis && <p>{data.missing_basis === "comparison" ? t(($) => $.boundary.comparison)
+        : data.missing_basis === "patch" ? t(($) => $.boundary.patch) : t(($) => $.boundary.selectModel)}</p>}
+      {!stale && !data.missing_basis && findings}
+      <DeliveryDisclosure label={t(($) => $.delivery.report)}>
+        {details}
+        {(stale || data.missing_basis) && <>{t(($) => $.reviews.history)} · {result}{findings}</>}
+        {data.allowed_count > 0 && <p>{t(($) => $.boundary.kind.allowed)} · {data.allowed_count}</p>}
+      </DeliveryDisclosure>
     </div>
   );
 }
 
-function FindingGroup({ items }: { items: BoundaryComparison["findings"] }) {
+function Dependency({ data, wsId, projectId, finding }: Location & {
+  data: BoundaryComparison; finding: BoundaryComparison["findings"][number];
+}) {
   const { t } = useT("engineering");
-  const { kind, rule, missing_basis, recovery_action } = items[0]!;
+  const { data: model, isSuccess } = useQuery({
+    ...c4Options(wsId, projectId, data.c4_page_slug, data.c4_revision_number),
+    enabled: !!data.c4_page_slug && data.c4_revision_number > 0,
+  });
+  const title = (id?: string) => isSuccess && model.revision_number === data.c4_revision_number
+    && (!data.c4_revision_id || model.revision_id === data.c4_revision_id)
+    && model.elements.find(e => e.id === id)?.title;
+  return <div className="my-2 flex items-center gap-2 font-medium">
+    <span className="flex-1 rounded-md border p-2 text-center">{title(finding.source) || finding.source}</span>
+    <span className="flex flex-col items-center text-destructive">{t(($) => $.delivery.depends)}<ArrowRight className="size-4" /></span>
+    <span className="flex-1 rounded-md border p-2 text-center">{title(finding.target) || finding.target}</span>
+  </div>;
+}
+
+function FindingGroup({ items, ...location }: Location & { data: BoundaryComparison; items: BoundaryComparison["findings"] }) {
+  const { t } = useT("engineering");
+  const first = items[0]!;
+  const { kind, rule, missing_basis, recovery_action } = first;
   const summary = <>
     <Badge size="sm" variant={kind === "forbidden" ? "destructive" : "warning"}>
       {t(($) => $.boundary.kind[kind])} · {items.length}
     </Badge>{" "}
     {t(($) => $.boundary.rule[rule])}
   </>;
-  const locations = <FindingLocations items={items} />;
+  const conflict = kind === "forbidden";
   return (
     <div className="py-1">
-      {items.length > 1 || missing_basis || recovery_action ? (
-        <Disclosure label={summary}>
-          {missing_basis && <p className="font-medium">{missing_basis}</p>}
-          {recovery_action && <p className="text-muted-foreground">{recovery_action}</p>}
-          {items.length > 1 && locations}
-        </Disclosure>
-      ) : summary}
-      {items.length === 1 && locations}
+      {conflict && <>
+        {first.source && first.target && <Dependency {...location} finding={first} />}
+        <p>{summary}</p>
+      </>}
+      <DeliveryDisclosure label={conflict ? t(($) => $.delivery.evidence) : summary}>
+        {missing_basis && <p className="font-medium">{missing_basis}</p>}
+        {recovery_action && <p className="text-muted-foreground">{recovery_action}</p>}
+        <FindingLocations items={items} />
+      </DeliveryDisclosure>
     </div>
   );
 }

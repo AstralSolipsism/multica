@@ -36,6 +36,13 @@ describe("release gates", () => {
     await expect(api.checkIssueRelease("ws-1", "i", target)).rejects.toMatchObject({ status: 409 });
     await expect(api.checkIssueRelease("ws-1", "i", target)).rejects.toMatchObject({ body: { code: "response_unreadable" } });
     await expect(api.releasePolicy("ws-1", "p", { require_qa: false })).rejects.toMatchObject({ body: { code: "response_unconfirmed" } });
+    transport.mockReturnValueOnce(stub(decision, 409));
+    await expect(api.checkIssueRelease("ws-1", "i", target, true)).resolves.toMatchObject({ allowed: false });
+    expect(transport).toHaveBeenLastCalledWith(
+      "https://example.test/api/issues/i/release-check?pull_request_id=pr&expected_head_sha=a&expected_base_sha=b",
+      expect.objectContaining({ cache: "no-store" }),
+    );
+    expect(transport.mock.lastCall?.[1]?.method ?? "GET").toBe("GET");
     const warning = { ...decision, release_gate_mode: "warn", allowed: true };
     transport.mockReturnValueOnce(stub({ updated: 1, results: [
       { issue_id: "1", outcome: "skipped", release_check: decision },
@@ -53,12 +60,13 @@ describe("wiki api methods", () => {
       clause_versions: [], affected_clauses: [], incremental_recheck_paths: [],
     };
     const historical = { ...item, historical: true, latest: false, validity: "missing" };
-    const fetchMock = vi.fn().mockReturnValueOnce(stub({ patches: [], items: [item, historical] }))
+    const patch = { pull_request_id: "pr", number: 5, state: "open", repository: "example.org/team/shop" };
+    const fetchMock = vi.fn().mockReturnValueOnce(stub({ patches: [patch], items: [item, historical] }))
       .mockReturnValueOnce(stub({ patches: [], items: [{}] }));
     vi.stubGlobal("fetch", fetchMock);
     const api = new ApiClient("https://example.test");
     await expect(api.getIssueReviewVerdicts("ws-1", "i")).resolves.toMatchObject({
-      items: [{ verdict: "approved", validity: "unknown", historical: false }, historical],
+      patches: [patch], items: [{ verdict: "approved", validity: "unknown", historical: false }, historical],
     });
     expect(fetchMock.mock.calls[0]?.[0]).toContain("/api/issues/i/verdicts");
     await expect(api.getIssueReviewVerdicts("ws-1", "i")).rejects.toMatchObject({ body: { code: "response_unreadable" } });
@@ -83,7 +91,7 @@ describe("wiki api methods", () => {
   it("preserves scope and recovery evidence per comparison, including additional reports", async () => {
     const base = { head_sha: "head", c4_page_slug: "design", c4_revision_number: 3,
       allowed_count: 0, forbidden_count: 0, unknown_count: 0, uncovered_count: 0, findings: [] };
-    const outside = { ...base, status: "not_applicable",
+    const outside = { ...base, status: "not_applicable", changed_paths: ["guide.md"],
       boundary_scope: { repository: "example.org/team/docs", reason: "repository_out_of_scope" } };
     const mixed = { ...base, status: "passed_with_unknowns", uncovered_count: 1,
       boundary_scope: { excluded_paths: ["notes.md"] },

@@ -89,16 +89,14 @@
     "require_decisions": "Human decisions resolved",
     "qaHint": "Entering QA only requires the applicable review. Existing exemptions still apply.",
     "notice": "The managed proxy checks merges before submission. Direct GitHub merges can only be audited after detection.",
-    "check": "Check release conditions",
+    "check": "Preview delivery conditions",
     "target": {
-      "qa": "Enter QA",
-      "summarizing": "Summarize",
-      "done": "Complete",
-      "merge": "Merge"
+      "merge": "Merge",
+      "done": "Complete issue"
     },
-    "blocked": "Blocked",
+    "blocked": "The policy would block this action.",
     "permitted": "Allowed with missing items",
-    "passed": "Checks passed",
+    "passed": "No missing requirements reported.",
     "failed": "Could not load or update release checks. Try again."
   },
   "title": "Engineering",
@@ -792,8 +790,7 @@
       "repository_out_of_scope": "This repository is outside the model’s scope.",
       "paths_out_of_scope": "All changes are outside the model’s scope.",
       "excluded": "Out of scope"
-    },
-    "release": "Release checks apply the project policy to decide whether delivery can proceed."
+    }
   },
   "wikiIssues": {
     "link": "Link existing issue",
@@ -807,5 +804,23 @@
     "retryBinding": "Issue created. Retry to link it to the Wiki.",
     "references": "Baseline references",
     "count": "Linked issues: {{count}}"
+  },
+  "delivery": {
+    "title": "Delivery details",
+    "target": "Preview target",
+    "previewHint": "Optional check only. It won’t change status, hand off or merge. The action checks again when you run it.",
+    "checking": "Checking…",
+    "missing": "Missing items and next steps",
+    "conflicts": "Architecture conflicts · {{total}}",
+    "uncertain": "Needs verification · {{total}}",
+    "impact": "One component depends on another outside the design. Changes could affect both. Check the dependency and rerun the analysis.",
+    "outdated": "Outdated architecture report",
+    "unverified": "No current architecture result",
+    "depends": "Depends on",
+    "evidence": "View evidence",
+    "report": "Report and scope",
+    "versions": "Versions and binding",
+    "assignee": "Assigned to {{name}}",
+    "question": "Decision pending"
   }
 }

@@ -4,18 +4,22 @@ import { useContext, useEffect, useId, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { errorCode, type IssueClauseBinding, type IssueClauseBindingVersion, type WikiClause, type WikiIssueRef } from "@multica/core/api";
+import { useIssueRouteRef } from "@multica/core/issues/canonical-id";
 import { useWorkspaceId } from "@multica/core/hooks";
+import type { TimelineEntry } from "@multica/core/types";
 import { useWorkspacePaths } from "@multica/core/paths";
 import { useIsGuest } from "@multica/core/permissions";
 import { isImeComposing } from "@multica/core/utils";
 import { useDeleteIssueClauseBinding, useSaveIssueClauseBinding, useSetProjectIssueMilestones } from "@multica/core/projects/mutations";
-import { clauseOptions, issueClauseBindingsOptions, issueContractReceiptsOptions, projectEngineeringConfigOptions, projectKeys, projectListOptions, wikiAnchorTarget, wikiIssueRefsOptions } from "@multica/core/projects/queries";
+import { clauseOptions, issueClauseBindingsOptions, issueContractReceiptsOptions, projectEngineeringConfigOptions, projectKeys, projectListOptions, traceabilityOptions, wikiAnchorTarget, wikiIssueRefsOptions } from "@multica/core/projects/queries";
 import { ArrowRight, BookOpen, Lock, Plus, X } from "@multica/ui/icons";
 import { Badge } from "@multica/ui/components/ui/badge";
 import { Button } from "@multica/ui/components/ui/button";
+import { Dialog, DialogContent, DialogTitle, DialogTrigger } from "@multica/ui/components/ui/dialog";
 import { Skeleton } from "@multica/ui/components/ui/skeleton";
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@multica/ui/components/ui/popover";
 import { cn } from "@multica/ui/lib/utils";
+import { TestEvidenceList } from "../../common/test-evidence-list";
 import { PillButton } from "../../common/pill-button";
 import { PropRow } from "../../common/prop-row";
 import { useT } from "../../i18n";
@@ -27,8 +31,10 @@ import {
   IssueSidebarSectionHeader,
 } from "./issue-sidebar-section";
 import { ProjectMilestonePicker } from "./engineering-milestone-picker";
-import { clauseVersions, IssueReviewVerdicts } from "./issue-review-verdicts";
-import { IssueBoundaryCheckCard } from "./issue-boundary-check-card";
+import { clauseVersions, IssueReviewVerdicts, ReviewSummary, useVerdicts } from "./issue-review-verdicts";
+import { DeliveryDisclosure } from "./delivery-disclosure";
+import { IssueReleaseCheck } from "./issue-release-check";
+import { BoundarySummary, IssueBoundaryCheckCard, useBoundaryReports } from "./issue-boundary-check-card";
 
 export function BaselineRefs({ projectId, items, className }: {
   projectId: string; items: WikiIssueRef[]; className?: string;
@@ -55,16 +61,20 @@ export function BaselineRefs({ projectId, items, className }: {
   </section>;
 }
 
-export function IssueBaselineRefsSection({ projectId, issueId, variant, closed }: {
-  projectId: string | null; issueId: string; variant?: "page" | "peek"; closed?: boolean;
-}) {
+type IssueContext = {
+  projectId: string | null; issueId: string; closed?: boolean; status?: string;
+  assignee?: string; question?: TimelineEntry; onQuestion?: (commentId: string) => void;
+};
+
+export function IssueBaselineRefsSection({ variant, ...context }: IssueContext & { variant?: "page" | "peek" }) {
   const { t } = useT("engineering");
   const wsId = useWorkspaceId();
+  const { projectId, issueId } = context;
   const guest = useIsGuest(wsId);
   const [sectionOpen, setSectionOpen] = useState(true);
   const project = projectId ?? "";
   const config = useQuery({ ...projectEngineeringConfigOptions(wsId, project), enabled: !!projectId && !guest });
-  const enabled = !!projectId && !guest && config.data?.engineering.enabled === true;
+  const enabled = !!projectId && !guest && config.isSuccess && config.data?.engineering.enabled === true;
   const setMilestones = useSetProjectIssueMilestones();
   const shared = useQuery({
     ...wikiIssueRefsOptions(wsId, project),
@@ -76,14 +86,13 @@ export function IssueBaselineRefsSection({ projectId, issueId, variant, closed }
     ...wikiIssueRefsOptions(wsId, project, issueId),
     enabled: enabled && !shared.isEnabled && !shared.isFetching,
   });
-  const verdicts = <IssueReviewVerdicts checkRelease={enabled && !closed} wsId={wsId} projectId={project} issueId={issueId} />;
   if (!enabled) {
-    if (guest || (projectId && !config.isSuccess)) return null;
+    if (guest || (projectId && config.isPending)) return null;
+    if (projectId && config.isError) return <Button size="xs" variant="ghost" onClick={() => void config.refetch()}>
+      {t(($) => $.errors.title)} · {t(($) => $.actions.retry)}
+    </Button>;
     // Reopening or leaving a project does not erase a previous delivery.
-    return <>
-      <IssueClauseBindings projectId={projectId} issueId={issueId} readOnly />
-      {verdicts}
-    </>;
+    return <IssueDelivery {...context} readOnly />;
   }
 
   const engineering = config.data?.engineering;
@@ -118,17 +127,12 @@ export function IssueBaselineRefsSection({ projectId, issueId, variant, closed }
     />
   );
 
-  const reviews = <>
-    <IssueBoundaryCheckCard wsId={wsId} projectId={project} issueId={issueId} />
-    {verdicts}
-  </>;
+  const delivery = <IssueDelivery {...context} refs={items} />;
   if (variant === "peek") {
     return (
       <div className="mt-2 space-y-2" data-issue-engineering-section>
         <div className="flex flex-wrap items-center gap-1.5">{picker}</div>
-        <IssueClauseBindings projectId={project} issueId={issueId} />
-        {reviews}
-        {items?.length ? <BaselineRefs projectId={project} items={items} /> : null}
+        {delivery}
       </div>
     );
   }
@@ -146,9 +150,7 @@ export function IssueBaselineRefsSection({ projectId, issueId, variant, closed }
             {picker}
           </PropRow>
         </IssueSidebarPropertyGrid>
-        <IssueClauseBindings projectId={project} issueId={issueId} />
-        {reviews}
-        {items?.length ? <BaselineRefs projectId={project} items={items} className="mt-1" /> : null}
+        {delivery}
       </IssueSidebarCollapsible>
     </div>
   );
@@ -247,14 +249,79 @@ function DeliveryReceipts({ issueId }: { issueId: string }) {
   );
 }
 
-function IssueClauseBindings({ projectId, issueId, readOnly }: { projectId: string | null; issueId: string; readOnly?: boolean }) {
+function IssueDelivery({ projectId, issueId, closed, status, assignee, question, onQuestion, refs, readOnly }: IssueContext & {
+  refs?: WikiIssueRef[]; readOnly?: boolean;
+}) {
   const { t } = useT("engineering");
   const wsId = useWorkspaceId();
+  const paths = useWorkspacePaths();
+  const issue = paths.issueDetail(useIssueRouteRef(wsId, issueId));
+  const project = projectId ?? "";
   const query = useQuery(issueClauseBindingsOptions(wsId, issueId));
+  const verdicts = useVerdicts(wsId, project, issueId);
+  const boundary = useBoundaryReports(wsId, project, issueId, !readOnly);
   const verifying = query.isPending || query.isFetching;
   const items = query.isSuccess && !verifying ? query.data.items : [];
-  const bindings = readOnly ? items.filter((binding) => binding.historical) : items;
+  const bindings = readOnly ? items.filter(binding => binding.historical) : items;
   const restrictedCount = query.isSuccess && !verifying ? query.data.restrictedCount : 0;
+  const reviews = verdicts.isSuccess && !verdicts.isFetching ? verdicts.data : undefined;
+  if (readOnly && !bindings.length && !restrictedCount && !query.isError &&
+    !reviews?.items.length && !reviews?.restricted_cross_project_count) return null;
+  const first = bindings.find(b => !b.historical) ?? bindings[0];
+  const design = first ? first.title || first.pageTitle || first.clauseKey : refs?.[0]?.pageTitle;
+  const title = t(($) => $.delivery.title);
+  const assignment = assignee && <p>{t(($) => $.delivery.assignee, { name: assignee })}</p>;
+  const pending = question?.question?.questions.map(q => q.title).join(" · ");
+  return <div className="mx-2 my-2 min-w-0 space-y-1 rounded-lg border bg-card p-3 text-caption wrap-anywhere">
+    {design && <p className="line-clamp-2 font-medium">
+      {first && <>{first.historical ? t(($) => $.clauseBindings.historical) : t(($) => $.clauseBindings[first.relationKind])} · </>}
+      {design}
+    </p>}
+    {query.isError && <p>{t(($) => $.errors.title)}</p>}
+    {restrictedCount > 0 && <p>{t(($) => $.reviews.hidden, { count: restrictedCount })}</p>}
+    {!readOnly && <BoundarySummary result={boundary} />}
+    <div className="text-muted-foreground">
+      <ReviewSummary query={verdicts} />
+      {assignment}
+    </div>
+    {question && pending && <button type="button" onClick={() => onQuestion?.(question.id)} className="line-clamp-2 text-left text-info hover:underline">
+      {t(($) => $.delivery.question)} · {pending}
+    </button>}
+    <Dialog>
+      <DialogTrigger render={<Button variant="ghost" size="xs" className="mt-1 w-full justify-between text-info" />}>
+        {title}<ArrowRight aria-hidden="true" />
+      </DialogTrigger>
+      <DialogContent className="min-w-0 grid-cols-1 gap-3 sm:max-w-4xl">
+        <DialogTitle className="px-2 pr-8">{title}</DialogTitle>
+        <div className="grid min-w-0 grid-cols-1 gap-4 wrap-anywhere md:grid-cols-[minmax(0,1fr)_17rem]">
+          <div className="min-w-0 divide-y">
+            {!readOnly && <IssueBoundaryCheckCard wsId={wsId} projectId={project} result={boundary} />}
+            <IssueReviewVerdicts wsId={wsId} query={verdicts} issue={issue} />
+            <IssueClauseBindings issueId={issueId} projectId={projectId} query={query}
+              bindings={bindings} restrictedCount={restrictedCount} verifying={verifying} readOnly={readOnly} />
+            {refs && <BaselineRefs projectId={project} items={refs} />}
+          </div>
+          <aside className="min-w-0 space-y-3 self-start rounded-lg bg-muted/40 p-3 text-caption">
+            <h3 className="font-medium">{t(($) => $.title)}</h3>
+            {!readOnly && <BoundarySummary result={boundary} />}
+            {assignment}
+            {pending && <p>{t(($) => $.delivery.question)} · {pending}</p>}
+            {!readOnly && !closed && reviews && <IssueReleaseCheck
+              key={[status, question?.id, query.dataUpdatedAt, verdicts.dataUpdatedAt, boundary.query.dataUpdatedAt].join(":")}
+              wsId={wsId} projectId={project} issueId={issueId} issue={issue} patches={reviews.patches} status={status} />}
+          </aside>
+        </div>
+      </DialogContent>
+    </Dialog>
+  </div>;
+}
+
+function IssueClauseBindings({ projectId, issueId, readOnly, query, bindings, restrictedCount, verifying }: {
+  projectId: string | null; issueId: string; readOnly?: boolean;
+  query: { isError: boolean; refetch: () => Promise<unknown> };
+  bindings: IssueClauseBinding[]; restrictedCount: number; verifying: boolean;
+}) {
+  const { t } = useT("engineering");
   if (readOnly && !bindings.length && !restrictedCount && !query.isError) return null;
   return (
     <section className="space-y-1.5 p-2" aria-label={t(($) => $.clauseBindings.title)} data-issue-clause-bindings>
@@ -328,31 +395,54 @@ function ClauseBindingRow({ binding, issueId, disabled }: { binding: IssueClause
           ))}
         ><X aria-hidden="true" /></Button>}
       </div>
-      {binding.historical ? <div className="mt-1.5 flex flex-wrap items-center gap-1">{tags}</div> : <ClauseBindingEditor
-        issueId={issueId}
-        initialProjectId={binding.issueProjectId}
-        binding={binding}
-        trigger={<button type="button" className="mt-1.5 flex max-w-full flex-wrap items-center gap-1 rounded-sm text-left focus-visible:outline-2 focus-visible:outline-ring" aria-label={`${t(($) => $.clauseBindings.editTitle)}: ${binding.clauseKey}`}>
-          {tags}
-        </button>}
-      />}
-      {(disabled || binding.targetDisabled) && <p className="mt-1 text-micro text-muted-foreground">{t(($) => $.clauseBindings.disabled)}</p>}
-      {!binding.historical && binding.relationKind === "changes" && ImpactPreviewDrawer && <ImpactPreviewDrawer projectId={binding.targetProjectId}
-        request={{ page_slug: binding.pageSlug, issue_id: issueId, clause_id: binding.clauseId }} />}
-      {!binding.historical && binding.basisSuperseded ? (
-        <div className="mt-2 flex flex-wrap items-center gap-1.5 rounded-md bg-destructive-soft p-1.5 text-micro text-destructive" role="status">
-          <span className="min-w-0 flex-1">{t(($) => $.clauseBindings.staleHint, { number: binding.latestEffective?.revisionNumber ?? "?" })}</span>
-          <ClauseBindingEditor
-            issueId={issueId}
-            initialProjectId={binding.issueProjectId}
-            binding={binding}
-            preferLatest
-            trigger={<Button type="button" variant="ghost" size="xs">{t(($) => $.clauseBindings.adjust)}</Button>}
-          />
-        </div>
-      ) : null}
+      <DeliveryDisclosure label={<>
+        {t(($) => $.delivery.versions)}
+        {!binding.historical && binding.basisSuperseded && <span className="ml-1 text-warning">{t(($) => $.clauseBindings.superseded)}</span>}
+      </>}>
+        {binding.historical ? <div className="mt-1.5 flex flex-wrap items-center gap-1">{tags}</div> : <ClauseBindingEditor
+          issueId={issueId}
+          initialProjectId={binding.issueProjectId}
+          binding={binding}
+          trigger={<button type="button" className="mt-1.5 flex max-w-full flex-wrap items-center gap-1 rounded-sm text-left focus-visible:outline-2 focus-visible:outline-ring" aria-label={`${t(($) => $.clauseBindings.editTitle)}: ${binding.clauseKey}`}>
+            {tags}
+          </button>}
+        />}
+        {(disabled || binding.targetDisabled) && <p className="mt-1 text-micro text-muted-foreground">{t(($) => $.clauseBindings.disabled)}</p>}
+        {!binding.historical && binding.relationKind === "changes" && ImpactPreviewDrawer && <ImpactPreviewDrawer projectId={binding.targetProjectId}
+          request={{ page_slug: binding.pageSlug, issue_id: issueId, clause_id: binding.clauseId }} />}
+        {!binding.historical && binding.basisSuperseded ? (
+          <div className="mt-2 flex flex-wrap items-center gap-1.5 rounded-md bg-destructive-soft p-1.5 text-micro text-destructive" role="status">
+            <span className="min-w-0 flex-1">{t(($) => $.clauseBindings.staleHint, { number: binding.latestEffective?.revisionNumber ?? "?" })}</span>
+            <ClauseBindingEditor
+              issueId={issueId}
+              initialProjectId={binding.issueProjectId}
+              binding={binding}
+              preferLatest
+              trigger={<Button type="button" variant="ghost" size="xs">{t(($) => $.clauseBindings.adjust)}</Button>}
+            />
+          </div>
+        ) : null}
+      </DeliveryDisclosure>
+      {!disabled && !binding.targetDisabled && <DeliveryDisclosure label={t(($) => $.traceability.tests)}>
+        <ClauseTests binding={binding} />
+      </DeliveryDisclosure>}
     </article>
   );
+}
+
+function ClauseTests({ binding }: { binding: IssueClauseBinding }) {
+  const { t } = useT("engineering");
+  const wsId = useWorkspaceId();
+  const paths = useWorkspacePaths();
+  const issue = useIssueRouteRef(wsId, binding.issueId);
+  const query = useQuery(traceabilityOptions(wsId, binding.targetProjectId, binding.clauseId));
+  if (query.isFetching) return <Skeleton className="h-6" />;
+  const trace = query.isSuccess && query.data.items.flatMap(row => row.bindings).find(b => b.id === binding.id);
+  if (!trace) return <Button variant="ghost" size="xs" onClick={() => void query.refetch()}>{t(($) => $.clauseBindings.loadFailed)}</Button>;
+  return <>
+    <p>{t(($) => $.traceability[trace.cells.tests])}</p>
+    <TestEvidenceList wsId={wsId} issue={paths.issueDetail(issue)} patches={trace.patches} />
+  </>;
 }
 
 const formControlClass = "h-7 w-full rounded-md border border-input bg-background px-2 text-caption text-foreground focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-50";

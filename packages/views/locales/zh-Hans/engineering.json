@@ -89,16 +89,14 @@
     "require_decisions": "人类决定已处理",
     "qaHint": "进入 QA 只核验适用的前置审阅。已有免审规则继续生效。",
     "notice": "平台代理在提交合并前核验。直接在 GitHub 合并时，平台只能在检测到合并后审计。",
-    "check": "运行放行核验",
+    "check": "预览交付条件",
     "target": {
-      "qa": "进入 QA",
-      "summarizing": "进入总结",
-      "done": "完成",
-      "merge": "合并"
+      "merge": "合并",
+      "done": "完成任务"
     },
-    "blocked": "暂不放行",
+    "blocked": "本次预览发现必需项未满足，当前策略会阻止该操作。",
     "permitted": "存在缺项，允许继续",
-    "passed": "核验通过",
+    "passed": "本次预览未发现必需项缺失。",
     "failed": "读取或更新放行核验失败，请重试。"
   },
   "title": "工程管理",
@@ -759,7 +757,7 @@
     "failed": "无法加载架构边界检查。",
     "candidates": "可能漏绑的条款（仅供参考）",
     "comparison": "请关联 PR 或刷新快照，补齐比较基点和最新提交。",
-    "patch": "暂无当前报告。请在 PR 工作副本中运行以下命令。",
+    "patch": "暂无当前报告。展开报告查看补查命令。",
     "selectModel": "请在 Wiki 中明确适用的 C4 修订后重新检查。",
     "status": {
       "missing": "缺少输入",
@@ -792,8 +790,7 @@
       "repository_out_of_scope": "目标仓库不在模型范围内。",
       "paths_out_of_scope": "本次改动均在模型范围外。",
       "excluded": "范围外的文件"
-    },
-    "release": "是否阻止交付，以项目策略和放行核验结果为准。"
+    }
   },
   "wikiIssues": {
     "link": "关联已有任务",
@@ -807,5 +804,23 @@
     "retryBinding": "任务已创建，请重试关联到基线 Wiki。",
     "references": "基线 Wiki 引用",
     "count": "已关联 {{count}} 个任务"
+  },
+  "delivery": {
+    "title": "交付详情",
+    "target": "预览目标",
+    "previewHint": "仅检查，不流转、不交接、不合并，也不写核验历史。可直接按原流程操作，届时会重新核验。",
+    "checking": "正在核对…",
+    "missing": "缺项与补齐方式",
+    "conflicts": "发现 {{total}} 项架构冲突",
+    "uncertain": "{{total}} 项待核实",
+    "impact": "这处跨模块引用违反了设计约定，修改一处可能影响另一处。建议调整引用后复查。",
+    "outdated": "架构报告已过期",
+    "unverified": "暂无当前架构检查结论",
+    "depends": "直接依赖",
+    "evidence": "查看证据",
+    "report": "报告与检查范围",
+    "versions": "版本与关联",
+    "assignee": "当前由 {{name}} 处理",
+    "question": "待决定"
   }
 }

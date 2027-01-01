@@ -46,6 +46,7 @@ const comparison = z.object({
   unknown_count: z.number(),
   uncovered_count: z.number(),
   findings: z.array(finding),
+  changed_paths: z.array(z.string()).nullish(),
 });
 
 export type BoundaryComparison = z.infer<typeof comparison>;
