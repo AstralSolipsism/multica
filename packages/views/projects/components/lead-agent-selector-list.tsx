@@ -152,6 +152,8 @@ interface LeadAgentSelectorListProps {
   /** Keep compact height inside popovers vs fuller height inside modals. */
   listMaxHeightClassName?: string;
   autoFocusSearch?: boolean;
+  listLabel?: string;
+  recentLeads?: boolean;
   /** Said instead of "no match" when there is nothing to list at all. */
   emptyHint?: string;
 }
@@ -168,6 +170,8 @@ export function LeadAgentSelectorList({
   onCreateAgent,
   listMaxHeightClassName = "max-h-[268px]",
   autoFocusSearch = false,
+  listLabel,
+  recentLeads = true,
   emptyHint,
 }: LeadAgentSelectorListProps) {
   const { t } = useT("projects");
@@ -175,7 +179,7 @@ export function LeadAgentSelectorList({
   const listId = useId();
   const list = useRef<HTMLDivElement>(null);
   const [highlighted, setHighlighted] = useState<string | null>(null);
-  const recentIds = useMemo(() => readRecentLeadAgentIds(wsId), [wsId]);
+  const recentIds = useMemo(() => recentLeads ? readRecentLeadAgentIds(wsId) : [], [recentLeads, wsId]);
 
   const query = search.trim().toLowerCase();
   const filtered = useMemo(() => {
@@ -210,7 +214,7 @@ export function LeadAgentSelectorList({
   const ordered = [...recentOptions, ...otherOptions];
   const activeIndex = ordered.findIndex(({ agent }) => agent.id === highlighted);
   const choose = (id: string) => {
-    recordRecentLeadAgentId(wsId, id);
+    if (recentLeads) recordRecentLeadAgentId(wsId, id);
     onSelect(id);
   };
 
@@ -296,7 +300,7 @@ export function LeadAgentSelectorList({
         ref={list}
         id={listId}
         role="listbox"
-        aria-label={t(($) => $.workbench.lead_picker_choose_title)}
+        aria-label={listLabel ?? t(($) => $.workbench.lead_picker_choose_title)}
         className={cn("min-h-0 flex-1 overflow-y-auto px-2 py-2", listMaxHeightClassName)}
       >
         {filtered.length === 0 ? (

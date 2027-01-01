@@ -36,6 +36,7 @@ import type { IssueTableQuerySpec, Project } from "@multica/core/types";
 import type { ProjectTab } from "@multica/core/projects/tab-store";
 import { useT } from "../../i18n";
 import { useNavigation } from "../../navigation";
+import { WikiMaintainer } from "./wiki/engineering-wiki-maintainer";
 import { EngineeringSettings } from "./engineering-settings";
 import {
   buildEngineeringRoadmap,
@@ -118,6 +119,7 @@ export interface ProjectEngineeringShell {
   wikiTabTrigger: ReactNode;
   menuItem: ReactNode;
   headerTrailing: ReactNode;
+  openSettings: () => void;
   workbenchActions: ReactNode;
   setWorkbenchOverview: (overview: WorkbenchOverview | null) => void;
   expandedIssueKey: () => string | undefined;
@@ -188,6 +190,7 @@ export function useProjectEngineeringShell({
   const setMilestones = useSetProjectIssueMilestones();
   const updateEngineering = useUpdateProjectEngineering();
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const openSettings = () => setSettingsOpen(true);
   const [configError, setConfigError] = useState("");
   const agentsQuery = useQuery({
     ...agentListOptions(wsId),
@@ -391,6 +394,7 @@ export function useProjectEngineeringShell({
           <p className="border-b px-4 py-3 text-body text-muted-foreground md:px-5">{t(($) => $.board.setupHint)}</p>
         ) : null}
         {body}
+        <WikiMaintainer />
       </section>
     );
     overviewSection = (
@@ -443,13 +447,14 @@ export function useProjectEngineeringShell({
         {t(($) => $.actions.enable)}
       </DropdownMenuItem>
     ) : null,
+    openSettings,
     headerTrailing: enabled ? (
       <>
-        {project && !project.archived_at && <Suspense fallback={null}>
+        {tab !== "wiki" && project && !project.archived_at && <Suspense fallback={null}>
           <WikiAgentPanel compact projectId={projectId} projectTitle={project.title} />
         </Suspense>}
         <Tooltip>
-          <TooltipTrigger render={<Button type="button" variant="ghost" size="icon-sm" className="relative shrink-0" aria-label={settingsTooltip} onClick={() => setSettingsOpen(true)}><Settings aria-hidden="true" />{skillsMissing ? <span className="absolute right-1 top-1 size-1.5 rounded-full bg-warning" data-skill-warning /> : null}</Button>} />
+          <TooltipTrigger render={<Button type="button" variant="ghost" size="icon-sm" className="relative shrink-0" aria-label={settingsTooltip} onClick={openSettings}><Settings aria-hidden="true" />{skillsMissing ? <span className="absolute right-1 top-1 size-1.5 rounded-full bg-warning" data-skill-warning /> : null}</Button>} />
           <TooltipContent side="bottom">{settingsTooltip}</TooltipContent>
         </Tooltip>
         {settings}

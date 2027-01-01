@@ -2,9 +2,11 @@ import { expect, it, vi } from "vitest";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ApiError, setApiInstance, type ApiClient } from "@multica/core/api";
+import type { WikiSettings } from "@multica/core/projects/queries";
 import { WorkspaceSlugProvider } from "@multica/core/paths";
 import { renderWithI18n } from "../../../test/i18n";
 import type { ComposerVoiceOptions } from "../../../voice";
+import { WikiMaintainer, WikiSettingsContext } from "./engineering-wiki-maintainer";
 import { WikiAgentPanel } from "./engineering-wiki-agent-panel";
 
 let dictation: ComposerVoiceOptions;
@@ -21,6 +23,7 @@ vi.mock("@multica/core/permissions", async (load) => ({
   useCurrentMember: () => ({ userId: "member", role: "admin", isLoading: false }),
 }));
 vi.mock("@multica/core/hooks", () => ({ useWorkspaceId: () => "ws" }));
+vi.mock("../../../common/actor-avatar", () => ({ ActorAvatar: () => null }));
 vi.mock("../../../modals/issue-picker-modal", () => ({
   IssuePickerModal: ({ open, onSelect }: { open: boolean; onSelect: (item: object) => void }) =>
     open ? <button onClick={() => onSelect({ id: "issue", identifier: "EX-4" })}>EX-4</button> : null,
@@ -206,4 +209,71 @@ it("submits only the corrected project question through the same text and dictat
   for (const call of askWikiAgent.mock.calls) {
     expect(call).toEqual(["ws", "shop", { binding_epoch: 4, question: "Wait one hour" }]);
   }
+});
+
+const project = { id: "shop", workspace_id: "ws" };
+
+it("keeps the project binding separate from consultation and resets the previous agent's grants", async () => {
+  const askWikiAgent = vi.fn();
+  const base = { can_manage: true, fact_sync_scope: [], checkin_enabled: false, checkin_interval_seconds: 3600, turns: [] };
+  let binding: WikiSettings & { binding_epoch: number } = { ...base, wiki_agent_id: null, binding_epoch: 0 };
+  const setWikiAgent = vi.fn(async (_ws: string, _project: string, settings: WikiSettings) => {
+    binding = { ...binding, ...settings, binding_epoch: binding.binding_epoch + Number(settings.wiki_agent_id !== binding.wiki_agent_id) };
+    return binding;
+  });
+  const agents = [{ id: "a", name: "Atlas", owner_id: "member" }, { id: "b", name: "Nova", owner_id: "member" }];
+  setApiInstance({
+    getWikiAgent: async () => binding, askWikiAgent, setWikiAgent, listAgents: async () => agents, listRuntimes: async () => [],
+    listAgentNames: async () => [], listMembers: async () => [], listSquads: async () => [],
+  } as unknown as ApiClient);
+  renderWithI18n(<QueryClientProvider client={new QueryClient()}>
+    <WikiSettingsContext.Provider value={{ project, open: vi.fn() }}>
+      <WikiMaintainer><WikiAgentPanel projectId={project.id} /></WikiMaintainer>
+      <WikiMaintainer settings />
+    </WikiSettingsContext.Provider>
+  </QueryClientProvider>);
+
+  const button = (name: string) => screen.getByRole("button", { name });
+  const choose = async (name: string) => fireEvent.click(within(await screen.findByRole("listbox", { name: "Wiki maintainer" })).getByText(name));
+  await choose("Atlas");
+  expect(screen.queryByRole("button", { name: "Ask Wiki Agent" })).toBeNull();
+  expect(setWikiAgent).not.toHaveBeenCalled();
+  fireEvent.click(button("Save"));
+  await screen.findByRole("button", { name: "Ask Wiki Agent" });
+  const defaults = { wiki_agent_id: "a", fact_sync_scope: [], checkin_enabled: false, checkin_interval_seconds: 3600 };
+  expect(setWikiAgent).toHaveBeenCalledWith("ws", "shop", defaults);
+  fireEvent.change(screen.getByPlaceholderText("rules#BR-4, API-*"), { target: { value: "rules" } });
+  fireEvent.click(button("1 hr"));
+  fireEvent.click(button("Save"));
+  await waitFor(() => expect(setWikiAgent).toHaveBeenLastCalledWith("ws", "shop", { ...defaults, fact_sync_scope: ["rules"], checkin_enabled: true }));
+  await waitFor(() => expect(button("Save")).toBeEnabled());
+  await choose("Nova");
+  expect(button("Off")).toHaveAttribute("aria-pressed", "true");
+  fireEvent.click(button("Save"));
+  await waitFor(() => expect(screen.getAllByTitle("Nova")).toHaveLength(2));
+  expect(setWikiAgent).toHaveBeenLastCalledWith("ws", "shop", { ...defaults, wiki_agent_id: "b" });
+  fireEvent.click(button("Unassign"));
+  expect(setWikiAgent).toHaveBeenCalledTimes(3);
+  fireEvent.click(button("Confirm removal"));
+  await screen.findByRole("button", { name: "Assign maintainer" });
+  expect(setWikiAgent).toHaveBeenLastCalledWith("ws", "shop", { ...defaults, wiki_agent_id: null });
+  expect(askWikiAgent).not.toHaveBeenCalled();
+});
+
+it("shows a maintainer outside the reader's picker without exposing project controls", async () => {
+  setApiInstance({
+    getWikiAgent: async () => ({ wiki_agent_id: "other", can_manage: false, binding_epoch: 3, turns: [] }),
+    listAgents: async () => [], listAgentNames: async () => [{ id: "other", name: "Atlas" }],
+    listMembers: async () => [], listSquads: async () => [],
+  } as unknown as ApiClient);
+  renderWithI18n(<QueryClientProvider client={new QueryClient()}>
+    <WikiSettingsContext.Provider value={{ project, open: vi.fn() }}>
+      <WikiMaintainer><WikiAgentPanel projectId={project.id} /></WikiMaintainer>
+      <WikiMaintainer settings />
+    </WikiSettingsContext.Provider>
+  </QueryClientProvider>);
+  await waitFor(() => expect(screen.getAllByText("Atlas")).toHaveLength(2));
+  expect(screen.getByRole("button", { name: "Ask Wiki Agent" })).toBeEnabled();
+  expect(screen.queryByRole("button", { name: "Manage" })).toBeNull();
+  expect(screen.queryByRole("listbox")).toBeNull();
 });

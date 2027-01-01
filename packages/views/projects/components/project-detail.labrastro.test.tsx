@@ -39,7 +39,7 @@ const mocks = vi.hoisted(() => ({
   copyText: vi.fn(), copyTextAndHtml: vi.fn(), deleteProject: vi.fn(), getProject: vi.fn(),
   getProjectMembers: vi.fn(), getProjectSubscription: vi.fn(), setProjectSubscription: vi.fn(),
   updateProjectEngineering: vi.fn(), getProjectEngineeringConfig: vi.fn(),
-  getProjectWikiTree: vi.fn(), getProjectEngineeringPending: vi.fn(), toastError: vi.fn(),
+  getWikiAgent: vi.fn(), getProjectWikiTree: vi.fn(), getProjectEngineeringPending: vi.fn(), toastError: vi.fn(),
   getShareableUrl: vi.fn((path: string) => `https://app.example${path}`),
   push: vi.fn(), replace: vi.fn(), recordVisit: vi.fn(),
 }));
@@ -235,6 +235,7 @@ beforeEach(() => {
   mocks.setProjectSubscription.mockReset().mockImplementation(async (_id: string, subscribed: boolean) => subscribed);
   mocks.updateProjectEngineering.mockReset().mockResolvedValue(engineeringResponse(true));
   mocks.getProjectEngineeringConfig.mockReset().mockImplementation(async () => mocks.engineering);
+  mocks.getWikiAgent.mockReset().mockResolvedValue({ wiki_agent_id: null, can_manage: true, binding_epoch: 0, turns: [] });
   mocks.getProjectWikiTree.mockReset().mockResolvedValue({ pages: [], limits: { maxDepth: 6, maxPages: 500 } });
   mocks.getProjectEngineeringPending.mockReset().mockResolvedValue({ issues: [] });
   mocks.toastError.mockReset();
@@ -246,7 +247,7 @@ beforeEach(() => {
     updateProjectEngineering: mocks.updateProjectEngineering,
     getProjectEngineeringConfig: mocks.getProjectEngineeringConfig,
     getProjectEngineeringPending: mocks.getProjectEngineeringPending,
-    getProjectWikiTree: mocks.getProjectWikiTree,
+    getWikiAgent: mocks.getWikiAgent, getProjectWikiTree: mocks.getProjectWikiTree,
   } as unknown as ApiClient);
   useProjectTabStore.setState({ lastTab: {} });
 });
@@ -397,6 +398,8 @@ describe("ProjectDetail engineering shell", () => {
       "Overview", "Star Map", "Issues3", "Baseline Wiki0", "Activity",
     ]);
     expect(await screen.findByRole("button", { name: "Ask Wiki Agent" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Assign maintainer" })).toBeEnabled();
+    expect(screen.getByText("Unassigned")).toBeVisible();
     // Only the top-right settings button exists; left menu does not render an engineering item once enabled.
     expect(screen.getAllByRole("button", { name: /^Engineering settings/ })).toHaveLength(1);
     expect(screen.queryByRole("button", { name: "Enable Engineering" })).not.toBeInTheDocument();
@@ -417,6 +420,7 @@ describe("ProjectDetail engineering shell", () => {
     const enableButton = await screen.findByRole("button", { name: "Enable Engineering" });
     expect(mocks.getProjectEngineeringConfig).toHaveBeenCalledWith("workspace-1", PROJECT.id);
     expect(mocks.dagGraphEnabledCalls.every((enabled) => !enabled)).toBe(true);
+    expect(mocks.getWikiAgent).not.toHaveBeenCalled();
     expect(mocks.getProjectEngineeringPending).not.toHaveBeenCalled();
     expect(mocks.getProjectWikiTree).not.toHaveBeenCalled();
     expect(screen.queryByRole("tab", { name: /Baseline Wiki/ })).not.toBeInTheDocument();

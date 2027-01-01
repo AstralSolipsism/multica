@@ -92,6 +92,7 @@ import {
 } from "./project-archive";
 import { PageHeader, PAGE_GUTTER } from "../../layout/page-header";
 import { OBJECT_PAGE_BODY } from "../../layout/object-page";
+import { WikiSettingsContext } from "./wiki/engineering-wiki-maintainer";
 import { cleanProjectTabParams, useProjectEngineeringShell } from "./project-engineering-entry";
 
 export const PROJECT_DETAIL_LAYOUT_ID = "multica_project_detail_layout";
@@ -860,7 +861,9 @@ export function ProjectDetail({ projectId }: { projectId: string }) {
 
   return (
     <>
-    {projectPage}
+      <WikiSettingsContext.Provider value={{ project, open: engineering.openSettings }}>
+        {projectPage}
+      </WikiSettingsContext.Provider>
 
       <ProjectWorkflowSheet project={project} open={workflowSheetOpen} onOpenChange={setWorkflowSheetOpen} />
       {archiveDialog}

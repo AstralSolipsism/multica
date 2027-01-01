@@ -1,32 +1,30 @@
 "use client";
 
-import { lazy, Suspense, useRef, useState, useSyncExternalStore } from "react";
-import { hashKey, useQuery } from "@tanstack/react-query";
+import { lazy, Suspense, useRef, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { errorCode, type ClauseApproval } from "@multica/core/api";
-import { useAuthStore } from "@multica/core/auth";
 import { useWorkspaceId } from "@multica/core/hooks";
 import { useCreateComment } from "@multica/core/issues/mutations";
 import { useWikiAgentActions } from "@multica/core/projects/mutations";
 import {
-  clauseOptions, engineeringMilestoneOptions, projectEngineeringConfigOptions, projectWikiTreeOptions, wikiAgentOptions, wikiProposalsOptions,
-  type ImpactRequest, type WikiAgent, type WikiDecision, type WikiProposal, type WikiTurn,
+  clauseOptions, engineeringMilestoneOptions, projectEngineeringConfigOptions, projectWikiTreeOptions, wikiProposalsOptions,
+  type ImpactRequest, type WikiDecision, type WikiProposal, type WikiTurn,
 } from "@multica/core/projects/queries";
 import { dictationSeparator } from "@multica/core/voice";
 import { isImeComposing } from "@multica/core/utils";
 import type { Issue } from "@multica/core/types";
 import { Button } from "@multica/ui/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@multica/ui/components/ui/collapsible";
-import { Input } from "@multica/ui/components/ui/input";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTrigger } from "@multica/ui/components/ui/sheet";
 import { Skeleton } from "@multica/ui/components/ui/skeleton";
 import { Textarea } from "@multica/ui/components/ui/textarea";
-import { ChevronRight, MessageSquare, Send, Settings2, X } from "@multica/ui/icons";
+import { ChevronRight, MessageSquare, Send, X } from "@multica/ui/icons";
 import { useComposerVoice, VoiceDialogFooter, VoiceMicButton } from "../../../voice";
 import { useT, useTimeAgo } from "../../../i18n";
 import { PanelDisclosure } from "../../../layout/panel-nav";
 import { IssuePickerModal } from "../../../modals/issue-picker-modal";
-import { LeadAgentSelectorList, useWorkbenchLeadAgents } from "../lead-agent-selector-list";
+import { useWikiAgentQuery, WikiMaintainerSummary } from "./engineering-wiki-maintainer";
 import { ApprovalScope } from "./engineering-approval-scope";
 import { EngineeringIntent, intentConversation } from "../intent/engineering-intent";
 
@@ -52,65 +50,6 @@ export function WikiAgentPanel({ compact, ...props }: Props & { compact?: boolea
       <Conversation {...props} />
     </SheetContent>
   </Sheet>;
-}
-
-function Settings({ wsId, data, configure }: { wsId: string; data: WikiAgent; configure: Actions["configure"] }) {
-  const { t } = useT("engineering");
-  const { t: projects } = useT("projects");
-  const ago = useTimeAgo();
-  const { options } = useWorkbenchLeadAgents(wsId, null);
-  const [editing, setEditing] = useState(!data.wiki_agent_id);
-  const [agent, setAgent] = useState(data.wiki_agent_id);
-  const [scope, setScope] = useState(data.fact_sync_scope.join(", "));
-  const [interval, setCadence] = useState(data.checkin_enabled ? data.checkin_interval_seconds : 0);
-  const scopeExample = "rules#BR-4, API-*";
-  const label = options.find(o => o.agent.id === data.wiki_agent_id)?.agent.name;
-  function select(id: string | null) {
-    setAgent(id);
-    const current = id === data.wiki_agent_id;
-    setScope(current ? data.fact_sync_scope.join(", ") : "");
-    setCadence(current && data.checkin_enabled ? data.checkin_interval_seconds : 0);
-  }
-  function save() {
-    void configure.mutateAsync({
-      wiki_agent_id: agent, fact_sync_scope: scope.split(",").map(s => s.trim()).filter(Boolean),
-      checkin_enabled: interval > 0, checkin_interval_seconds: interval || data.checkin_interval_seconds,
-    }).then(() => setEditing(!agent), () => toast.error(t(($) => $.wikiAgent.error)));
-  }
-  return <div className="max-h-[55%] space-y-2 overflow-y-auto border-b px-4 py-3 text-caption">
-    <div className="flex items-center gap-2">
-      <span className="min-w-0 font-medium">{data.wiki_agent_id ? label || t(($) => $.wikiAgent.name) : t(($) => data.binding_epoch > 1 ? $.intent.unbound : $.wikiAgent.unbound)}</span>
-      {data.last_checked_at && <span className="text-micro text-muted-foreground">{projects(($) => $.wakeup.last, { time: ago(data.last_checked_at) })}</span>}
-      {data.can_manage && !editing && <Button size="xs" variant="ghost" className="ml-auto" onClick={() => { select(data.wiki_agent_id); setEditing(true); }}>
-        <Settings2 />{t(($) => $.wikiAgent.settings)}
-      </Button>}
-    </div>
-    {data.needs_attention && <p role="alert" className="text-destructive">{t(($) => $.wikiAgent.attention)}</p>}
-    {data.can_manage && editing && <>
-      <LeadAgentSelectorList wsId={wsId} options={options} selectedId={agent} onSelect={select} listMaxHeightClassName="max-h-40" />
-      {agent && <>
-        <label className="block space-y-1">{t(($) => $.wikiAgent.scope)}
-          <Input value={scope} onChange={e => setScope(e.target.value)} placeholder={scopeExample} />
-        </label>
-        <div className="flex flex-wrap items-center gap-1">
-          {projects(($) => $.wakeup.interval)}
-          {([0, 1800, 3600, 14400, 86400] as const).map(n =>
-            <Button size="xs" key={n} variant={interval === n ? "secondary" : "ghost"} aria-pressed={interval === n} onClick={() => setCadence(n)}>
-              {n ? projects(($) => $.wakeup.intervals[n]) : t(($) => $.wikiAgent.off)}
-            </Button>)}
-        </div>
-      </>}
-      <div className="flex items-center justify-end gap-2">
-        {data.wiki_agent_id && <>
-          {agent && <Button className="mr-auto" variant="ghost" size="xs" onClick={() => select(null)}>{t(($) => $.wikiAgent.remove)}</Button>}
-          <Button variant="outline" size="xs" onClick={() => setEditing(false)}>{t(($) => $.actions.cancel)}</Button>
-        </>}
-        <Button size="xs" disabled={configure.isPending || (!agent && !data.wiki_agent_id)} onClick={save}>
-          {agent ? t(($) => $.actions.save) : t(($) => $.wikiAgent.remove)}
-        </Button>
-      </div>
-    </>}
-  </div>;
 }
 
 function Conclusion({ projectId, turn }: { projectId: string; turn: WikiTurn }) {
@@ -277,12 +216,9 @@ function Conversation({ projectId, request, initialQuestion }: Props) {
   const { t } = useT("engineering");
   const ago = useTimeAgo();
   const wsId = useWorkspaceId();
-  const viewer = useSyncExternalStore(useAuthStore.subscribe ?? (() => () => {}),
-    () => useAuthStore.getState?.().user?.id ?? "", () => "");
-  const queryKeyHashFn = (key: readonly unknown[]) => hashKey([...key, viewer]);
-  const config = useQuery({ ...wikiAgentOptions(wsId, projectId), queryKeyHashFn });
+  const { viewer, queryKeyHashFn, config } = useWikiAgentQuery(wsId, projectId, true);
   const proposals = useQuery({ ...wikiProposalsOptions(wsId, projectId), queryKeyHashFn, enabled: !!request });
-  const { configure, ask, decide } = useWikiAgentActions(wsId, projectId);
+  const { ask, decide } = useWikiAgentActions(wsId, projectId);
   const composer = useRef<HTMLTextAreaElement>(null);
   if (config.isError || (request && proposals.isError)) return <div role="alert" className="space-y-2 p-4 text-caption">
     <p>{t(($) => $.wikiAgent.error)}</p>
@@ -298,7 +234,10 @@ function Conversation({ projectId, request, initialQuestion }: Props) {
   };
   const pending = (proposals.data ?? []).filter(p => p.status === "pending");
   return <>
-    <Settings key={data.binding_epoch} wsId={wsId} data={data} configure={configure} />
+    <div className="space-y-1 border-b px-4 py-2 text-caption">
+      <WikiMaintainerSummary data={data} projectId={projectId} />
+      {!data.wiki_agent_id && data.binding_epoch > 1 && <p className="text-muted-foreground">{t(($) => $.intent.unbound)}</p>}
+    </div>
     {request && pending.length > 0 && <div className="max-h-[65%] divide-y overflow-y-auto border-b px-4 text-caption wrap-anywhere">
       {pending.map(p => <Collapsible key={p.id} className="py-3">
         <CollapsibleTrigger className="group flex w-full flex-wrap items-center gap-2 text-left font-medium">
