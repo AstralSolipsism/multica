@@ -115,10 +115,12 @@ func runTraceability(cmd *cobra.Command, args []string) error {
 					Evidence []any `json:"test_evidence"`
 					Number   int32
 					State    string
-					Head     string `json:"head_sha"`
-					Base     string `json:"base_sha"`
-					Boundary string `json:"boundary_status"`
-					URL      string `json:"html_url"`
+					Head     string         `json:"head_sha"`
+					Base     string         `json:"base_sha"`
+					Boundary string         `json:"boundary_status"`
+					CheckID  string         `json:"check_id"`
+					Scope    map[string]any `json:"boundary_scope"`
+					URL      string         `json:"html_url"`
 				}
 				Verdicts []struct {
 					reviewVerdict
@@ -161,6 +163,7 @@ func runTraceability(cmd *cobra.Command, args []string) error {
 			}
 			for _, p := range b.Patches {
 				fmt.Fprintf(out, "    PR #%d %s %s..%s %s %s\n", p.Number, p.State, p.Base, p.Head, p.Boundary, p.URL)
+				printBoundaryScope(out, p.CheckID, p.Scope)
 				printTestEvidence(out, p.Evidence)
 			}
 			for _, v := range b.Verdicts {

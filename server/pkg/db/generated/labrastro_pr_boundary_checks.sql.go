@@ -77,7 +77,7 @@ func (q *Queries) BoundaryClauseVersions(ctx context.Context, arg BoundaryClause
 }
 
 const boundaryReports = `-- name: BoundaryReports :many
-SELECT id, workspace_id, project_id, issue_id, pull_request_kind, pull_request_id, head_sha, base_sha, c4_revision_id, c4_revision_number, c4_page_slug, status, allowed_count, forbidden_count, unknown_count, uncovered_count, findings, created_at, input_sha256, changed_paths FROM issue_pr_boundary_check
+SELECT id, workspace_id, project_id, issue_id, pull_request_kind, pull_request_id, head_sha, base_sha, c4_revision_id, c4_revision_number, c4_page_slug, status, allowed_count, forbidden_count, unknown_count, uncovered_count, findings, created_at, input_sha256, changed_paths, boundary_scope FROM issue_pr_boundary_check
 WHERE workspace_id = $1 AND issue_id = $2 AND project_id = $3 AND id = ANY($4::uuid[])
 `
 
@@ -123,6 +123,7 @@ func (q *Queries) BoundaryReports(ctx context.Context, arg BoundaryReportsParams
 			&i.CreatedAt,
 			&i.InputSha256,
 			&i.ChangedPaths,
+			&i.BoundaryScope,
 		); err != nil {
 			return nil, err
 		}
@@ -226,9 +227,9 @@ const createPRBoundaryCheck = `-- name: CreatePRBoundaryCheck :one
 INSERT INTO issue_pr_boundary_check (
     workspace_id, project_id, issue_id, pull_request_kind, pull_request_id, head_sha, base_sha,
     c4_revision_id, c4_revision_number, c4_page_slug, status,
-    allowed_count, forbidden_count, unknown_count, uncovered_count, findings, input_sha256, changed_paths
-) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)
-RETURNING id, workspace_id, project_id, issue_id, pull_request_kind, pull_request_id, head_sha, base_sha, c4_revision_id, c4_revision_number, c4_page_slug, status, allowed_count, forbidden_count, unknown_count, uncovered_count, findings, created_at, input_sha256, changed_paths
+    allowed_count, forbidden_count, unknown_count, uncovered_count, findings, input_sha256, changed_paths, boundary_scope
+) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)
+RETURNING id, workspace_id, project_id, issue_id, pull_request_kind, pull_request_id, head_sha, base_sha, c4_revision_id, c4_revision_number, c4_page_slug, status, allowed_count, forbidden_count, unknown_count, uncovered_count, findings, created_at, input_sha256, changed_paths, boundary_scope
 `
 
 type CreatePRBoundaryCheckParams struct {
@@ -250,6 +251,7 @@ type CreatePRBoundaryCheckParams struct {
 	Findings         []byte      `json:"findings"`
 	InputSha256      string      `json:"input_sha256"`
 	ChangedPaths     []string    `json:"changed_paths"`
+	BoundaryScope    []byte      `json:"boundary_scope"`
 }
 
 func (q *Queries) CreatePRBoundaryCheck(ctx context.Context, arg CreatePRBoundaryCheckParams) (IssuePrBoundaryCheck, error) {
@@ -272,6 +274,7 @@ func (q *Queries) CreatePRBoundaryCheck(ctx context.Context, arg CreatePRBoundar
 		arg.Findings,
 		arg.InputSha256,
 		arg.ChangedPaths,
+		arg.BoundaryScope,
 	)
 	var i IssuePrBoundaryCheck
 	err := row.Scan(
@@ -295,6 +298,7 @@ func (q *Queries) CreatePRBoundaryCheck(ctx context.Context, arg CreatePRBoundar
 		&i.CreatedAt,
 		&i.InputSha256,
 		&i.ChangedPaths,
+		&i.BoundaryScope,
 	)
 	return i, err
 }
@@ -384,7 +388,7 @@ func (q *Queries) EngineeringPRIssues(ctx context.Context, arg EngineeringPRIssu
 }
 
 const latestPRBoundaryCheck = `-- name: LatestPRBoundaryCheck :one
-SELECT id, workspace_id, project_id, issue_id, pull_request_kind, pull_request_id, head_sha, base_sha, c4_revision_id, c4_revision_number, c4_page_slug, status, allowed_count, forbidden_count, unknown_count, uncovered_count, findings, created_at, input_sha256, changed_paths FROM issue_pr_boundary_check
+SELECT id, workspace_id, project_id, issue_id, pull_request_kind, pull_request_id, head_sha, base_sha, c4_revision_id, c4_revision_number, c4_page_slug, status, allowed_count, forbidden_count, unknown_count, uncovered_count, findings, created_at, input_sha256, changed_paths, boundary_scope FROM issue_pr_boundary_check
 WHERE workspace_id = $1 AND issue_id = $2 AND project_id IS NOT DISTINCT FROM $3
   AND (NOT $4::boolean OR (pull_request_id IS NOT DISTINCT FROM $5 AND base_sha = $6::text))
   AND ($7::text = '' OR head_sha = $7)
@@ -437,6 +441,7 @@ func (q *Queries) LatestPRBoundaryCheck(ctx context.Context, arg LatestPRBoundar
 		&i.CreatedAt,
 		&i.InputSha256,
 		&i.ChangedPaths,
+		&i.BoundaryScope,
 	)
 	return i, err
 }
@@ -444,22 +449,23 @@ func (q *Queries) LatestPRBoundaryCheck(ctx context.Context, arg LatestPRBoundar
 const listBoundaryPRs = `-- name: ListBoundaryPRs :many
 WITH linked AS (
     SELECT 'github'::text AS kind, l.issue_id, p.id, p.pr_number, p.head_sha, p.base_sha,
-           p.repo_owner, p.repo_name, p.installation_id, p.changed_files
+           p.repo_owner, p.repo_name, p.installation_id, p.changed_files, 'https://github.com'::text AS instance_url
     FROM issue_pull_request l JOIN github_pull_request p ON p.id = l.pull_request_id
     WHERE p.workspace_id = $1
     UNION ALL
     SELECT 'vcs'::text, l.issue_id, p.id, p.pr_number, p.head_sha, p.base_sha,
-           p.repo_owner, p.repo_name, 0::bigint, p.changed_files
+           p.repo_owner, p.repo_name, 0::bigint, p.changed_files, COALESCE(vc.instance_url, '')
     FROM issue_vcs_pull_request l JOIN vcs_pull_request p ON p.id = l.pull_request_id
+    LEFT JOIN vcs_connection vc ON vc.id = p.connection_id AND vc.workspace_id = p.workspace_id
     WHERE p.workspace_id = $1 AND NOT $2::boolean
 )
-SELECT l.kind, l.issue_id, l.id, l.pr_number, l.head_sha, l.base_sha, l.repo_owner, l.repo_name, l.installation_id, l.changed_files, i.project_id, i.created_at, b.id AS check_id, b.c4_revision_id,
+SELECT l.kind, l.issue_id, l.id, l.pr_number, l.head_sha, l.base_sha, l.repo_owner, l.repo_name, l.installation_id, l.changed_files, l.instance_url, i.project_id, i.created_at, b.id AS check_id, b.c4_revision_id, b.boundary_scope,
        EXISTS (SELECT 1 FROM github_installation g WHERE g.workspace_id = i.workspace_id
          AND g.installation_id = l.installation_id) AS connected
 FROM linked l JOIN issue i ON i.workspace_id = $1 AND i.id = l.issue_id
 JOIN project_engineering e ON e.workspace_id = i.workspace_id AND e.project_id = i.project_id AND e.enabled
 LEFT JOIN LATERAL (
-    SELECT c.id, c.c4_revision_id FROM issue_pr_boundary_check c
+    SELECT c.id, c.c4_revision_id, c.boundary_scope FROM issue_pr_boundary_check c
     WHERE c.workspace_id = $1 AND c.issue_id = i.id AND c.project_id = i.project_id
       AND c.pull_request_id = l.id AND c.pull_request_kind = l.kind
       -- Only fingerprinted reports recorded paths. Older reports remain
@@ -498,10 +504,12 @@ type ListBoundaryPRsRow struct {
 	RepoName       string             `json:"repo_name"`
 	InstallationID int64              `json:"installation_id"`
 	ChangedFiles   int32              `json:"changed_files"`
+	InstanceUrl    string             `json:"instance_url"`
 	ProjectID      pgtype.UUID        `json:"project_id"`
 	CreatedAt      pgtype.Timestamptz `json:"created_at"`
 	CheckID        pgtype.UUID        `json:"check_id"`
 	C4RevisionID   pgtype.UUID        `json:"c4_revision_id"`
+	BoundaryScope  []byte             `json:"boundary_scope"`
 	Connected      bool               `json:"connected"`
 }
 
@@ -534,10 +542,12 @@ func (q *Queries) ListBoundaryPRs(ctx context.Context, arg ListBoundaryPRsParams
 			&i.RepoName,
 			&i.InstallationID,
 			&i.ChangedFiles,
+			&i.InstanceUrl,
 			&i.ProjectID,
 			&i.CreatedAt,
 			&i.CheckID,
 			&i.C4RevisionID,
+			&i.BoundaryScope,
 			&i.Connected,
 		); err != nil {
 			return nil, err

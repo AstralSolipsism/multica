@@ -1,13 +1,14 @@
 -- name: LockReviewPatch :one
 -- Pin the PR and link through the append, including a same-head retarget.
 WITH gh AS (
-    SELECT pr.head_sha, pr.base_sha, pr.changed_files
+    SELECT pr.head_sha, pr.base_sha, pr.changed_files, pr.repo_owner, pr.repo_name, 'https://github.com'::text AS instance_url
     FROM issue_pull_request link JOIN github_pull_request pr ON pr.id = link.pull_request_id
     WHERE pr.workspace_id = $1 AND link.issue_id = $2 AND pr.id = $3 FOR SHARE
 ), vcs AS (
-    SELECT pr.head_sha, pr.base_sha, pr.changed_files
+    SELECT pr.head_sha, pr.base_sha, pr.changed_files, pr.repo_owner, pr.repo_name, COALESCE(vc.instance_url, '')::text AS instance_url
     FROM issue_vcs_pull_request link JOIN vcs_pull_request pr ON pr.id = link.pull_request_id
-    WHERE pr.workspace_id = $1 AND link.issue_id = $2 AND pr.id = $3 FOR SHARE
+    LEFT JOIN vcs_connection vc ON vc.id = pr.connection_id AND vc.workspace_id = pr.workspace_id
+    WHERE pr.workspace_id = $1 AND link.issue_id = $2 AND pr.id = $3 FOR SHARE OF link, pr
 )
 SELECT 'github'::text AS kind, gh.* FROM gh
 UNION ALL
@@ -63,15 +64,18 @@ WITH requested AS (
     SELECT unnest(sqlc.arg(issue_ids)::uuid[]) AS issue_id,
            unnest(sqlc.arg(project_ids)::uuid[]) AS project_id
 ), linked AS (
-    SELECT 'github'::text AS kind, link.issue_id, pr.id, pr.pr_number, pr.head_sha, pr.base_sha, pr.html_url, pr.state, pr.changed_files
+    SELECT 'github'::text AS kind, link.issue_id, pr.id, pr.pr_number, pr.head_sha, pr.base_sha, pr.html_url, pr.state, pr.changed_files,
+           pr.repo_owner, pr.repo_name, 'https://github.com'::text AS instance_url
     FROM issue_pull_request link JOIN github_pull_request pr ON pr.id = link.pull_request_id
     WHERE pr.workspace_id = $1 AND link.issue_id = ANY(sqlc.arg(issue_ids)::uuid[])
     UNION ALL
-    SELECT 'vcs'::text, link.issue_id, pr.id, pr.pr_number, pr.head_sha, pr.base_sha, pr.html_url, pr.state, pr.changed_files
+    SELECT 'vcs'::text, link.issue_id, pr.id, pr.pr_number, pr.head_sha, pr.base_sha, pr.html_url, pr.state, pr.changed_files,
+           pr.repo_owner, pr.repo_name, COALESCE(vc.instance_url, '')
     FROM issue_vcs_pull_request link JOIN vcs_pull_request pr ON pr.id = link.pull_request_id
+    LEFT JOIN vcs_connection vc ON vc.id = pr.connection_id AND vc.workspace_id = pr.workspace_id
     WHERE pr.workspace_id = $1 AND link.issue_id = ANY(sqlc.arg(issue_ids)::uuid[])
 )
-SELECT p.*, b.id AS check_id, COALESCE(b.status, '')::text AS boundary_status,
+SELECT p.*, b.id AS check_id, COALESCE(b.status, '')::text AS boundary_status, b.boundary_scope,
        b.c4_revision_id, COALESCE(b.c4_revision_number, 0)::int AS c4_revision_number,
        COALESCE(b.findings, '[]')::jsonb AS findings,
        (b.id IS NULL AND EXISTS (
@@ -81,7 +85,7 @@ SELECT p.*, b.id AS check_id, COALESCE(b.status, '')::text AS boundary_status,
        ))::boolean AS stale_comparison
 FROM linked p JOIN requested i ON i.issue_id = p.issue_id
 LEFT JOIN LATERAL (
-    SELECT c.id, c.status, c.c4_revision_id, c.c4_revision_number, c.findings FROM issue_pr_boundary_check c
+    SELECT c.id, c.status, c.c4_revision_id, c.c4_revision_number, c.findings, c.boundary_scope FROM issue_pr_boundary_check c
     WHERE c.workspace_id = $1 AND c.issue_id = p.issue_id AND c.project_id = i.project_id
       AND c.pull_request_kind = p.kind AND c.pull_request_id = p.id AND c.head_sha = p.head_sha AND c.base_sha = p.base_sha
       AND (c.status = 'no_model' OR c.input_sha256 = '' OR cardinality(c.changed_paths) >= p.changed_files)

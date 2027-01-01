@@ -145,6 +145,8 @@ multica issue verdict record <issue-id> --stage qa --verdict approved --recheck-
 
 プロジェクトの決定権者は、プロジェクトチャットで「決済画面のマスクが変わったので、この PR の `render.go` を再確認してください」と依頼できます。決定権を持つ Wiki エージェントは、本人の指示を `--decision-input` で参照し、委任を受けて自ら判断した場合は `--decision-reason` で理由を記録します。チャットからできるのは依頼までで、結果には独立した QA 担当者が署名します。
 
+Wiki モデルの範囲を限定するには、内部の最上位 `system` を 1 つ選び、`metadata` に `boundaryRepositories`（例 `github.com/org/app`）または `boundaryRoots`（例 `src`）を指定します。各項目には空でない文字列か文字列のリストを指定します。両方を省略すると全体を検査します。`--pr` でリンク済みの PR を指定すると、対象リポジトリが確定します。対象リポジトリではルート外の明示的なマッピングや管理対象コードに関わる依存関係も検査します。`not_applicable` の理由は `boundary_scope` に記録されます。レビュー、QA、テストの要件は引き続き適用されます。
+
 境界チェックでは標準ライブラリと通常のサードパーティパッケージを除外します。内部コード、リソース、明示的に対応付けたパッケージのインポートは Wiki モデルの依存方向に従って検査します。`boundary_uncertain` は判断材料の不足を示します。エージェントは `multica issue boundary-check get <issue-id> --pr <number>` で不足項目を確認し、対象コミットのファイルの所属とマニフェストを調べ、`--changed-files` で再検査できます。解析でインポートがないと確認できた場合のみ `"imports": []` を指定します。未確認の項目にはプロジェクトのリリースポリシーが適用されます。
 
 ## 複数のワークスペース

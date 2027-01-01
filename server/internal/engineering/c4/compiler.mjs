@@ -12,7 +12,7 @@ const forbidden = new Set(["style", "global", "autoLayout", "rank", "deployment"
 
 function inspect(doc, model, services, diagnostics) {
   const root = doc.parseResult.value;
-  const blanks = new Set();
+  const blanks = new Map();
   function report(node, code, message) {
     diagnostics.push({ line: node.range.start.line, column: node.range.start.character, code: "project." + code, message });
   }
@@ -20,16 +20,18 @@ function inspect(doc, model, services, diagnostics) {
     if (token.grammarSource?.$type === "Keyword" && forbidden.has(token.text)) {
       report(token, "forbidden", token.text + " is disabled in Wiki models");
     }
-    // LikeC4 drops blank strings, even inside a list. Preserve a gap so
-    // only an absent testBindings key can enable single-clause shorthand.
+    // LikeC4 drops blank strings, even inside a list. A partial declaration
+    // must not authorize a narrower scope or single-clause shorthand.
     const attr = token.astNode;
-    if (attr.$type !== "MetadataAttribute" || attr.key !== "testBindings" || !attr.value) continue;
+    if (attr.$type !== "MetadataAttribute" || !["testBindings", "boundaryRepositories", "boundaryRoots"].includes(attr.key) || !attr.value) continue;
     const values = attr.value.values ?? [attr.value];
-    if (!values.some(v => !(v.text ?? v.markdown ?? "").trim())) continue;
+    if (values.length && !values.some(v => !(v.text ?? v.markdown ?? "").trim())) continue;
     const body = attr.$container.$container;
     if (body.$type === "ElementBody" || body.$type === "ExtendElementBody") {
       const owner = body.$container;
-      blanks.add(services.likec4.FqnIndex.getFqn(owner.element?.el.ref ?? owner));
+      const id = services.likec4.FqnIndex.getFqn(owner.element?.el.ref ?? owner);
+      if (!blanks.has(id)) blanks.set(id, new Set());
+      blanks.get(id).add(attr.key);
     }
   }
   for (const spec of root.specifications) {
@@ -69,10 +71,15 @@ async function compile(source) {
     const blanks = inspect(doc, model, service.languageServices.services, diagnostics);
     const elements = [...model.elements()].map(e => ({
       id: e.id, parent: e.parent?.id, title: e.title, kind: e.kind, tags: e.tags,
-      metadata: blanks.has(e.id) ? { ...e.metadata, testBindings: [].concat(e.metadata.testBindings ?? [], "") } : e.metadata,
+      metadata: e.metadata,
       summary: e.$element.summary, description: e.$element.description,
       technology: e.technology, links: e.links,
     }));
+    for (const e of elements) {
+      for (const key of blanks.get(e.id) ?? []) {
+        e.metadata = { ...e.metadata, [key]: [].concat(e.metadata?.[key] ?? [], "") };
+      }
+    }
     const edges = [...model.relationships()].flatMap(r => {
       const { source, target } = r.$relationship;
       const edge = { source: source.model, target: target.model, label: r.title ?? "",

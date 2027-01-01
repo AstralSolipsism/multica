@@ -41,10 +41,19 @@ func (h *Handler) boundaryCandidates(r *http.Request, issue db.Issue, idx c4.Own
 	var matches []match
 	params := db.UnboundBoundaryClausesParams{WorkspaceID: issue.WorkspaceID, IssueID: issue.ID, ProjectID: issue.ProjectID}
 	for _, report := range reports {
-		if report.StalePatch || report.StaleModel {
+		if report.StalePatch || report.StaleModel || report.Status == "not_applicable" {
 			continue
 		}
+		excluded := map[string]bool{}
+		if report.Scope != nil {
+			for _, name := range report.Scope.ExcludedPaths {
+				excluded[name] = true
+			}
+		}
 		for _, path := range report.ChangedPaths {
+			if excluded[path] {
+				continue
+			}
 			c, _ := idx.OwnerOf(path)
 			if c == nil || len(c.ClauseRefs) == 0 {
 				continue

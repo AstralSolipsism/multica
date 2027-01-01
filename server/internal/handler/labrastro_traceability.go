@@ -597,6 +597,7 @@ func (s *engineeringState) loadTracePatches(ctx context.Context, issues map[pgty
 func (s *engineeringState) loadTraceModels(ctx context.Context, issues map[pgtype.UUID]*traceIssue, patches map[pgtype.UUID][]db.ListReviewPatchesRow) error {
 	params := db.ListTraceabilityBoundaryClauseVersionsParams{WorkspaceID: s.project.WorkspaceID}
 	projects := map[pgtype.UUID]*traceBoundaryProject{}
+	legacy := legacyBoundaryModels{}
 	type selection struct{ issue, project pgtype.UUID }
 	versions := map[selection]*boundaryVersions{}
 	add := func(id, project pgtype.UUID) {
@@ -615,7 +616,7 @@ func (s *engineeringState) loadTraceModels(ctx context.Context, issues map[pgtyp
 	for id, t := range issues {
 		project := t.issue.ProjectID
 		if !t.active || len(patches[id]) == 0 || !project.Valid {
-			t.setPatches(patches[id], pgtype.UUID{}, false)
+			t.setPatches(ctx, legacy, patches[id], db.BoundaryWikiRevisionsRow{}, false)
 			continue
 		}
 		add(id, project)
@@ -679,7 +680,7 @@ func (s *engineeringState) loadTraceModels(ctx context.Context, issues map[pgtyp
 		}
 		target := projectID.String()
 		if projectID == t.issue.ProjectID {
-			t.setPatches(patches[id], selected.ProjectBaselineRevision.ID, unavailable != nil)
+			t.setPatches(ctx, legacy, patches[id], selected, unavailable != nil)
 			// A delivery or move destination can supply only the boundary model.
 			if !slices.ContainsFunc(t.tests, func(c clauses.TestClause) bool { return c.Project == target }) {
 				continue
@@ -706,7 +707,8 @@ func (s *engineeringState) loadTraceModels(ctx context.Context, issues map[pgtyp
 	return nil
 }
 
-func (t *traceIssue) setPatches(rows []db.ListReviewPatchesRow, model pgtype.UUID, unavailable bool) {
+func (t *traceIssue) setPatches(ctx context.Context, legacy legacyBoundaryModels, rows []db.ListReviewPatchesRow, selected db.BoundaryWikiRevisionsRow, unavailable bool) {
+	model := selected.ProjectBaselineRevision.ID
 	t.patches = make([]clauses.Patch, 0, len(rows))
 	for _, p := range rows {
 		patch := clauses.Patch{
@@ -717,6 +719,10 @@ func (t *traceIssue) setPatches(rows []db.ListReviewPatchesRow, model pgtype.UUI
 		if p.CheckID.Valid {
 			patch.CheckID = p.CheckID.String()
 			patch.StaleModel = unavailable || p.C4RevisionID != model
+			patch.BoundaryScope = savedBoundaryScope(p.BoundaryScope)
+			if !legacy.matches(ctx, selected, p.C4RevisionID, patch.BoundaryScope, boundaryRepository(p.InstanceUrl, p.RepoOwner, p.RepoName)) {
+				patch.Boundary = "stale_patch"
+			}
 		} else if !unavailable && !model.Valid && t.issue.ProjectID.Valid {
 			patch.Boundary = "no_model"
 		}
