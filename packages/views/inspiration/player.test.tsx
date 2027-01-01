@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { onlineManager, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { I18nProvider } from "@multica/core/i18n/react";
 import contract from "../../core/api/__fixtures__/inspiration-contract.v1.json";
@@ -340,6 +340,67 @@ describe("Inspiration video comments", () => {
     await tick(10_000);
     expect(api.getInspirationCommentJob).toHaveBeenCalledTimes(2);
     expect(api.refreshInspirationComments).not.toHaveBeenCalled();
+  });
+
+  it.each(["unknown", "succeeded"])("waits for a fresh detail after reconnect when progress is %s", async (status) => {
+    open({ ...ready, timeline: [] });
+    const update = await screen.findByRole("button", { name: "更新评论" });
+    const job = InspirationCommentRefreshSchema.parse(contract.comments_refresh_202_ready);
+    vi.mocked(api.refreshInspirationComments).mockResolvedValue(job);
+    const progress = vi.mocked(api.getInspirationCommentJob);
+    if (status === "unknown") progress.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    progress.mockResolvedValue(InspirationCommentJobSchema.parse(contract.comments_job_ready));
+    vi.mocked(api.getInspirationItem).mockResolvedValue({ ...ready, timeline: [] });
+    if (status === "unknown") {
+      vi.mocked(api.getInspirationItem).mockResolvedValueOnce({
+        ...ready, timeline: [], comments: { ...snapshot, refresh_job_id: job.job_id },
+      });
+    }
+    vi.useFakeTimers();
+    fireEvent.click(update);
+    await tick(20);
+    const message = "已是最新，未发现新的高价值评论";
+    try {
+      onlineManager.setOnline(false);
+      await tick(3010);
+      expect(api.getInspirationItem).toHaveBeenCalledTimes(1);
+      expect(screen.queryByText(message)).toBeNull();
+    } finally {
+      onlineManager.setOnline(true);
+      await tick(20);
+    }
+    await tick(3010);
+    expect(screen.getByText(message)).toBeVisible();
+    expect(progress).toHaveBeenCalledTimes(status === "unknown" ? 2 : 1);
+    expect(api.refreshInspirationComments).toHaveBeenCalledTimes(1);
+  });
+
+  it("reports the current write conflict over a saved quota failure", async () => {
+    open({ ...failed, timeline: [] });
+    const retry = await screen.findByRole("button", { name: "重试" });
+    vi.mocked(api.refreshInspirationComments).mockResolvedValue(InspirationCommentRefreshSchema.parse(contract.comments_refresh_202_failed));
+    vi.mocked(api.getInspirationCommentJob).mockResolvedValue(InspirationCommentJobSchema.parse({
+      ...contract.comments_job_failed, error: { code: "original_changed", message: "原件已变更，请刷新后重试" },
+    }));
+    vi.useFakeTimers();
+    fireEvent.click(retry);
+    await tick(3010);
+    expect(screen.getByText(snapshot.floors[0]!.text)).toBeVisible();
+    expect(screen.getByRole("alert")).toHaveTextContent("原件已变更");
+  });
+
+  it("follows the same active job after an explicit retry gets a 409", async () => {
+    vi.useFakeTimers();
+    open(pending);
+    vi.mocked(api.getInspirationCommentJob).mockRejectedValueOnce(new ApiError("Forbidden", 403, ""))
+      .mockResolvedValue(InspirationCommentJobSchema.parse(contract.comments_job_queued));
+    vi.mocked(api.refreshInspirationComments).mockRejectedValue(conflict);
+    await tick(3010);
+    fireEvent.click(screen.getByRole("button", { name: "重试" }));
+    await tick(3010);
+    expect(api.refreshInspirationComments).toHaveBeenCalledTimes(1);
+    expect(api.getInspirationCommentJob).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole("button", { name: "更新中" })).toBeDisabled();
   });
 
   it("does not show a cached snapshot or poll again after losing access", async () => {

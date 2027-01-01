@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   api, errorCode, inspirationKeys,
@@ -19,6 +19,19 @@ export function useCommentRefresh(
   const [feedback, setFeedback] = useState<Feedback>();
   const [slow, setSlow] = useState(false);
   const [stopped, setStopped] = useState<string>();
+
+  const readDetail = useCallback(async () => {
+    const queryKey = inspirationKeys.item(workspaceId, platform, itemId);
+    const item = client.getQueryCache().find<InspirationItemDetail>({ queryKey });
+    // Invalidation resolves immediately for paused queries. Wait for the actual read.
+    try {
+      const detail = await item?.fetch(undefined, { cancelRefetch: true });
+      return { item, latest: detail?.comments };
+    } catch (error) {
+      return { item, error };
+    }
+  }, [client, workspaceId, platform, itemId]);
+
   const { mutate, isPending, data: own, reset } = useMutation({
     retry: false,
     networkMode: "always",
@@ -28,16 +41,17 @@ export function useCommentRefresh(
     },
     onError: async (error) => {
       // A conflict or a lost enqueue response may already have a job to follow.
-      const queryKey = inspirationKeys.item(workspaceId, platform, itemId);
-      await client.invalidateQueries({ queryKey });
-      if (!client.getQueryData<InspirationItemDetail>(queryKey)?.comments?.refresh_job_id) {
+      const { latest } = await readDetail();
+      if (latest?.refresh_job_id) {
+        setStopped(undefined);
+      } else {
         setFeedback({ error: errorCode(error) ?? "upstream_error" });
       }
     },
   });
 
   const id = own?.id ?? comments.refresh_job_id;
-  const jobId = id === stopped ? null : id;
+  const jobId = isPending || id === stopped ? null : id;
   useEffect(() => {
     if (!jobId) return;
     const activeJob = jobId;
@@ -45,42 +59,16 @@ export function useCommentRefresh(
     const { signal } = controller;
     const started = Date.now();
     const slowTimer = setTimeout(() => setSlow(true), 90_000);
-    const queryKey = inspirationKeys.item(workspaceId, platform, itemId);
     let timer: ReturnType<typeof setTimeout>;
 
     function schedule() {
       timer = setTimeout(poll, Date.now() - started >= 90_000 ? 10_000 : 3_000);
     }
 
-    function finish(latest: InspirationComments | undefined, failure?: string) {
+    function stop(error?: string) {
       setStopped(activeJob);
-      if (!own) return;
-      if (failure) {
-        if (latest?.status !== "failed") setFeedback({ error: failure });
-      } else if (latest && !latest.refresh_job_id && (latest.status === "ready" || latest.status === "empty")) {
-        setFeedback({ added: latest.floors.filter((floor) => !own.previous.has(floor.id)).length });
-      }
+      if (error) setFeedback({ error });
       reset();
-    }
-
-    async function recover(error: unknown) {
-      await client.invalidateQueries({ queryKey });
-      if (signal.aborted) return;
-      const item = client.getQueryCache().find<InspirationItemDetail>({ queryKey });
-      const current = item?.state;
-      const latest = current?.data?.comments;
-      if (current?.status === "success" && latest && latest.refresh_job_id !== activeJob) {
-        // The item has already advanced. Refresh the other views without fetching it twice.
-        void client.invalidateQueries({ queryKey: inspirationKeys.all(workspaceId), predicate: (query) => query !== item });
-        finish(latest);
-      } else if (!inspirationUnavailable(error) && !inspirationUnavailable(current?.error)
-        && (latest?.refresh_job_id === activeJob || current?.status === "error")) {
-        schedule();
-      } else {
-        setStopped(activeJob);
-        setFeedback({ error: errorCode(error) ?? "upstream_error" });
-        reset();
-      }
     }
 
     async function poll() {
@@ -88,23 +76,40 @@ export function useCommentRefresh(
       try {
         job = await api.getInspirationCommentJob(workspaceId, platform, itemId, activeJob, signal);
       } catch (error) {
-        if (!signal.aborted) await recover(error);
-        return;
+        if (signal.aborted) return;
+        if (inspirationUnavailable(error)) {
+          stop(errorCode(error) ?? "upstream_error");
+          void readDetail();
+          return;
+        }
+        // A lost progress response can still be resolved by the published detail.
       }
       if (signal.aborted) return;
-      if (job.status === "queued" || job.status === "running") {
+      if (job?.status === "queued" || job?.status === "running") {
         schedule();
         return;
       }
+      if (job && job.status !== "succeeded") {
+        // A write conflict can leave a previous failure on the saved snapshot.
+        stop(own ? job.error?.code ?? "job_failed" : undefined);
+        void client.invalidateQueries({ queryKey: inspirationKeys.all(workspaceId) });
+        return;
+      }
 
-      // Only enqueue is broadcast. Read the published snapshot on every terminal state.
-      await client.invalidateQueries({ queryKey: inspirationKeys.all(workspaceId) });
+      const { item, latest, error } = await readDetail();
       if (signal.aborted) return;
-      const state = client.getQueryState<InspirationItemDetail>(queryKey);
-      finish(
-        state?.status === "success" ? state.data?.comments : undefined,
-        job.status === "succeeded" ? undefined : job.error?.code ?? "job_failed",
-      );
+      if (!job && (!latest || latest.refresh_job_id === activeJob)) {
+        if (inspirationUnavailable(error)) stop();
+        else schedule();
+        return;
+      }
+
+      // Only enqueue is broadcast. Refresh the other views without reading this item twice.
+      void client.invalidateQueries({ queryKey: inspirationKeys.all(workspaceId), predicate: (query) => query !== item });
+      if (own && latest && !latest.refresh_job_id && (latest.status === "ready" || latest.status === "empty")) {
+        setFeedback({ added: latest.floors.filter((floor) => !own.previous.has(floor.id)).length });
+      }
+      stop();
     }
 
     setSlow(false);
@@ -115,7 +120,7 @@ export function useCommentRefresh(
       clearTimeout(slowTimer);
       clearTimeout(timer);
     };
-  }, [client, workspaceId, platform, itemId, jobId, own, reset]);
+  }, [client, workspaceId, platform, itemId, jobId, own, readDetail, reset]);
 
   useEffect(() => {
     if (!feedback || !("added" in feedback)) return;
