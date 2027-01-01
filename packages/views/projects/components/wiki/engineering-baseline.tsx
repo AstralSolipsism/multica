@@ -15,7 +15,7 @@ import { WikiAgentPanel } from "./engineering-wiki-agent-panel";
 // optimistic-lock rejection refetches the tree and surfaces a conflict toast
 // (the editor additionally shows the three-path panel).
 
-import { lazy, memo, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Fragment, lazy, memo, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertCircle, ArrowUpDown, BookOpen, ChevronRight, History, Link as LinkIcon, Link2, LoaderCircle, Menu, Network, Pencil, PanelRightClose,
@@ -1040,21 +1040,21 @@ export function EngineeringBaselineWiki(props: EngineeringBaselineWikiProps) {
           {!graphView && selected && breadcrumbLinks.length > 0 ? (
             <nav
               aria-label={t(($) => $.wiki.breadcrumbLabel)}
-              className="flex min-w-0 flex-1 items-center gap-1 overflow-hidden text-caption text-muted-foreground"
+              className="no-scrollbar flex min-w-0 flex-1 items-center gap-1 overflow-x-auto text-caption text-muted-foreground"
             >
               {breadcrumbLinks.map((page) => (
-                <span key={page.id} className="flex min-w-0 items-center gap-1">
+                <Fragment key={page.id}>
                   <button
                     type="button"
-                    className="truncate hover:text-foreground"
+                    className="max-w-max basis-6 grow shrink-0 truncate hover:text-foreground"
                     onClick={() => navigateToPage(page.slug)}
                   >
                     {page.title || t(($) => $.wiki.untitled)}
                   </button>
                   <ChevronRight className="size-3 shrink-0" aria-hidden="true" />
-                </span>
+                </Fragment>
               ))}
-              <span className="truncate font-medium text-foreground" aria-current="page">
+              <span className="max-w-max basis-6 grow shrink-0 truncate font-medium text-foreground" aria-current="page">
                 {historyOpen ? t(($) => $.wiki.historyTabTitle) : selected.title || t(($) => $.wiki.untitled)}
               </span>
             </nav>

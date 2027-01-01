@@ -327,6 +327,8 @@ describe("EngineeringBaselineWiki", () => {
     renderWiki();
     await screen.findByTestId("wiki-global-graph");
     expect(screen.queryByLabelText("页面路径")).toBeNull();
+    expect(screen.getByRole("group", { name: "Wiki 视图" })).toHaveClass("ml-auto");
+    expect(screen.getByRole("button", { name: "Obsidian 导入与导出" })).not.toHaveClass("ml-auto");
     expect(screen.getByRole("button", { name: "图谱" })).toHaveAttribute("aria-pressed", "true");
   });
 
