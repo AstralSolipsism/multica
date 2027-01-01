@@ -16,6 +16,9 @@
     "detail": {
       "review_billing_web": "Open Labrastro on the web to review billing options.",
       "buy_runs_web": "Open Labrastro on the web to buy more runs."
+    },
+    "body": {
+      "instruction_change": "An agent wants to change the instructions of an agent you manage. The current ones stay in use until you confirm the change in Labrastro on the web or desktop, within 24 hours."
     }
   }
 }
