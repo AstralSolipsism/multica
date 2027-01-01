@@ -6,6 +6,7 @@ import type { WikiSettings } from "@multica/core/projects/queries";
 import { WorkspaceSlugProvider } from "@multica/core/paths";
 import { renderWithI18n } from "../../../test/i18n";
 import type { ComposerVoiceOptions } from "../../../voice";
+import { readRecentLeadAgentIds } from "../lead-agent-selector-list";
 import { WikiMaintainer, WikiSettingsContext } from "./engineering-wiki-maintainer";
 import { WikiAgentPanel } from "./engineering-wiki-agent-panel";
 
@@ -236,6 +237,7 @@ it("keeps the project binding separate from consultation and resets the previous
   const button = (name: string) => screen.getByRole("button", { name });
   const choose = async (name: string) => fireEvent.click(within(await screen.findByRole("listbox", { name: "Wiki maintainer" })).getByText(name));
   await choose("Atlas");
+  expect(readRecentLeadAgentIds("ws")).toEqual([]);
   expect(screen.queryByRole("button", { name: "Ask Wiki Agent" })).toBeNull();
   expect(setWikiAgent).not.toHaveBeenCalled();
   fireEvent.click(button("Save"));

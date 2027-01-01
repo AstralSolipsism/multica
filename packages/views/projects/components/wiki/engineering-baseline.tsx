@@ -1081,7 +1081,7 @@ export function EngineeringBaselineWiki(props: EngineeringBaselineWikiProps) {
 
         <WikiMaintainer>
           <WikiAgentPanel projectId={props.projectId} projectTitle={t(($) => $.views.wiki)}
-            request={!graphView && !historyOpen && selected && read ? { page_slug: selected.slug, to_revision: read.revision.revisionNumber } : undefined} />
+            request={!graphView && !historyOpen && selected && !selected.archivedAt && read ? { page_slug: selected.slug, to_revision: read.revision.revisionNumber } : undefined} />
         </WikiMaintainer>
         <div className={cn("relative min-h-0 flex-1", graphView ? "overflow-hidden" : "overflow-y-auto")} ref={readerRef} data-wiki-reader>
           {graphView ? (
