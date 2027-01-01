@@ -223,18 +223,12 @@
     "title": "Paramètres d’ingénierie",
     "enabledLabel": "Activer la vue d’ensemble de l’ingénierie",
     "enabledHint": "La désactivation arrête les contrôles du projet, les restrictions de livraison et les recherches et échanges Wiki en cours. Les tickets, les paramètres et l’historique sont conservés.",
-    "decidersLabel": "Décideurs",
-    "decidersHint": "Les owner et admin de l’espace de travail sont toujours inclus. Sans sélection, le responsable humain du projet décide.",
-    "searchMembers": "Rechercher des membres",
-    "noMembers": "Aucun membre ne correspond à cette recherche.",
     "disableTitle": "Désactiver l’ingénierie",
     "disableHint": "La désactivation arrête les contrôles du projet, les restrictions de livraison et les recherches et échanges Wiki en cours. Les tickets, les paramètres et l’historique sont conservés.",
     "disableAction": "Désactiver l’ingénierie"
   },
   "disabled": {
-    "title": "La vue d’ensemble de l’ingénierie n’est pas activée",
-    "description": "Le projet conserve son interface habituelle. Demandez à un owner ou admin de l’espace de travail d’activer la vue.",
-    "adminDescription": "Activez Strixnova pour voir ici les jalons, les décisions, la progression et la référence gérée."
+    "title": "La vue d’ensemble de l’ingénierie n’est pas activée"
   },
   "errors": {
     "title": "Les données d’ingénierie sont indisponibles",

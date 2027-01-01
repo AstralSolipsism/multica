@@ -28,11 +28,12 @@ type baselineWikiFixture struct {
 
 func newBaselineWikiFixture(t *testing.T) baselineWikiFixture {
 	t.Helper()
-	f := baselineWikiFixture{t: t, project: dbfx.Project(t, "Baseline wiki")}
+	f := baselineWikiFixture{t: t}
 	f.agent = dbfx.Agent(t, "Baseline wiki agent "+uuid.NewString(), testRuntimeID)
 	f.task = dbfx.Task(t, f.agent, testutil.Cols{"runtime_id": testRuntimeID})
 	f.adminUser = dbfx.User(t, "Baseline wiki admin", "baseline-wiki-admin-"+uuid.NewString()+"@example.com")
 	dbfx.Member(t, testWorkspaceID, f.adminUser, "admin")
+	f.project = dbfx.Project(t, "Baseline wiki", testutil.Cols{"creator_type": "member", "creator_id": f.adminUser})
 	f.memberUser = dbfx.User(t, "Baseline wiki member", "baseline-wiki-member-"+uuid.NewString()+"@example.com")
 	dbfx.Member(t, testWorkspaceID, f.memberUser, "member")
 	dbfx.Cleanup(t, `DELETE FROM project_engineering_issue_milestone WHERE workspace_id=$1 AND project_id=$2`, testWorkspaceID, f.project)

@@ -223,18 +223,12 @@
     "title": "Configuración de ingeniería",
     "enabledLabel": "Activar resumen de ingeniería",
     "enabledHint": "Se detienen las comprobaciones y restricciones de entrega del proyecto y finalizan las investigaciones y los turnos del Wiki en curso. Se conservan las incidencias, la configuración y el historial.",
-    "decidersLabel": "Decisores",
-    "decidersHint": "Los propietarios y administradores del espacio de trabajo siempre están incluidos. Si no hay nadie seleccionado, se usa la persona responsable del proyecto.",
-    "searchMembers": "Buscar miembros",
-    "noMembers": "Ningún miembro coincide con esta búsqueda.",
     "disableTitle": "Desactivar Ingeniería",
     "disableHint": "Se detienen las comprobaciones y restricciones de entrega del proyecto y finalizan las investigaciones y los turnos del Wiki en curso. Se conservan las incidencias, la configuración y el historial.",
     "disableAction": "Desactivar Ingeniería"
   },
   "disabled": {
-    "title": "El resumen de ingeniería no está activado",
-    "description": "Este proyecto mantiene su interfaz habitual. Pide a un propietario o administrador del espacio de trabajo que active el resumen.",
-    "adminDescription": "Activa Strixnova para ver aquí los hitos de entrega, decisiones, progreso y línea base gestionada."
+    "title": "El resumen de ingeniería no está activado"
   },
   "errors": {
     "title": "Los datos de ingeniería no están disponibles",

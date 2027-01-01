@@ -407,6 +407,7 @@ type engineeringState struct {
 	q             *db.Queries
 	project       db.Project
 	member        db.Member
+	deciderID     pgtype.UUID
 	config        db.ProjectEngineering
 	issuePrefix   string
 	workspaceSlug string
@@ -465,20 +466,30 @@ func (s *engineeringState) loadEngineeringConfig(w http.ResponseWriter, r *http.
 	}
 	s.issuePrefix = issuePrefixForWorkspace(workspace)
 	s.workspaceSlug = workspace.Slug
-	s.config, err = q.LabrastroGetEngineering(r.Context(), db.LabrastroGetEngineeringParams{WorkspaceID: project.WorkspaceID, ProjectID: project.ID})
-	if errors.Is(err, pgx.ErrNoRows) {
-		s.config = db.ProjectEngineering{WorkspaceID: project.WorkspaceID, ProjectID: project.ID, CurrentStage: 1, Stages: []byte("[]"), DeciderMemberIds: []pgtype.UUID{}}
-		err = nil
-	}
+	s.config, err = engineeringConfig(r.Context(), q, project.WorkspaceID, project.ID)
 	if err != nil {
+		return s.fail(w, r, err)
+	}
+	if s.deciderID, err = s.projectDeciderID(r.Context(), q); err != nil {
 		return s.fail(w, r, err)
 	}
 	return s, true
 }
 
-func requireEngineering(ctx context.Context, q *db.Queries, ws, project pgtype.UUID) error {
+func engineeringConfig(ctx context.Context, q *db.Queries, ws, project pgtype.UUID) (db.ProjectEngineering, error) {
 	config, err := q.LabrastroGetEngineering(ctx, db.LabrastroGetEngineeringParams{WorkspaceID: ws, ProjectID: project})
-	if errors.Is(err, pgx.ErrNoRows) || err == nil && !config.Enabled {
+	if errors.Is(err, pgx.ErrNoRows) {
+		config = db.ProjectEngineering{WorkspaceID: ws, ProjectID: project, CurrentStage: 1, Stages: []byte("[]")}
+		err = nil
+	}
+	// Keep the legacy wire field empty, including on reads of old projects.
+	config.DeciderMemberIds = []pgtype.UUID{}
+	return config, err
+}
+
+func requireEngineering(ctx context.Context, q *db.Queries, ws, project pgtype.UUID) error {
+	config, err := engineeringConfig(ctx, q, ws, project)
+	if err == nil && !config.Enabled {
 		return baselineError(409, "engineering_disabled")
 	}
 	return err
@@ -498,15 +509,73 @@ func (s *engineeringState) isDecider() bool {
 }
 
 func (s *engineeringState) memberDecider(member db.Member) bool {
-	return roleAllowed(member.Role, "owner", "admin") || slices.Contains(s.projectDeciderIDs(), member.UserID)
+	return member.Role == "owner" || roleAllowed(member.Role, "admin", "member") && member.UserID == s.deciderID
 }
 
-func (s *engineeringState) projectDeciderIDs() []pgtype.UUID {
-	if len(s.config.DeciderMemberIds) > 0 {
-		return s.config.DeciderMemberIds
+func projectHumanCreator(ctx context.Context, q *db.Queries, project db.Project) (pgtype.UUID, error) {
+	switch project.CreatorType.String {
+	case "member":
+		return project.CreatorID, nil
+	case "agent":
+		agent, err := q.GetAgent(ctx, project.CreatorID)
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return pgtype.UUID{}, err
+		}
+		if agent.WorkspaceID == project.WorkspaceID {
+			return agent.OwnerID, nil
+		}
 	}
-	if s.project.LeadType.String == "member" && s.project.LeadID.Valid {
-		return []pgtype.UUID{s.project.LeadID}
+	return pgtype.UUID{}, nil
+}
+
+// Resolve the designated human once per request. The caller or mention query
+// checks current workspace membership for the creator as well.
+func (s *engineeringState) projectDeciderID(ctx context.Context, q *db.Queries) (pgtype.UUID, error) {
+	p := s.project
+	if p.LeadType.String == "member" && p.LeadID.Valid {
+		lead := s.member
+		if lead.UserID != p.LeadID {
+			var err error
+			lead, err = q.GetMemberByUserAndWorkspace(ctx, db.GetMemberByUserAndWorkspaceParams{WorkspaceID: p.WorkspaceID, UserID: p.LeadID})
+			if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+				return pgtype.UUID{}, err
+			}
+		}
+		if roleAllowed(lead.Role, "owner", "admin", "member") {
+			return lead.UserID, nil
+		}
+	}
+	return projectHumanCreator(ctx, q, p)
+}
+
+// The project row is locked against concurrent lead changes and enablement.
+// Creators retain the right to transfer leadership even after delegation.
+func checkEngineeringLeadChange(r *http.Request, q *db.Queries, project db.Project) error {
+	ctx := r.Context()
+	cfg, err := engineeringConfig(ctx, q, project.WorkspaceID, project.ID)
+	if err != nil || !cfg.Enabled {
+		return err
+	}
+	actor, err := engineeringActor(r)
+	if err != nil || actor.kind != "member" {
+		return baselineError(403, "engineering_not_decider")
+	}
+	member, err := q.LabrastroLockEngineeringMember(ctx, db.LabrastroLockEngineeringMemberParams{WorkspaceID: project.WorkspaceID, UserID: actor.id})
+	if err != nil {
+		return err
+	}
+	if !roleAllowed(member.Role, "owner", "admin", "member") {
+		return baselineError(403, "engineering_not_decider")
+	}
+	if member.Role == "owner" || project.LeadType.String == "member" && project.LeadID == member.UserID {
+		return nil
+	}
+	creator, err := projectHumanCreator(ctx, q, project)
+	if err != nil {
+		return err
+	}
+	if creator != member.UserID {
+		return baselineError(403, "engineering_not_decider")
 	}
 	return nil
 }
@@ -722,10 +791,10 @@ type patchEngineeringRequest struct {
 		Title json.RawMessage `json:"title"`
 		Goal  json.RawMessage `json:"goal"`
 	} `json:"stages"`
-	Enabled          *bool     `json:"enabled"`
-	CurrentStage     *int32    `json:"current_stage"`
-	ModeSummary      *string   `json:"mode_summary"`
-	DeciderMemberIDs *[]string `json:"decider_member_ids"`
+	Enabled        *bool           `json:"enabled"`
+	CurrentStage   *int32          `json:"current_stage"`
+	ModeSummary    *string         `json:"mode_summary"`
+	LegacyDeciders json.RawMessage `json:"decider_member_ids"` // Accepted from older clients, never applied.
 }
 
 func (h *Handler) LabrastroPatchEngineering(w http.ResponseWriter, r *http.Request) {
@@ -744,7 +813,7 @@ func (h *Handler) LabrastroPatchEngineering(w http.ResponseWriter, r *http.Reque
 	}
 	defer s.tx.Rollback(r.Context())
 	if actor.kind == "agent" {
-		if req.Enabled != nil || req.DeciderMemberIDs != nil || req.CurrentStage != nil && *req.CurrentStage != s.config.CurrentStage {
+		if req.Enabled != nil || req.LegacyDeciders != nil || req.CurrentStage != nil && *req.CurrentStage != s.config.CurrentStage {
 			writeEngineeringError(w, baselineError(403, "engineering_not_decider"))
 			return
 		}
@@ -752,7 +821,7 @@ func (h *Handler) LabrastroPatchEngineering(w http.ResponseWriter, r *http.Reque
 			writeEngineeringError(w, err)
 			return
 		}
-	} else if !s.isDecider() || (req.Enabled != nil || req.DeciderMemberIDs != nil) && !roleAllowed(s.member.Role, "owner", "admin") {
+	} else if !s.isDecider() {
 		writeEngineeringError(w, baselineError(403, "engineering_not_decider"))
 		return
 	}
@@ -789,19 +858,6 @@ func (h *Handler) LabrastroPatchEngineering(w http.ResponseWriter, r *http.Reque
 		slices.SortFunc(normalized, func(a, b engineeringStage) int { return cmp.Compare(a.Stage, b.Stage) })
 		stages, _ = json.Marshal(normalized)
 	}
-	var deciders []pgtype.UUID
-	if req.DeciderMemberIDs != nil {
-		deciders = []pgtype.UUID{}
-		for _, id := range *req.DeciderMemberIDs {
-			uid, ok := parseUUIDOrBadRequest(w, id, "decider_member_ids")
-			if !ok {
-				return
-			}
-			if !slices.Contains(deciders, uid) {
-				deciders = append(deciders, uid)
-			}
-		}
-	}
 	config := s.config
 	if stages != nil {
 		config.Stages = stages
@@ -823,19 +879,6 @@ func (h *Handler) LabrastroPatchEngineering(w http.ResponseWriter, r *http.Reque
 	}
 	if req.ModeSummary != nil {
 		config.ModeSummary = *req.ModeSummary
-	}
-	if deciders != nil {
-		for _, uid := range deciders {
-			if _, err := s.q.LabrastroLockEngineeringMember(r.Context(), db.LabrastroLockEngineeringMemberParams{WorkspaceID: s.project.WorkspaceID, UserID: uid}); err != nil {
-				if errors.Is(err, pgx.ErrNoRows) {
-					writeErrorCode(w, 422, "invalid_request", "deciders must be current workspace members")
-				} else {
-					writeEngineeringError(w, err)
-				}
-				return
-			}
-		}
-		config.DeciderMemberIds = deciders
 	}
 	var cancelled []db.AgentTaskQueue
 	if s.config.Enabled && !config.Enabled {
@@ -986,16 +1029,16 @@ func (h *Handler) engineeringPendingIssues(r *http.Request, s *engineeringState)
 	if rows.Err() != nil || len(issues) == 0 {
 		return issues, rows.Err()
 	}
-	deciders, err := s.q.ListWorkspaceManagerUserIDs(ctx, ws)
+	var deciders []pgtype.UUID
+	err = h.DB.QueryRow(ctx, `SELECT ARRAY(SELECT user_id FROM member
+		WHERE workspace_id = $1 AND (role = 'owner' OR (user_id = $2 AND role IN ('admin', 'member'))))`,
+		ws, s.deciderID).Scan(&deciders)
 	if err != nil {
 		return nil, err
 	}
-	deciders = append(deciders, s.projectDeciderIDs()...)
 	mentions := make([]string, 0, len(deciders))
 	for _, id := range deciders {
-		if id.Valid {
-			mentions = append(mentions, "%mention://member/"+uuidToString(id)+"%")
-		}
+		mentions = append(mentions, "%mention://member/"+uuidToString(id)+"%")
 	}
 	picks, err := s.q.LabrastroEngineeringPendingComments(ctx, db.LabrastroEngineeringPendingCommentsParams{
 		WorkspaceID: ws, ProjectID: s.project.ID, IssueIds: ids, Mentions: mentions,
