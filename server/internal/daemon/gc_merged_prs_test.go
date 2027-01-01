@@ -431,7 +431,7 @@ func TestGC_ExpiryAndEarlyCleanupByRunKind(t *testing.T) {
 				}
 				d := newGCTestDaemon(t, gcParentServer(parent, heads))
 				d.cfg.GCTTL = DefaultGCTTL
-				d.cfg.GCCompletedTaskTTL = DefaultGCCompletedTaskTTL
+				d.cfg.GCCompletedTaskTTL = 14 * day
 				d.cfg.GCUnchangedCheckoutTTL = DefaultGCUnchangedCheckoutTTL
 				d.cfg.GCIdleChatCheckoutTTL = DefaultGCIdleChatCheckoutTTL
 				d.cfg.GCArtifactTTL = 0

@@ -263,7 +263,7 @@ func TestGC_LocalCodexHomeKeepsUnresolvableSessionLink(t *testing.T) {
 func TestGC_LocalCodexHomeRemovalRequiresOwnership(t *testing.T) {
 	for _, owned := range []bool{true, false} {
 		d := newGCTestDaemon(t, http.NewServeMux())
-		d.cfg.GCCompletedTaskTTL = DefaultGCCompletedTaskTTL
+		d.cfg.GCCompletedTaskTTL = 14 * 24 * time.Hour
 		taskDir := createTaskDir(t, d.cfg.WorkspacesRoot, "ws", "local-task", &execenv.GCMeta{
 			Kind: execenv.GCKindIssue, IssueID: "issue", WorkspaceID: "ws", LocalDirectory: true,
 			CompletedAt: time.Now().Add(-15 * 24 * time.Hour),

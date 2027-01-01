@@ -72,7 +72,7 @@ func (s *TaskService) SubmitInstructionChange(ctx context.Context, agent db.Agen
 			Severity:      "action_required",
 			// For clients that do not know the type yet.
 			Title:     "Confirm new instructions for " + agent.Name,
-			Body:      pgtype.Text{String: "An agent run changed the instructions of " + agent.Name + ". Review and confirm the change in the Multica web app or an up-to-date desktop app within 24 hours.", Valid: true},
+			Body:      pgtype.Text{String: "An agent run changed the instructions of " + agent.Name + ". Review and confirm the change in the Labrastro web app or an up-to-date desktop app within 24 hours.", Valid: true},
 			ActorType: pgtype.Text{String: "agent", Valid: true},
 			ActorID:   run.AgentID,
 			Details:   details,

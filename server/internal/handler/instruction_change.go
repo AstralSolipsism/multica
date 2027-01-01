@@ -78,7 +78,7 @@ func (h *Handler) submitInstructionChange(w http.ResponseWriter, r *http.Request
 	run, ok := taskFromRequestHeader(r, h.Queries)
 	person := lentOriginator(run)
 	if !ok || !person.Valid {
-		return refuse("This machine asks for two-step verification, and there is no person behind this run who could confirm new instructions. Ask someone to change them in the Multica web or desktop app.")
+		return refuse("This machine asks for two-step verification, and there is no person behind this run who could confirm new instructions. Ask someone to change them in the Labrastro web or desktop app.")
 	}
 	member, err := h.Queries.GetMemberByUserAndWorkspace(r.Context(), db.GetMemberByUserAndWorkspaceParams{
 		UserID: person, WorkspaceID: agent.WorkspaceID,
@@ -105,7 +105,7 @@ func (h *Handler) submitInstructionChange(w http.ResponseWriter, r *http.Request
 	writeJSON(w, http.StatusAccepted, SubmittedInstructionChangeResponse{
 		Status: "waiting_for_confirmation",
 		Message: "Not in effect yet: this machine asks for two-step verification, so " + name +
-			" has to confirm the new instructions in their Multica Inbox within 24 hours. Until then " + agent.Name +
+			" has to confirm the new instructions in their Labrastro Inbox within 24 hours. Until then " + agent.Name +
 			" keeps its current instructions. Submitting again replaces this change.",
 		ChangeID:  uuidToString(change.ID),
 		AgentID:   uuidToString(agent.ID),
