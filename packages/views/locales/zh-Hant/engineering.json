@@ -766,7 +766,8 @@
       "passed": "通過",
       "passed_with_unknowns": "待確認",
       "violated": "違規",
-      "unknown": "未知"
+      "unknown": "未知",
+      "not_applicable": "無需架構檢查"
     },
     "kind": {
       "allowed": "允許",
@@ -775,16 +776,24 @@
       "uncovered": "未涵蓋"
     },
     "rule": {
-      "missing_directed_relation": "C4 模型未宣告此方向的相依關係。",
-      "unresolved_dependency": "無法判斷相依目標。",
-      "missing_path": "沒有符合此檔案的 metadata.path。",
-      "missing_module": "缺少有效的 go.mod。",
-      "incomplete_analysis": "缺少完整的原生解析結果。",
-      "missing_test_declaration": "#contract 元件未宣告 metadata.test。",
-      "unverified_test": "#contract 測試缺失或尚未確認。",
-      "no_changed_files": "未提供變更檔案。",
+      "missing_directed_relation": "模型不允許此方向的相依關係，請核對呼叫關係。",
+      "unresolved_dependency": "無法確認相依目標，請核對匯入指向。",
+      "missing_path": "檔案尚未歸屬元件，請核對 Wiki 模型中的路徑對應。",
+      "missing_module": "缺少有效的 go.mod，請補齊模組清單後重查。",
+      "incomplete_analysis": "解析依據不足，請補齊專案清單或匯入結果後重查。",
+      "missing_test_declaration": "元件缺少測試宣告，請在 Wiki 模型中補充。",
+      "unverified_test": "無法核實測試入口，請核對測試檔案和函式後重查。",
+      "no_changed_files": "缺少變更內容，請補充修補程式或變更檔案後重查。",
+      "missing_repository": "無法確認目標儲存庫，請關聯 PR 並重新整理快照。",
+      "invalid_boundary_scope": "檢查範圍設定無效，請核對 Wiki 模型中的儲存庫和路徑。",
       "other": "請核對檢查詳情。"
-    }
+    },
+    "scope": {
+      "repository_out_of_scope": "目標儲存庫不在模型範圍內。",
+      "paths_out_of_scope": "本次變更均在模型範圍外。",
+      "excluded": "範圍外的檔案"
+    },
+    "release": "是否阻擋交付，以專案政策和放行核驗結果為準。"
   },
   "wikiIssues": {
     "link": "關聯現有任務",

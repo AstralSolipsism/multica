@@ -6,17 +6,30 @@ const finding = z.object({
   kind: z.enum(["allowed", "forbidden", "unknown", "uncovered"]).catch("unknown"),
   file: z.string(),
   line: z.number().optional(),
+  column: z.number().optional(),
   source: z.string().optional(),
   target: z.string().optional(),
   dependency: z.string().optional(),
+  missing_basis: z.string().optional(),
+  recovery_action: z.string().optional(),
   rule: z.enum([
     "missing_directed_relation", "unresolved_dependency", "missing_path", "missing_module",
+    "missing_repository", "invalid_boundary_scope",
     "incomplete_analysis", "missing_test_declaration", "unverified_test", "no_changed_files", "other",
   ]).catch("other"),
 });
 
+export const boundaryStatus = z.enum([
+  "missing", "no_model", "not_applicable", "passed", "passed_with_unknowns", "violated", "unknown",
+]).catch("unknown");
+
 const comparison = z.object({
-  status: z.enum(["missing", "no_model", "passed", "passed_with_unknowns", "violated", "unknown"]).catch("unknown"),
+  status: boundaryStatus,
+  boundary_scope: z.object({
+    repository: z.string().optional(),
+    reason: z.enum(["repository_out_of_scope", "paths_out_of_scope"]).optional().catch(undefined),
+    excluded_paths: z.array(z.string()).default([]),
+  }).optional(),
   head_sha: z.string(),
   base_sha: z.string().default(""),
   pull_request_id: z.string().nullish(),

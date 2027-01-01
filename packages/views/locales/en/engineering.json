@@ -766,7 +766,8 @@
       "passed": "Passed",
       "passed_with_unknowns": "Needs review",
       "violated": "Violation",
-      "unknown": "Unknown"
+      "unknown": "Unknown",
+      "not_applicable": "No architecture check needed"
     },
     "kind": {
       "allowed": "Allowed",
@@ -775,16 +776,24 @@
       "uncovered": "Uncovered"
     },
     "rule": {
-      "missing_directed_relation": "No C4 relation permits this direction.",
-      "unresolved_dependency": "Could not resolve the dependency.",
-      "missing_path": "No metadata.path covers this file.",
-      "missing_module": "Missing or invalid go.mod.",
-      "incomplete_analysis": "Missing or incomplete native analysis.",
-      "missing_test_declaration": "The #contract component has no metadata.test.",
-      "unverified_test": "The #contract test is missing or unverified.",
-      "no_changed_files": "No changed files supplied.",
+      "missing_directed_relation": "The model disallows this dependency. Check its direction.",
+      "unresolved_dependency": "The dependency target is unclear. Check how the import resolves.",
+      "missing_path": "No component owns the file. Check its mapping in the Wiki model.",
+      "missing_module": "The module needs a valid go.mod. Supply it and rerun the check.",
+      "incomplete_analysis": "Analysis is incomplete. Supply the manifest or import results and rerun.",
+      "missing_test_declaration": "Declare the missing test on the component in the Wiki model.",
+      "unverified_test": "Check the declared test file and function, then rerun.",
+      "no_changed_files": "Supply the patch or changed files and rerun.",
+      "missing_repository": "Link the PR and refresh its target repository.",
+      "invalid_boundary_scope": "Correct the repository and path scope in the Wiki model.",
       "other": "Review the check details."
-    }
+    },
+    "scope": {
+      "repository_out_of_scope": "This repository is outside the model’s scope.",
+      "paths_out_of_scope": "All changes are outside the model’s scope.",
+      "excluded": "Out of scope"
+    },
+    "release": "Release checks apply the project policy to decide whether delivery can proceed."
   },
   "wikiIssues": {
     "link": "Link existing issue",

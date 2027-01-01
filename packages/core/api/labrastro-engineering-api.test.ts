@@ -80,6 +80,22 @@ describe("wiki api methods", () => {
     await expect(api.getIssueBoundaryCheck("ws-1", "issue")).rejects.toMatchObject({ body: { code: "response_unreadable" } });
   });
 
+  it("preserves scope and recovery evidence per comparison, including additional reports", async () => {
+    const base = { head_sha: "head", c4_page_slug: "design", c4_revision_number: 3,
+      allowed_count: 0, forbidden_count: 0, unknown_count: 0, uncovered_count: 0, findings: [] };
+    const outside = { ...base, status: "not_applicable",
+      boundary_scope: { repository: "example.org/team/docs", reason: "repository_out_of_scope" } };
+    const mixed = { ...base, status: "passed_with_unknowns", uncovered_count: 1,
+      boundary_scope: { excluded_paths: ["notes.md"] },
+      findings: [{ kind: "uncovered", file: "", rule: "invalid_boundary_scope",
+        missing_basis: "Invalid root", recovery_action: "Correct the path" }] };
+    const report = { ...outside, additional_reports: [mixed, { ...outside, status: "future" }] };
+    vi.stubGlobal("fetch", vi.fn().mockReturnValueOnce(stub(report)));
+    await expect(new ApiClient("https://example.test").getIssueBoundaryCheck("ws-1", "i")).resolves.toMatchObject({
+      ...outside, additional_reports: [mixed, { status: "unknown" }],
+    });
+  });
+
   it("reads pending issues with their selected comments and rejects malformed comments", async () => {
     const issue = { id: "i", identifier: "OL-1", title: "Review", status: "blocked", parent_issue_id: null };
     const comment = { type: "comment", id: "c", actor_type: "member", actor_id: "m", created_at: "2026-10-01T00:00:00Z" };

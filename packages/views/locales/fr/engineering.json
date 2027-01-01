@@ -766,7 +766,8 @@
       "passed": "Validé",
       "passed_with_unknowns": "À vérifier",
       "violated": "Violation",
-      "unknown": "Inconnu"
+      "unknown": "Inconnu",
+      "not_applicable": "Contrôle non requis"
     },
     "kind": {
       "allowed": "Autorisées",
@@ -775,16 +776,24 @@
       "uncovered": "Non couvertes"
     },
     "rule": {
-      "missing_directed_relation": "Le modèle C4 n’autorise pas ce sens de dépendance.",
-      "unresolved_dependency": "Impossible de résoudre la dépendance.",
-      "missing_path": "Aucun metadata.path ne couvre ce fichier.",
-      "missing_module": "Aucun go.mod valide.",
-      "incomplete_analysis": "Analyse native absente ou incomplète.",
-      "missing_test_declaration": "Le composant #contract ne déclare pas metadata.test.",
-      "unverified_test": "Test #contract manquant ou non vérifié.",
-      "no_changed_files": "Aucun fichier modifié fourni.",
+      "missing_directed_relation": "Le modèle interdit cette dépendance. Vérifiez son sens.",
+      "unresolved_dependency": "Cible inconnue. Vérifiez la résolution de l’import.",
+      "missing_path": "Aucun composant associé au fichier. Vérifiez les chemins du modèle du Wiki.",
+      "missing_module": "Ajoutez un fichier go.mod valide et relancez le contrôle.",
+      "incomplete_analysis": "Analyse incomplète. Ajoutez le manifeste ou les imports résolus et relancez le contrôle.",
+      "missing_test_declaration": "Déclarez le test manquant sur le composant dans le modèle du Wiki.",
+      "unverified_test": "Vérifiez le fichier et la fonction de test, puis relancez le contrôle.",
+      "no_changed_files": "Ajoutez le correctif ou les fichiers modifiés et relancez le contrôle.",
+      "missing_repository": "Liez la PR et actualisez les informations du dépôt cible.",
+      "invalid_boundary_scope": "Corrigez le périmètre des dépôts et des chemins du modèle du Wiki.",
       "other": "Consultez les détails."
-    }
+    },
+    "scope": {
+      "repository_out_of_scope": "Le dépôt cible est hors du périmètre du modèle.",
+      "paths_out_of_scope": "Toutes les modifications sont hors du périmètre du modèle.",
+      "excluded": "Hors périmètre"
+    },
+    "release": "La politique du projet et le contrôle de livraison déterminent si la livraison peut continuer."
   },
   "wikiIssues": {
     "link": "Associer une tâche existante",

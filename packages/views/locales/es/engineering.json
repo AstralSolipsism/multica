@@ -766,7 +766,8 @@
       "passed": "Correcto",
       "passed_with_unknowns": "Por revisar",
       "violated": "Infracción",
-      "unknown": "Desconocido"
+      "unknown": "Desconocido",
+      "not_applicable": "Sin revisión de arquitectura"
     },
     "kind": {
       "allowed": "Permitidas",
@@ -775,16 +776,24 @@
       "uncovered": "Sin cubrir"
     },
     "rule": {
-      "missing_directed_relation": "El modelo C4 no permite esta dirección.",
-      "unresolved_dependency": "No se pudo resolver la dependencia.",
-      "missing_path": "Ningún metadata.path cubre el archivo.",
-      "missing_module": "Falta un go.mod válido.",
-      "incomplete_analysis": "El análisis nativo falta o está incompleto.",
-      "missing_test_declaration": "Falta metadata.test en #contract.",
-      "unverified_test": "Falta la prueba de #contract o no se ha verificado.",
-      "no_changed_files": "No se indicaron archivos modificados.",
+      "missing_directed_relation": "El modelo no permite esta dependencia. Revisa su dirección.",
+      "unresolved_dependency": "No se conoce el destino. Revisa cómo se resuelve la importación.",
+      "missing_path": "El archivo no tiene componente. Revisa las rutas del modelo de la Wiki.",
+      "missing_module": "Añade un go.mod válido y repite la comprobación.",
+      "incomplete_analysis": "Faltan datos del análisis. Añade el manifiesto o las importaciones resueltas y vuelve a comprobar.",
+      "missing_test_declaration": "Declara la prueba que falta en el componente de la Wiki.",
+      "unverified_test": "Revisa el archivo y la función de prueba y vuelve a comprobar.",
+      "no_changed_files": "Añade el parche o los archivos modificados y vuelve a comprobar.",
+      "missing_repository": "Vincula la PR y actualiza el repositorio de destino.",
+      "invalid_boundary_scope": "Corrige el alcance de repositorios y rutas en el modelo de la Wiki.",
       "other": "Revisa los detalles."
-    }
+    },
+    "scope": {
+      "repository_out_of_scope": "El repositorio queda fuera del modelo.",
+      "paths_out_of_scope": "Todos los cambios quedan fuera del modelo.",
+      "excluded": "Fuera del alcance"
+    },
+    "release": "La política del proyecto y la comprobación de entrega determinan si se puede continuar."
   },
   "wikiIssues": {
     "link": "Vincular tarea existente",
