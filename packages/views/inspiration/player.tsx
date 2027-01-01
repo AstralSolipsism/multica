@@ -738,6 +738,10 @@ function EmptyNotice({
   );
 }
 
+function focusCategoryEditor(panel: HTMLDivElement | null) {
+  panel?.querySelector<HTMLElement>("button:not([disabled]), input:not([disabled])")?.focus();
+}
+
 function CategorySection({
   workspaceId,
   detail,
@@ -755,7 +759,6 @@ function CategorySection({
   const [draft, setDraft] = useState<string[]>([]);
   const [search, setSearch] = useState("");
   const editButtonRef = useRef<HTMLButtonElement | null>(null);
-  const panelRef = useRef<HTMLDivElement | null>(null);
   const undoOptions = useItemUndoToastOptions(workspaceId);
   const update = useMutation({
     mutationFn: (paths: string[]) => api.updateInspirationItemCategories(
@@ -803,14 +806,6 @@ function CategorySection({
     visit(null, 0);
     return rows;
   }, [categories]);
-
-  useEffect(() => {
-    if (!editing) return;
-    const frame = requestAnimationFrame(() => {
-      panelRef.current?.querySelector<HTMLElement>("button:not([disabled]), input:not([disabled])")?.focus();
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [editing]);
 
   const closeEditor = () => {
     if (update.isPending) return;
@@ -860,7 +855,7 @@ function CategorySection({
         </div>
       ) : (
         <div
-          ref={panelRef}
+          ref={focusCategoryEditor}
           aria-busy={update.isPending}
           className="rounded-lg border border-border bg-background p-2"
           onKeyDown={(event) => {
