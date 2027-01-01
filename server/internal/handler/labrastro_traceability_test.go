@@ -1170,6 +1170,9 @@ func TestTraceabilityRestrictedQARecheck(t *testing.T) {
 			want = ""
 		}
 		v, cell := list.Items[0], matrix.Items[0].Bindings[0].Verdicts[0]
+		if v.HiddenRequest != (actor == "member") || !v.decision().IsRecheck() {
+			t.Errorf("%s: lost scoped QA status or misreported request visibility", actor)
+		}
 		if v.ID != approved.ID || cell.ID != approved.ID.String() || v.QA.RecheckOf != want || cell.RecheckID != want {
 			t.Errorf("%s: wrong answer or request link in verdicts or traceability", actor)
 		}

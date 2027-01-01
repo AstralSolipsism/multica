@@ -89,16 +89,14 @@
     "require_decisions": "Decisiones humanas resueltas",
     "qaHint": "Para pasar a QA solo se exige la revisión previa aplicable. Se mantienen las exenciones.",
     "notice": "El proxy comprueba las fusiones antes de solicitarlas. Las realizadas directamente en GitHub solo pueden auditarse después de detectarlas.",
-    "check": "Comprobar la entrega",
+    "check": "Ver condiciones de entrega",
     "target": {
-      "qa": "Pasar a QA",
-      "summarizing": "Resumir",
-      "done": "Completar",
-      "merge": "Fusionar"
+      "merge": "Fusionar",
+      "done": "Completar tarea"
     },
-    "blocked": "Bloqueado",
+    "blocked": "La política bloquearía esta acción.",
     "permitted": "Permitido con requisitos pendientes",
-    "passed": "Comprobaciones superadas",
+    "passed": "No se han detectado requisitos pendientes.",
     "failed": "No se pudieron leer o actualizar las comprobaciones. Inténtalo de nuevo."
   },
   "title": "Resumen de ingeniería",
@@ -730,6 +728,7 @@
       "admission": "Admisión",
       "primary_review": "Revisión",
       "re_review": "Revisión posterior",
+      "scoped_qa": "QA parcial",
       "qa": "QA",
       "unknown": "Desconocida"
     },
@@ -792,8 +791,7 @@
       "repository_out_of_scope": "El repositorio queda fuera del modelo.",
       "paths_out_of_scope": "Todos los cambios quedan fuera del modelo.",
       "excluded": "Fuera del alcance"
-    },
-    "release": "La política del proyecto y la comprobación de entrega determinan si se puede continuar."
+    }
   },
   "wikiIssues": {
     "link": "Vincular tarea existente",
@@ -807,5 +805,23 @@
     "retryBinding": "Tarea creada. Reintenta vincularla a la wiki.",
     "references": "Referencias de la wiki de referencia",
     "count": "{{count}} tareas vinculadas"
+  },
+  "delivery": {
+    "title": "Detalles de entrega",
+    "target": "Objetivo de la vista previa",
+    "previewHint": "Comprobación opcional. No cambia el estado, transfiere la tarea ni fusiona. Las condiciones se vuelven a comprobar al ejecutar la acción.",
+    "checking": "Comprobando...",
+    "missing": "Requisitos pendientes y soluciones",
+    "conflicts": "Conflictos de arquitectura · {{total}}",
+    "uncertain": "Por verificar · {{total}}",
+    "impact": "Una dependencia no permitida puede propagar un cambio a otro componente. Revisa las referencias y repite el análisis.",
+    "outdated": "Informe de arquitectura obsoleto",
+    "unverified": "Sin resultado de arquitectura actual",
+    "depends": "Depende de",
+    "evidence": "Ver evidencias",
+    "report": "Informe y alcance",
+    "versions": "Versiones y vínculo",
+    "assignee": "Asignada a {{name}}",
+    "question": "Decisión pendiente"
   }
 }

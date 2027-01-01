@@ -89,16 +89,14 @@
     "require_decisions": "人工決策已處理",
     "qaHint": "進入 QA 只檢查適用的前置審查。既有豁免仍有效。",
     "notice": "平台代理在提交合併前檢查。直接在 GitHub 合併時，平台只能在偵測到合併後稽核。",
-    "check": "檢查放行條件",
+    "check": "預覽交付條件",
     "target": {
-      "qa": "進入 QA",
-      "summarizing": "進入總結",
-      "done": "完成",
-      "merge": "合併"
+      "merge": "合併",
+      "done": "完成任務"
     },
-    "blocked": "暫不放行",
+    "blocked": "依本次預覽，政策會阻止此操作。",
     "permitted": "有缺項，允許繼續",
-    "passed": "檢查通過",
+    "passed": "本次預覽未發現缺少必要項目。",
     "failed": "讀取或更新放行檢查失敗，請重試。"
   },
   "title": "工程總覽",
@@ -730,6 +728,7 @@
       "admission": "准入",
       "primary_review": "主審",
       "re_review": "複審",
+      "scoped_qa": "局部複核",
       "qa": "QA",
       "unknown": "未知"
     },
@@ -792,8 +791,7 @@
       "repository_out_of_scope": "目標儲存庫不在模型範圍內。",
       "paths_out_of_scope": "本次變更均在模型範圍外。",
       "excluded": "範圍外的檔案"
-    },
-    "release": "是否阻擋交付，以專案政策和放行核驗結果為準。"
+    }
   },
   "wikiIssues": {
     "link": "關聯現有任務",
@@ -807,5 +805,23 @@
     "retryBinding": "任務已建立，請重試關聯至基線 Wiki。",
     "references": "基線 Wiki 引用",
     "count": "已關聯 {{count}} 個任務"
+  },
+  "delivery": {
+    "title": "交付詳情",
+    "target": "預覽目標",
+    "previewHint": "可選擇只檢查條件，不會改變狀態、交接或合併。正式操作時會重新檢查。",
+    "checking": "檢查中...",
+    "missing": "缺項與補齊方式",
+    "conflicts": "發現 {{total}} 項架構衝突",
+    "uncertain": "有 {{total}} 項待確認",
+    "impact": "模組間有設計未允許的相依關係，修改一處可能影響另一處。建議確認引用後重新檢查。",
+    "outdated": "架構報告已過期",
+    "unverified": "尚無目前的架構檢查結果",
+    "depends": "直接依賴",
+    "evidence": "查看證據",
+    "report": "報告與檢查範圍",
+    "versions": "版本與關聯",
+    "assignee": "目前指派給 {{name}}",
+    "question": "待決定"
   }
 }

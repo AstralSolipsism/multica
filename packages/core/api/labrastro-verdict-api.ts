@@ -66,11 +66,17 @@ export const testPatchSchema = z.object({
 });
 
 const verdicts = z.object({
-  patches: z.array(z.object({ pull_request_id: z.string(), number: z.number(), head_sha: z.string().default(""), base_sha: z.string().default("") })),
+  patches: z.array(z.object({
+    pull_request_id: z.string(), number: z.number(), head_sha: z.string().default(""), base_sha: z.string().default(""),
+    state: z.string().optional(), repository: z.string().optional(),
+  })),
   restricted_cross_project_count: z.number().default(0),
   items: z.array(reviewVerdictSchema.extend({
     clause_versions: z.array(clause),
     affected_clauses: z.array(clause),
+    qa_record: z.object({ request_recheck: z.boolean().optional(), recheck_of: z.string().optional() }).nullish(),
+    qa_recheck_restricted: z.boolean().optional(),
+    reviewed_paths: z.array(z.string()).default([]),
     affected_components: z.array(z.string()).default([]),
     incremental_recheck_paths: z.array(z.string()),
     scope_incomplete: z.boolean().default(false),

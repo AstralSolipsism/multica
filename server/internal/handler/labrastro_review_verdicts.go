@@ -70,7 +70,7 @@ type verdictItem struct {
 	SourceMismatch bool     `json:"source_mismatch,omitempty"`
 	Historical     bool     `json:"historical,omitempty"`
 	Components     []string `json:"affected_components,omitempty"`
-	hiddenRequest  bool
+	HiddenRequest  bool     `json:"qa_recheck_restricted,omitempty"`
 }
 
 func (v verdictItem) recheckID() string {
@@ -89,17 +89,19 @@ func (v verdictItem) decision() clauses.Verdict {
 		Stage: v.StageKind, Outcome: v.Verdict, Validity: v.Validity, Latest: v.Latest, Summary: v.Summary,
 		CreatedAt: v.CreatedAt.Time, Evidence: v.EvidenceRefs}
 	d.RecheckID = v.recheckID()
-	d.HiddenRequest = v.hiddenRequest
+	d.HiddenRequest = v.HiddenRequest
 	return d
 }
 
 type reviewPatch struct {
 	releasegate.Patch
-	ID       pgtype.UUID       `json:"pull_request_id"`
-	Number   int32             `json:"number"`
-	Kind     string            `json:"pull_request_kind"`
-	Validity map[string]string `json:"validity"`
-	paths    []string
+	ID         pgtype.UUID       `json:"pull_request_id"`
+	Number     int32             `json:"number"`
+	Kind       string            `json:"pull_request_kind"`
+	State      string            `json:"state"`
+	Repository string            `json:"repository"`
+	Validity   map[string]string `json:"validity"`
+	paths      []string
 }
 
 type verdictList struct {
@@ -601,7 +603,10 @@ func (view verdictContext) assessVerdicts(ctx context.Context, q *db.Queries, hi
 	result.privateRecheckPRs = map[string]bool{}
 	byPR := make(map[pgtype.UUID]*reviewPatch, len(patches))
 	for _, row := range patches {
-		p := reviewPatch{Patch: releasegate.Patch{Head: row.HeadSha, Base: row.BaseSha}, ID: row.ID, Kind: row.Kind, Number: row.PrNumber, Validity: map[string]string{}}
+		p := reviewPatch{
+			Patch: releasegate.Patch{Head: row.HeadSha, Base: row.BaseSha}, ID: row.ID, Kind: row.Kind, Number: row.PrNumber,
+			State: row.State, Repository: boundaryRepository(row.InstanceUrl, row.RepoOwner, row.RepoName), Validity: map[string]string{},
+		}
 		for _, stage := range reviewStages {
 			p.Validity[stage] = "missing"
 		}
@@ -609,7 +614,7 @@ func (view verdictContext) assessVerdicts(ctx context.Context, q *db.Queries, hi
 		// A retarget can preserve both SHAs. The previous repository's
 		// findings cannot supply recheck paths for the new target.
 		scope := savedBoundaryScope(row.BoundaryScope)
-		if scope == nil || c4.RepositoryKey(scope.Repository) == c4.RepositoryKey(boundaryRepository(row.InstanceUrl, row.RepoOwner, row.RepoName)) {
+		if scope == nil || c4.RepositoryKey(scope.Repository) == c4.RepositoryKey(p.Repository) {
 			if err = json.Unmarshal(row.Findings, &findings); err != nil {
 				return result, err
 			}
@@ -715,7 +720,7 @@ func (view verdictContext) assessVerdicts(ctx context.Context, q *db.Queries, hi
 		item := &result.Items[i]
 		if item.QA != nil && item.QA.RecheckOf != "" && !visibleRequests[item.QA.RecheckOf] {
 			item.QA.RecheckOf = ""
-			item.hiddenRequest = true
+			item.HiddenRequest = true
 		}
 	}
 	if query.Has("since") && !matched {

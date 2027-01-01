@@ -89,16 +89,14 @@
     "require_decisions": "사람의 결정 완료",
     "qaHint": "QA로 이동할 때는 필요한 사전 검토만 확인합니다. 기존 면제 조건은 계속 적용됩니다.",
     "notice": "관리 프록시는 병합 요청 전에 확인합니다. GitHub에서 직접 병합하면 감지한 후에만 감사할 수 있습니다.",
-    "check": "릴리스 조건 확인",
+    "check": "전달 조건 미리 보기",
     "target": {
-      "qa": "QA로 이동",
-      "summarizing": "요약",
-      "done": "완료",
-      "merge": "병합"
+      "merge": "병합",
+      "done": "작업 완료"
     },
-    "blocked": "차단됨",
+    "blocked": "현재 정책에 따라 이 작업이 차단됩니다.",
     "permitted": "누락 항목이 있으나 진행 가능",
-    "passed": "검사 통과",
+    "passed": "누락된 필수 항목이 보고되지 않았습니다.",
     "failed": "검사를 불러오거나 업데이트하지 못했습니다. 다시 시도하세요."
   },
   "title": "엔지니어링 개요",
@@ -730,6 +728,7 @@
       "admission": "접수",
       "primary_review": "주 검토",
       "re_review": "재검토",
+      "scoped_qa": "부분 재검증",
       "qa": "QA",
       "unknown": "알 수 없음"
     },
@@ -792,8 +791,7 @@
       "repository_out_of_scope": "대상 저장소가 모델 범위 밖에 있습니다.",
       "paths_out_of_scope": "모든 변경 사항이 모델 범위 밖에 있습니다.",
       "excluded": "범위 밖의 파일"
-    },
-    "release": "배포 가능 여부는 프로젝트 정책과 배포 검사 결과에 따라 결정됩니다."
+    }
   },
   "wikiIssues": {
     "link": "기존 작업 연결",
@@ -807,5 +805,23 @@
     "retryBinding": "작업을 만들었습니다. Wiki 연결을 다시 시도하세요.",
     "references": "기준선 Wiki 참조",
     "count": "연결된 작업 {{count}}개"
+  },
+  "delivery": {
+    "title": "전달 세부 정보",
+    "target": "미리 볼 대상",
+    "previewHint": "선택 사항입니다. 상태 변경, 인계, 병합 없이 조건만 확인합니다. 실행할 때 다시 확인합니다.",
+    "checking": "확인 중...",
+    "missing": "누락 항목 및 해결 방법",
+    "conflicts": "아키텍처 충돌 {{total}}건",
+    "uncertain": "확인 필요 {{total}}건",
+    "impact": "설계에서 허용하지 않는 의존 관계로 인해 한쪽 변경이 다른 쪽에 영향을 줄 수 있습니다. 참조를 확인하고 다시 검사하세요.",
+    "outdated": "오래된 아키텍처 보고서",
+    "unverified": "현재 아키텍처 검사 결과 없음",
+    "depends": "직접 의존",
+    "evidence": "근거 보기",
+    "report": "보고서 및 검사 범위",
+    "versions": "버전 및 연결",
+    "assignee": "현재 담당자 {{name}}",
+    "question": "결정 대기 중"
   }
 }

@@ -39,16 +39,18 @@ export const labrastroReleaseGateApi = {
       (Object.keys(update) as (keyof ReleasePolicy)[]).every(key => saved[key] === update[key]));
   },
 
-  async checkIssueRelease(this: ApiClient, wsId: string, issueId: string, target: ReleaseTarget) {
+  async checkIssueRelease(this: ApiClient, wsId: string, issueId: string, target: ReleaseTarget, preview = false) {
     const endpoint = `/api/issues/${encodeURIComponent(issueId)}/release-check`;
     let raw: unknown;
     try {
-      raw = await clientFetch(this, endpoint, { headers: headers(wsId), method: "POST", body: JSON.stringify(target) });
+      raw = preview
+        ? await clientFetch(this, `${endpoint}?${new URLSearchParams(target)}`, { headers: headers(wsId), cache: "no-store" })
+        : await clientFetch(this, endpoint, { headers: headers(wsId), method: "POST", body: JSON.stringify(target) });
     } catch (err) {
       if (!(err instanceof ApiError) || err.status !== 409 || errorCode(err) !== "release_gate_blocked") throw err;
       raw = err.body;
     }
-    return parseRequiredResponse<ReleaseCheck>(raw, decision, `POST ${endpoint}`);
+    return parseRequiredResponse<ReleaseCheck>(raw, decision, `${preview ? "GET" : "POST"} ${endpoint}`);
   },
 };
 

@@ -122,7 +122,8 @@ func TestReviewVerdictsPatchAndContract(t *testing.T) {
 	// An old report alone cannot establish the PR's current base.
 	wantBaselineWikiCode(t, call("POST", "", initial), 409, "stale_patch")
 	dbfx.Exec(t, "UPDATE github_pull_request SET base_sha=$1 WHERE id=$2", base, pr)
-	if got := list(""); len(got.Items) != 0 || got.Patches[0].Validity["primary_review"] != "missing" {
+	if got := list(""); len(got.Items) != 0 || got.Patches[0].Validity["primary_review"] != "missing" ||
+		got.Patches[0].State != "merged" || got.Patches[0].Repository != "github.com/acme/verdict" {
 		t.Fatal(got)
 	}
 	initial["summary"] = "Documentation only"

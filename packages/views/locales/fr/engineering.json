@@ -89,16 +89,14 @@
     "require_decisions": "Décisions humaines prises",
     "qaHint": "Seule la revue préalable applicable est requise pour passer en QA. Les dispenses restent valables.",
     "notice": "Le proxy vérifie les fusions avant leur demande. Les fusions directes sur GitHub ne peuvent être auditées qu’après détection.",
-    "check": "Vérifier la livraison",
+    "check": "Prévisualiser les conditions de livraison",
     "target": {
-      "qa": "Passer en QA",
-      "summarizing": "Résumer",
-      "done": "Terminer",
-      "merge": "Fusionner"
+      "merge": "Fusionner",
+      "done": "Terminer la tâche"
     },
-    "blocked": "Bloqué",
+    "blocked": "La politique bloquerait cette action.",
     "permitted": "Autorisé avec des éléments manquants",
-    "passed": "Contrôles réussis",
+    "passed": "Aucune exigence manquante signalée.",
     "failed": "Impossible de lire ou de modifier les contrôles. Réessayez."
   },
   "title": "Vue d’ensemble de l’ingénierie",
@@ -730,6 +728,7 @@
       "admission": "Admission",
       "primary_review": "Revue",
       "re_review": "Contre-revue",
+      "scoped_qa": "QA ciblée",
       "qa": "QA",
       "unknown": "Inconnu"
     },
@@ -792,8 +791,7 @@
       "repository_out_of_scope": "Le dépôt cible est hors du périmètre du modèle.",
       "paths_out_of_scope": "Toutes les modifications sont hors du périmètre du modèle.",
       "excluded": "Hors périmètre"
-    },
-    "release": "La politique du projet et le contrôle de livraison déterminent si la livraison peut continuer."
+    }
   },
   "wikiIssues": {
     "link": "Associer une tâche existante",
@@ -807,5 +805,23 @@
     "retryBinding": "Tâche créée. Réessayez de l’associer au wiki.",
     "references": "Références du wiki de référence",
     "count": "{{count}} tâches associées"
+  },
+  "delivery": {
+    "title": "Détails de livraison",
+    "target": "Cible de l’aperçu",
+    "previewHint": "Vérification facultative, sans changement de statut, transfert ni fusion. Les conditions seront revérifiées au moment de l’action.",
+    "checking": "Vérification...",
+    "missing": "Éléments manquants et solutions",
+    "conflicts": "Conflits d’architecture · {{total}}",
+    "uncertain": "À vérifier · {{total}}",
+    "impact": "Une dépendance non prévue peut propager une modification à un autre composant. Vérifiez les références et relancez l’analyse.",
+    "outdated": "Rapport d’architecture obsolète",
+    "unverified": "Aucun résultat d’architecture actuel",
+    "depends": "Dépend de",
+    "evidence": "Voir les preuves",
+    "report": "Rapport et périmètre",
+    "versions": "Versions et association",
+    "assignee": "Attribué à {{name}}",
+    "question": "Décision en attente"
   }
 }
