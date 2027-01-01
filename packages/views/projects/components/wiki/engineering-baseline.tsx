@@ -824,6 +824,7 @@ export function EngineeringBaselineWiki(props: EngineeringBaselineWikiProps) {
     }
     return chain;
   }, [pages, selected]);
+  const breadcrumbLinks = historyOpen ? breadcrumb : breadcrumb.slice(0, -1);
 
   const read = pageQuery.data;
   const editing = !!editor;
@@ -1036,22 +1037,35 @@ export function EngineeringBaselineWiki(props: EngineeringBaselineWikiProps) {
       <main className="flex min-h-0 min-w-0 flex-1 flex-col">
         <div className="flex h-[38px] shrink-0 items-center gap-1.5 border-b px-3">
           <button type="button" className="grid size-7 shrink-0 place-items-center rounded-sm text-muted-foreground hover:text-foreground" aria-label={t(($) => treeOverlay || treeCollapsed ? $.wiki.openTreeDrawer : $.wiki.treeCollapse)} aria-expanded={!treeCollapsed} onClick={() => { if (treeOverlay) { setTreeCollapsed(false); setLeftOpen(true); } else setTreeCollapsed((value) => !value); }}><Menu className="size-4" aria-hidden="true" /></button>
-          <div className="flex shrink-0 rounded-sm bg-muted p-0.5" role="group" aria-label={t(($) => $.wiki.graph.viewLabel)}>
+          {!graphView && selected && breadcrumbLinks.length > 0 ? (
+            <nav
+              aria-label={t(($) => $.wiki.breadcrumbLabel)}
+              className="flex min-w-0 flex-1 items-center gap-1 overflow-hidden text-caption text-muted-foreground"
+            >
+              {breadcrumbLinks.map((page) => (
+                <span key={page.id} className="flex min-w-0 items-center gap-1">
+                  <button
+                    type="button"
+                    className="truncate hover:text-foreground"
+                    onClick={() => navigateToPage(page.slug)}
+                  >
+                    {page.title || t(($) => $.wiki.untitled)}
+                  </button>
+                  <ChevronRight className="size-3 shrink-0" aria-hidden="true" />
+                </span>
+              ))}
+              <span className="truncate font-medium text-foreground" aria-current="page">
+                {historyOpen ? t(($) => $.wiki.historyTabTitle) : selected.title || t(($) => $.wiki.untitled)}
+              </span>
+            </nav>
+          ) : null}
+          <div className="ml-auto flex shrink-0 rounded-sm bg-muted p-0.5" role="group" aria-label={t(($) => $.wiki.graph.viewLabel)}>
             <button type="button" aria-pressed={!graphView} className={cn("flex h-6 items-center gap-1 rounded-xs px-1.5 text-micro", !graphView ? "bg-background text-foreground shadow-surface" : "text-muted-foreground")} onClick={() => changeView("reader")} data-wiki-reader-view><BookOpen className="size-3.5" aria-hidden="true" /><span className="hidden @[520px]:inline">{t(($) => $.wiki.graph.readerView)}</span></button>
             <button type="button" aria-pressed={graphView} className={cn("flex h-6 items-center gap-1 rounded-xs px-1.5 text-micro", graphView ? "bg-background text-foreground shadow-surface" : "text-muted-foreground")} onClick={() => changeView("graph")} data-wiki-global-view><Network className="size-3.5" aria-hidden="true" /><span className="hidden @[520px]:inline">{t(($) => $.wiki.graph.graphView)}</span></button>
           </div>
-          <nav className={cn("flex min-w-0 flex-1 items-center gap-1 overflow-hidden text-caption text-muted-foreground", graphView && "hidden")} aria-label={t(($) => $.wiki.breadcrumbLabel)}>
-            {breadcrumb.map((page, index) => (
-              <span key={page.id} className="flex min-w-0 items-center gap-1">
-                {index > 0 ? <ChevronRight className="size-3 shrink-0" aria-hidden="true" /> : null}
-                <button type="button" className={cn("truncate hover:text-foreground", index === breadcrumb.length - 1 && "font-medium text-foreground")} onClick={() => navigateToPage(page.slug)}>{page.title || t(($) => $.wiki.untitled)}</button>
-              </span>
-            ))}
-            {historyOpen ? <><ChevronRight className="size-3 shrink-0" aria-hidden="true" /><span className="truncate font-medium text-foreground">{t(($) => $.wiki.historyTabTitle)}</span></> : null}
-          </nav>
           {!graphView ? <button type="button" className="hidden size-7 place-items-center rounded-sm text-muted-foreground hover:text-foreground @[520px]:grid" aria-label={t(($) => $.wiki.searchPlaceholder)} onClick={() => useSearchStore.getState().setOpen(true)}><span className="text-caption">{t(($) => $.wiki.searchShortcut)}</span></button> : null}
           {!editor && !historyOpen ? (
-            <Button type="button" variant="ghost" size="icon-sm" className="ml-auto shrink-0"
+            <Button type="button" variant="ghost" size="icon-sm"
               aria-label={t(($) => $.wiki.obsidian.title)} title={t(($) => $.wiki.obsidian.title)} onClick={() => setObsidianOpen(true)}>
               <ArrowUpDown className="size-4" aria-hidden="true" />
             </Button>
