@@ -312,6 +312,26 @@ describe("EngineeringBaselineWiki", () => {
     expect(document.querySelector("[data-wiki-search]")).toBeNull();
   });
 
+  it("places the page path before the view switcher and only links ancestors", async () => {
+    searchParams.set("page", "architecture");
+    renderWiki();
+    const path = await screen.findByRole("navigation", { name: "页面路径" });
+    expect(path).toAppearBefore(screen.getByRole("group", { name: "Wiki 视图" }));
+    expect(within(path).getByText("架构", { selector: 'span[aria-current="page"]' })).toBeVisible();
+    fireEvent.click(within(path).getByRole("button"));
+    expect(replace).toHaveBeenCalledWith(expect.stringContaining("page=overview"));
+  });
+
+  it("keeps the view switcher without a page path in the graph", async () => {
+    searchParams = new URLSearchParams("page=architecture&view=graph");
+    renderWiki();
+    await screen.findByTestId("wiki-global-graph");
+    expect(screen.queryByLabelText("页面路径")).toBeNull();
+    expect(screen.getByRole("group", { name: "Wiki 视图" })).toHaveClass("ml-auto");
+    expect(screen.getByRole("button", { name: "Obsidian 导入与导出" })).not.toHaveClass("ml-auto");
+    expect(screen.getByRole("button", { name: "图谱" })).toHaveAttribute("aria-pressed", "true");
+  });
+
   it.each([
     { label: "⌘K", platform: "macos" as const, metaKey: true, ctrlKey: false },
     { label: "Ctrl+K", platform: "linux" as const, metaKey: false, ctrlKey: true },
@@ -335,6 +355,7 @@ describe("EngineeringBaselineWiki", () => {
   it("renders the tree, reader meta, wikilink chip, backlink footer and outline", async () => {
     renderWiki();
     expect(await screen.findByRole("button", { name: "历史版本（6）" })).toBeInTheDocument(); // meta line loaded
+    expect(screen.queryByLabelText("页面路径")).toBeNull();
     expect(document.querySelector('[data-wiki-tree-page="overview"]')).not.toBeNull();
     // The child row appears once its parent expands.
     fireEvent.click(screen.getByRole("button", { name: '展开或收起 "项目概览"' }));
@@ -467,6 +488,9 @@ describe("EngineeringBaselineWiki", () => {
     renderWiki();
 
     await waitFor(() => expect(document.querySelector('[data-wiki-history-item="2"]')).not.toBeNull());
+    const path = within(screen.getByRole("navigation", { name: "页面路径" }));
+    expect(path.getAllByRole("button").map(button => button.textContent)).toEqual(["项目概览", "架构"]);
+    expect(path.getByText("历史版本", { selector: 'span[aria-current="page"]' })).toBeVisible();
     expect(screen.getByRole("button", { name: "变更影响预览" })).toBeInTheDocument();
     expect(getProjectWikiPageRevision).toHaveBeenCalledWith(WS, PROJECT, "architecture", 2);
     await waitFor(() => expect(document.getElementById("s-BR-4")).toHaveClass("wiki-flash"));
@@ -508,6 +532,9 @@ describe("EngineeringBaselineWiki", () => {
     expect(document.querySelector("[data-wiki-rollback]")?.parentElement?.className).toContain("ml-auto");
     expect(document.querySelector("[data-wiki-open-history]")).toBeNull();
     expect(screen.getByRole("button", { name: "← 返回页面" }).querySelector("svg")).toBeNull();
+    const path = within(screen.getByRole("navigation", { name: "页面路径" }));
+    fireEvent.click(path.getByRole("button", { name: "项目概览" }));
+    expect(replace).toHaveBeenCalledWith(`/acme/projects/${PROJECT}/engineering?tab=wiki&page=overview`);
   });
 
   it.each([
@@ -622,6 +649,7 @@ describe("EngineeringBaselineWiki", () => {
     await screen.findByRole("button", { name: "历史版本（6）" });
     fireEvent.click(screen.getByTestId("wiki-edit-page"));
     const source = (await screen.findByTestId("wiki-editor-source")) as HTMLTextAreaElement;
+    expect(screen.queryByLabelText("页面路径")).toBeNull();
     fireEvent.change(source, { target: { value: "See [[architecture|认证]] and [[rules|规范]]." } });
     const editor = screen.getByTestId("wiki-editor-source").closest("[data-wiki-editor]")!;
     fireEvent.click(within(editor as HTMLElement).getByRole("tab", { name: "预览" }));
