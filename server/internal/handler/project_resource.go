@@ -1009,8 +1009,7 @@ type claimProjectContext struct {
 	Archived    bool
 	Resources   []ProjectResourceData
 	Repos       []RepoData
-
-	contractProjectID pgtype.UUID
+	engineeringClaim
 }
 
 // applyTo copies the resolved context onto a claim response. Callers assign the
@@ -1018,6 +1017,7 @@ type claimProjectContext struct {
 // without its resources.
 func (c claimProjectContext) applyTo(resp *AgentTaskResponse) {
 	resp.contractProjectID = c.contractProjectID
+	resp.renderEngineering = c.renderEngineering
 	resp.ProjectID = c.ProjectID
 	resp.ProjectTitle = c.Title
 	resp.ProjectDescription = c.Description

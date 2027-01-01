@@ -410,6 +410,34 @@ func (q *Queries) LabrastroBaselineSourceIssues(ctx context.Context, arg Labrast
 	return items, nil
 }
 
+const labrastroClaimEngineering = `-- name: LabrastroClaimEngineering :one
+SELECT e.enabled, w.wiki_agent_id
+FROM project_engineering e
+LEFT JOIN project_wiki_agent_config w
+    ON $1::boolean AND e.enabled
+    AND w.workspace_id = e.workspace_id AND w.project_id = e.project_id
+WHERE e.workspace_id = $2 AND e.project_id = $3
+`
+
+type LabrastroClaimEngineeringParams struct {
+	ProjectMain bool        `json:"project_main"`
+	WorkspaceID pgtype.UUID `json:"workspace_id"`
+	ProjectID   pgtype.UUID `json:"project_id"`
+}
+
+type LabrastroClaimEngineeringRow struct {
+	Enabled     bool        `json:"enabled"`
+	WikiAgentID pgtype.UUID `json:"wiki_agent_id"`
+}
+
+// Recheck both facts under the project lock, after any concurrent rebind.
+func (q *Queries) LabrastroClaimEngineering(ctx context.Context, arg LabrastroClaimEngineeringParams) (LabrastroClaimEngineeringRow, error) {
+	row := q.db.QueryRow(ctx, labrastroClaimEngineering, arg.ProjectMain, arg.WorkspaceID, arg.ProjectID)
+	var i LabrastroClaimEngineeringRow
+	err := row.Scan(&i.Enabled, &i.WikiAgentID)
+	return i, err
+}
+
 const labrastroCountBaselinePageRevisions = `-- name: LabrastroCountBaselinePageRevisions :many
 SELECT page_id, count(*)::int AS revision_count FROM project_baseline_revision
 WHERE workspace_id = $1 AND project_id = $2 GROUP BY page_id
