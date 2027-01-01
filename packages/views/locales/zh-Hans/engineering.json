@@ -728,6 +728,7 @@
       "admission": "准入",
       "primary_review": "主审",
       "re_review": "复审",
+      "scoped_qa": "局部复核",
       "qa": "QA",
       "unknown": "未知"
     },

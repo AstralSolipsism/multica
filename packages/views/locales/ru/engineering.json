@@ -728,6 +728,7 @@
       "admission": "Допуск",
       "primary_review": "Ревью",
       "re_review": "Повторное ревью",
+      "scoped_qa": "Частичная проверка QA",
       "qa": "QA",
       "unknown": "Неизвестно"
     },

@@ -728,6 +728,7 @@
       "admission": "접수",
       "primary_review": "주 검토",
       "re_review": "재검토",
+      "scoped_qa": "부분 재검증",
       "qa": "QA",
       "unknown": "알 수 없음"
     },

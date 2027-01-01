@@ -728,6 +728,7 @@
       "admission": "Admission",
       "primary_review": "Review",
       "re_review": "Re-review",
+      "scoped_qa": "Scoped QA",
       "qa": "QA",
       "unknown": "Unknown"
     },

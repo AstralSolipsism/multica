@@ -728,6 +728,7 @@
       "admission": "Admission",
       "primary_review": "Revue",
       "re_review": "Contre-revue",
+      "scoped_qa": "QA ciblée",
       "qa": "QA",
       "unknown": "Inconnu"
     },

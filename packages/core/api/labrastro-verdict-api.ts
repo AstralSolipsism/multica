@@ -74,6 +74,9 @@ const verdicts = z.object({
   items: z.array(reviewVerdictSchema.extend({
     clause_versions: z.array(clause),
     affected_clauses: z.array(clause),
+    qa_record: z.object({ request_recheck: z.boolean().optional(), recheck_of: z.string().optional() }).nullish(),
+    qa_recheck_restricted: z.boolean().optional(),
+    reviewed_paths: z.array(z.string()).default([]),
     affected_components: z.array(z.string()).default([]),
     incremental_recheck_paths: z.array(z.string()),
     scope_incomplete: z.boolean().default(false),

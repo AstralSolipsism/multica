@@ -109,17 +109,61 @@ async function openVersions() {
 }
 
 const approval = {
+  latest: true, validity: "valid", affected_components: [], incremental_recheck_paths: [],
   id: "review", pull_request_id: "pr", stage_kind: "primary_review", verdict: "approved",
   head_sha: "cafebabe", base_sha: "11223344", created_at: "2026-10-01T12:00:00Z",
   clause_versions: [{ clause_key: "BR-4", revision_number: 2 }], affected_clauses: [],
   evidence_refs: [{ kind: "comment", id: "abc123", revision: 2 }],
 };
 
+it.each([
+  ["stale_patch", "old-head", "Patch changed"],
+  ["valid", approval.head_sha, "Historical only"],
+])("shows only the newest review per PR when the primary review is %s", async (validity, head_sha, previous) => {
+  verdicts.mockResolvedValue({
+    patches: [{ pull_request_id: "pr", number: 42 }, { pull_request_id: "other", number: 43 }],
+    items: [
+      { ...approval, id: "second", stage_kind: "re_review" },
+      { ...approval, verdict: "changes_requested", validity, head_sha },
+      { ...approval, id: "another", pull_request_id: "other" },
+    ],
+  });
+  renderRefs("project", "peek");
+  expect(await screen.findByText("#42 · Re-review · Approved")).toBeVisible();
+  expect(screen.getByText("#43 · Review · Approved")).toBeVisible();
+  const card = within(await openDetails());
+  expect(card.getByText("Changes requested").closest("li")).toHaveTextContent(previous);
+  expect(card.getByText("Re-review").closest("li")).toHaveTextContent("Current");
+});
+
+it.each([
+  [{ qa_record: { recheck_of: "request-id" } }, "Scoped QA", "Approved", "Scoped QA request-id"],
+  [{ qa_record: { request_recheck: true } }, "Scoped QA", "Blocked", "Scoped QA review"],
+  [{ qa_recheck_restricted: true }, "Scoped QA", "Approved", "Scoped QA"],
+  [{ qa_record: {} }, "QA", "Approved", null],
+] as const)("keeps the QA scope in both views for %j", async (record, stage, outcome, scope) => {
+  verdicts.mockResolvedValue({
+    patches: [{ pull_request_id: "pr", number: 42 }],
+    items: [{ ...approval, stage_kind: "qa", verdict: outcome.toLowerCase(), reviewed_paths: ["src/order.ts"], ...record }],
+  });
+  renderRefs("project", "page");
+  expect(await screen.findByText(`#42 · ${stage} · ${outcome}`)).toBeVisible();
+  const card = within(await openDetails());
+  expect(card.getByText(stage).closest("li")).toHaveTextContent(outcome);
+  expect(card.queryByText("src/order.ts")).toBeNull();
+  fireEvent.click(card.getByRole("button", { name: "View evidence" }));
+  if (scope) {
+    expect(card.getByText("src/order.ts")).toBeVisible();
+    expect(card.getByText(scope, { selector: "p" })).toBeVisible();
+  }
+  expect(preview).not.toHaveBeenCalled();
+});
+
 it("shows the old approval alongside the current patch warning and evidence", async () => {
   verdicts.mockResolvedValue({
     patches: [{ pull_request_id: "pr", number: 42 }], restricted_cross_project_count: 0,
     items: [{
-      ...approval, latest: true, validity: "stale_patch",
+      ...approval, validity: "stale_patch",
       evidence_refs: [...approval.evidence_refs, { kind: "comment", id: "old", test_passed: true, unavailable: true }],
       affected_components: ["app.api"], incremental_recheck_paths: ["server/main.go"], scope_incomplete: true,
     }],
@@ -149,7 +193,7 @@ it.each([
   if (projectId === "disabled") config.mockResolvedValue({ engineering: { enabled: false }, issueMilestones: {} });
   verdicts.mockResolvedValue({
     patches: [], restricted_cross_project_count: 0,
-    items: [{ ...approval, latest: false, historical: true, validity: "missing", affected_components: [], incremental_recheck_paths: [] }],
+    items: [{ ...approval, latest: false, historical: true, validity: "missing" }],
   });
   renderRefs(projectId, "page", closed);
   await openDetails();

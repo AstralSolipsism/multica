@@ -728,6 +728,7 @@
       "admission": "Admisión",
       "primary_review": "Revisión",
       "re_review": "Revisión posterior",
+      "scoped_qa": "QA parcial",
       "qa": "QA",
       "unknown": "Desconocida"
     },

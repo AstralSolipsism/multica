@@ -728,6 +728,7 @@
       "admission": "受け入れ",
       "primary_review": "主審査",
       "re_review": "再審査",
+      "scoped_qa": "部分再検証",
       "qa": "QA",
       "unknown": "不明"
     },

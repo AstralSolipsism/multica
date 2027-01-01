@@ -70,7 +70,7 @@ type verdictItem struct {
 	SourceMismatch bool     `json:"source_mismatch,omitempty"`
 	Historical     bool     `json:"historical,omitempty"`
 	Components     []string `json:"affected_components,omitempty"`
-	hiddenRequest  bool
+	HiddenRequest  bool     `json:"qa_recheck_restricted,omitempty"`
 }
 
 func (v verdictItem) recheckID() string {
@@ -89,7 +89,7 @@ func (v verdictItem) decision() clauses.Verdict {
 		Stage: v.StageKind, Outcome: v.Verdict, Validity: v.Validity, Latest: v.Latest, Summary: v.Summary,
 		CreatedAt: v.CreatedAt.Time, Evidence: v.EvidenceRefs}
 	d.RecheckID = v.recheckID()
-	d.HiddenRequest = v.hiddenRequest
+	d.HiddenRequest = v.HiddenRequest
 	return d
 }
 
@@ -720,7 +720,7 @@ func (view verdictContext) assessVerdicts(ctx context.Context, q *db.Queries, hi
 		item := &result.Items[i]
 		if item.QA != nil && item.QA.RecheckOf != "" && !visibleRequests[item.QA.RecheckOf] {
 			item.QA.RecheckOf = ""
-			item.hiddenRequest = true
+			item.HiddenRequest = true
 		}
 	}
 	if query.Has("since") && !matched {
