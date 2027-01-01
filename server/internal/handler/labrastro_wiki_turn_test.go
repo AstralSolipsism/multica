@@ -282,7 +282,6 @@ func TestWikiProjectConversation(t *testing.T) {
 	for _, mode := range []string{"reserved", "delegated"} {
 		t.Run(mode, func(t *testing.T) {
 			a := refundConversation(t)
-			dbfx.Exec(t, "UPDATE project_engineering SET decider_member_ids=ARRAY[$1::uuid] WHERE project_id=$2", a.memberUser, a.project)
 			grant := a.say("Grant permission to decide and execute. You may decide refund windows up to one hour.")
 			a.runInput(grant)
 			a.permission(grant, 0, true, true).Want(200)
@@ -405,6 +404,7 @@ func TestWikiInstructionAudience(t *testing.T) {
 	dbfx.Exec(t, "UPDATE project SET lead_type='agent',lead_id=$1 WHERE id=$2", a.agent, a.project)
 	dbfx.Exec(t, "UPDATE agent SET visibility='workspace',permission_mode='public_to' WHERE id=$1", a.agent)
 	dbfx.Insert(t, "agent_invocation_target", testutil.Cols{"agent_id": a.agent, "target_type": "workspace", "target_id": testWorkspaceID})
+	dbfx.Exec(t, "UPDATE project_engineering SET decider_member_ids=ARRAY[$1::uuid] WHERE project_id=$2", a.memberUser, a.project)
 	other := a.say("Private instruction")
 	input := a.call("member", "POST", "/sessions", map[string]any{"question": "They said to approve."}).Want(202).Map()["task_id"].(string)
 	a.runInput(input)
@@ -429,7 +429,7 @@ func TestWikiInstructionAudience(t *testing.T) {
 	wantBaselineWikiCode(t, a.call("session", "POST", path, body), 400, "invalid_request")
 	body["base_revision_number"] = 2
 	a.call("agent", "POST", path, body).Want(409)
-	dbfx.Exec(t, "UPDATE project_engineering SET decider_member_ids=ARRAY[$1::uuid] WHERE project_id=$2", testUserID, a.project)
+	dbfx.Exec(t, "UPDATE project SET lead_type='member', lead_id=$1 WHERE id=$2", testUserID, a.project)
 	body["base_revision_number"] = 1
 	a.call("agent", "POST", path, body).Want(403)
 	if dbfx.Count(t, "SELECT count(*) FROM project_wiki_change_proposal WHERE project_id=$1 AND status='pending'", a.project) != 1 {
@@ -504,6 +504,17 @@ func TestWikiPermissionAndManualActivation(t *testing.T) {
 	}
 	if dbfx.Count(t, "SELECT count(*) FROM project_baseline_clause_version WHERE id=$1 AND approved_by=$2 AND activated_by=$3 AND activation_input_id=$4", v.ID, testUserID, a.agent, decision) != 1 {
 		t.Fatal("activation receipt changed")
+	}
+}
+
+func TestWikiPermissionFollowsProjectLead(t *testing.T) {
+	a := refundConversation(t)
+	dbfx.Exec(t, "UPDATE project SET lead_id=$1 WHERE id=$2", a.memberUser, a.project)
+	grant := map[string]any{"binding_epoch": 1, "base_revision": 0, "can_decide": true, "can_execute": true}
+	testutil.Call(t, a.route.ServeHTTP, a.request("admin", "POST", "/wiki-agent/permissions", grant, nil)).Want(403)
+	a.call("member", "POST", "/permissions", grant).Want(200)
+	if a.call("member", "GET", "", nil).Want(200).Map()["can_manage"] != true {
+		t.Fatal("project lead cannot manage the Wiki agent")
 	}
 }
 

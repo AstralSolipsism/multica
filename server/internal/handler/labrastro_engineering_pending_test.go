@@ -82,11 +82,12 @@ func TestLabrastroEngineeringPending(t *testing.T) {
 	if got[0].Comment.Question == nil || got[0].Comment.ParentID == nil {
 		t.Fatal("nested card lost question or parent")
 	}
-	testutil.Call(t, testHandler.LabrastroPatchEngineering, f.request("session", "PATCH", "/engineering", map[string]any{
-		"decider_member_ids": []string{f.memberUser},
-	}, nil)).Want(200)
+	dbfx.Exec(t, "UPDATE project SET lead_id=$1 WHERE id=$2", f.memberUser, f.project)
+	dbfx.Exec(t, "UPDATE project_engineering SET decider_member_ids=ARRAY[$1::uuid] WHERE project_id=$2", f.adminUser, f.project)
+	ownerPing := dbfx.Comment(t, mentioned, "[@Owner](mention://member/"+testUserID+")", testutil.Cols{"parent_id": parent})
+	dbfx.Comment(t, mentioned, mention, testutil.Cols{"parent_id": parent})
 	got = read()
-	if len(got) != 4 || got[1].Comment == nil || got[1].Comment.ID != explicit || got[2].Comment == nil || got[2].Comment.ID != ping {
-		t.Fatalf("explicit and admin mentions: %+v", got)
+	if len(got) != 4 || got[1].Comment == nil || got[1].Comment.ID != explicit || got[2].Comment == nil || got[2].Comment.ID != ownerPing {
+		t.Fatalf("expected only owner and current lead mentions: %+v", got)
 	}
 }

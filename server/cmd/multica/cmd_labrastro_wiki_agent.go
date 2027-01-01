@@ -40,7 +40,7 @@ func newWikiAgentCmd() *cobra.Command {
 	get.Flags().Int64("permission-revision", 0, "Show the recorded permission change at this revision")
 	get.MarkFlagsMutuallyExclusive("before", "permission-revision")
 	permissions := add("permissions", "Replace decision and execution rights for the current Wiki Agent")
-	permissions.Flags().String("file", "", "JSON with binding_epoch, base_revision, can_decide, can_execute. Wiki turns must cite the administrator's current input_id")
+	permissions.Flags().String("file", "", "JSON with binding_epoch, base_revision, can_decide, can_execute. Wiki turns must cite the project decider's current input_id")
 	_ = permissions.MarkFlagRequired("file")
 	set := add("set", "Bind, replace or clear the Wiki Agent").Flags()
 	set.String("agent", "", "Agent name or ID")

@@ -1094,7 +1094,8 @@ func (h *Handler) UpdateProject(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	needsWorkbenchTx := leadAgentSet || checkinSet || (params.DescriptionSet && req.ExpectedDescriptionRevision != nil)
+	updatesLead := params.LeadTypeSet || params.LeadIDSet
+	needsWorkbenchTx := updatesLead || leadAgentSet || checkinSet || (params.DescriptionSet && req.ExpectedDescriptionRevision != nil)
 	if !needsWorkbenchTx {
 		project, ok = h.writeProjectUpdate(w, r, params, access, userID)
 		if !ok {
@@ -1120,6 +1121,12 @@ func (h *Handler) UpdateProject(w http.ResponseWriter, r *http.Request) {
 				writeError(w, http.StatusInternalServerError, "failed to lock project")
 			}
 			return
+		}
+		if updatesLead {
+			if err := checkEngineeringLeadChange(r, qtx, locked); err != nil {
+				writeEngineeringError(w, err)
+				return
+			}
 		}
 		if params.DescriptionSet && req.ExpectedDescriptionRevision != nil && locked.DescriptionRevision != *req.ExpectedDescriptionRevision {
 			writeProjectDescriptionConflict(w, *req.ExpectedDescriptionRevision, locked.DescriptionRevision, locked.Description.String)

@@ -67,9 +67,22 @@ mismatched credentials return 403 `baseline_credential_denied`. Routes use
 
 ## Engineering configuration permissions
 
-Only human workspace owners and admins may submit `enabled` or
-`decider_member_ids`. Human deciders can edit the plan and change the
-current milestone (`current_stage`).
+The human Project Lead (`lead_type=member`, `lead_id`) decides for the
+project while they are a current non-guest workspace member. If the lead
+is missing, an agent, a guest or a former member, the role falls back to
+the human creator, or to the creating agent's owner. The same membership
+requirement applies. Workspace owners always qualify. An admin qualifies
+only through the project role. Project visibility rules still apply.
+
+These deciders can change `enabled`, the plan, `current_stage`, release
+policy, clause approvals and activation, and Wiki Agent binding and grants.
+Pending issues prioritize mentions of these people. The server ignores
+`decider_member_ids` in human updates and returns an empty list.
+
+With Engineering enabled, only these humans and the human creator can
+change `lead_type` or `lead_id`, including on workspace-visible projects.
+Private projects retain their access checks. This restriction leaves
+`lead_agent_id` (the chat Lead Agent) and ordinary projects unchanged.
 
 Project-scoped issue table queries accept `filters.milestone`. A positive integer
 selects that milestone. Zero or `"none"` selects issues without a binding in
@@ -79,7 +92,7 @@ or bound number marks completion until another milestone is added.
 
 A same-workspace task token with project access can set `mode_summary` and
 replace `stages` (including `[]` to clear the plan) once Engineering is enabled.
-Sending either admin field or changing the current milestone returns
+Sending `enabled`, the legacy list or a different current milestone returns
 `403 engineering_not_decider` even when Engineering is disabled. Planning
 requests while Engineering is disabled return `409 engineering_disabled`.
 Resending the same current milestone is allowed. Successful agent writes record
@@ -104,10 +117,10 @@ can start from the project directory without selecting a page.
   older messages. A newer input from that member supersedes unfinished
   writes. The agent interprets corrections, standing delegation and
   requests to ask first. These instructions alone do not change permissions.
-- Workspace owners and admins can grant the bound Wiki Agent permission to
+- Project deciders can grant the bound Wiki Agent permission to
   decide proposals and activate pending versions (`can_decide`), carry out
   approved follow-up work (`can_execute`), or both. This leaves the project
-  lead and member decider list intact. Managing the Wiki binding, making
+  lead unchanged. Managing the Wiki binding, making
   decisions and confirming additional resources remain separate operations.
 - To change rights in conversation, the agent reads `binding_epoch`,
   `permissions.revision` and `current_input_id` from `get`, then submits
@@ -125,8 +138,9 @@ can start from the project directory without selecting a page.
   authorizing member, affected agent, version, input and task without
   copying private text. A stale base conflicts. A retry from the same input
   returns the same receipt. Another grant cannot revive earlier tasks.
-- Before the first explicit grant or revocation the existing agent lead
-  default still applies when the member decider list is empty. After that,
+- Before the first explicit grant or revocation, the bound Wiki Agent has
+  both rights only if it is the Project Lead (`lead_type=agent` and
+  `lead_id=wiki_agent_id`). After that,
   only a matching agent and binding epoch can use the latest grant.
   Rebinding requires a fresh grant, even for the same agent. Ordinary
   project and issue operations retain their own access checks.
@@ -222,7 +236,7 @@ legacy rows and evolved the shapes in place; 9068–9070 add the wiki indexes):
   `content_markdown` (≤ 1 MiB), `change_summary` (≤ 500), `base_revision_id`,
   `restored_from_revision_id`, `source_issue_id`, `created_by_*`, `created_at`.
 
-`project_engineering` (configuration, deciders, milestone definitions stored in `stages` / `current_stage` columns for wire compatibility) is unchanged. Migrations `9083`–`9084` add `project_engineering_issue_milestone` (`workspace_id`, `project_id`, `issue_id`, `milestone >= 1`, `updated_at`) with unique concurrent index `idx_engineering_issue_milestone (workspace_id, project_id, issue_id)` to decouple project-level milestones (`M1..Mn`) from sub-issue `issue.stage` barriers. Reads inner-join `issue` on `(workspace_id, project_id)` so deleted or moved issues drop out automatically without touching issue handlers. No foreign keys; project/workspace deletion cleans up dependents (including `project_engineering_issue_milestone`) in application transactions. Summary writes take the existing workspace lifetime and project share locks in that order, so late asynchronous jobs cannot recreate deleted cache entries.
+`project_engineering` (configuration, legacy decider column, milestone definitions stored in `stages` / `current_stage` columns for wire compatibility) is unchanged. Migrations `9083`–`9084` add `project_engineering_issue_milestone` (`workspace_id`, `project_id`, `issue_id`, `milestone >= 1`, `updated_at`) with unique concurrent index `idx_engineering_issue_milestone (workspace_id, project_id, issue_id)` to decouple project-level milestones (`M1..Mn`) from sub-issue `issue.stage` barriers. Reads inner-join `issue` on `(workspace_id, project_id)` so deleted or moved issues drop out automatically without touching issue handlers. No foreign keys; project/workspace deletion cleans up dependents (including `project_engineering_issue_milestone`) in application transactions. Summary writes take the existing workspace lifetime and project share locks in that order, so late asynchronous jobs cannot recreate deleted cache entries.
 Indexes: `idx_project_baseline_doc_id` (kept name), `idx_project_baseline_revision_id`
 (kept), `idx_project_baseline_page_slug` (unique, 9068),
 `idx_project_baseline_revision_page` (unique, 9069),

@@ -164,6 +164,8 @@ Gerenciar o acesso significa adicionar e remover membros, alterar o líder do pr
 - membros `owner` e `admin` que estejam na lista;
 - um membro que o projeto indica como gestor de acesso, marcado como **Gerencia o acesso** na caixa **Acesso**: o líder, quando for uma pessoa na lista; caso contrário, o criador, se estiver na lista; caso contrário, o membro que está há mais tempo na lista.
 
+Com o gerenciamento de engenharia ativo, só o líder humano atual, o criador do projeto ou um proprietário do espaço de trabalho pode trocar o líder, mesmo em projetos visíveis para todo o espaço de trabalho. Se um agente criou o projeto, o proprietário do agente conta como criador. Em projetos privados, a pessoa também precisa ter permissão para gerenciar o acesso.
+
 O líder de um projeto privado pode ser um membro, um agente ou ninguém, como em qualquer projeto. O gestor de acesso não é armazenado fixamente, mas calculado a cada vez a partir do líder, do criador e da lista, mudando automaticamente quando o líder muda ou alguém sai. Nomear uma pessoa como líder a adiciona à lista; para remover o líder atual da lista, troque o líder antes. Os demais membros podem ver a lista, mas não alterá-la. Agentes não podem alterar o acesso de nenhum projeto.
 
 ### Criar um projeto privado ou tornar um projeto privado

@@ -166,6 +166,8 @@ Managing access means adding and removing members, changing the project lead, an
 - `owner` and `admin` members who are on the list.
 - One member the project names as its access manager, marked **Manages access** in the **Access** dialog: the lead, when the lead is a person on the list; otherwise the creator, when on the list; otherwise the member who has been on the list the longest.
 
+When Engineering is enabled, only the current human lead, the project creator, or a workspace owner can change the lead, even on workspace-visible projects. If an agent created the project, its owner counts as the creator. On private projects, the person must also manage access.
+
 The lead of a private project can be a member, an agent, or nobody, as on any project. The access manager is not stored but worked out from the lead, the creator, and the list each time, so it moves when the lead changes or someone leaves. Naming a person as lead adds them to the list; to remove the current lead from the list, change the lead first. Other members can see the list but cannot change it. Agents cannot change any project's access.
 
 ### Create a private project or make a project private

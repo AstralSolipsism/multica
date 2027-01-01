@@ -219,13 +219,50 @@ func TestLabrastroEngineeringAgentPlanning(t *testing.T) {
 	}
 	wantBaselineWikiCode(t, patch("member", plan), 403, "engineering_not_decider")
 	patch("session", map[string]any{"decider_member_ids": []string{f.memberUser}}).Want(200)
+	wantBaselineWikiCode(t, patch("member", plan), 403, "engineering_not_decider")
+	dbfx.Exec(t, "UPDATE project SET lead_type='member', lead_id=$1 WHERE id=$2", f.memberUser, f.project)
 	patch("member", map[string]any{"mode_summary": "Launch", "current_stage": 2}).Want(200).JSON(&result)
 	if result.Engineering.CurrentStage != 2 || result.Engineering.ModeSummary != "Launch" {
 		t.Fatalf("decider plan: %+v", result.Engineering)
 	}
-	for _, change := range []map[string]any{{"enabled": false}, {"decider_member_ids": []string{}}} {
-		wantBaselineWikiCode(t, patch("member", change), 403, "engineering_not_decider")
+	wantBaselineWikiCode(t, patch("admin", plan), 403, "engineering_not_decider")
+	patch("member", map[string]any{"enabled": false}).Want(200)
+	patch("member", map[string]any{"enabled": true}).Want(200)
+}
+
+func TestEngineeringProjectLead(t *testing.T) {
+	f := newBaselineWikiFixture(t)
+	update := func(actor string, body map[string]any) *testutil.Response {
+		return testutil.Call(t, testHandler.UpdateProject, f.request(actor, "PATCH", "", body, nil))
 	}
+	enable := func(actor string) *testutil.Response {
+		return testutil.Call(t, testHandler.LabrastroPatchEngineering, f.request(actor, "PATCH", "/engineering", map[string]bool{"enabled": true}, nil))
+	}
+	memberLead := map[string]any{"lead_type": "member", "lead_id": f.memberUser}
+	clear := map[string]any{"lead_id": nil, "lead_type": nil}
+	// Workspace-visible projects keep ordinary lead editing until enabled.
+	update("member", memberLead).Want(200)
+	enable("admin").Want(403)
+	enable("member").Want(200)
+	update("task", clear).Want(403)
+	update("admin", clear).Want(200) // creator, despite the human lead
+	update("member", memberLead).Want(403)
+	update("session", memberLead).Want(200)
+	dbfx.Exec(t, "UPDATE project SET creator_type='agent', creator_id=$1 WHERE id=$2", f.agent, f.project)
+	dbfx.Exec(t, "UPDATE agent SET owner_id=$1 WHERE id=$2", f.memberUser, f.agent)
+	dbfx.Exec(t, "UPDATE project_engineering SET decider_member_ids=ARRAY[$1::uuid] WHERE project_id=$2", f.adminUser, f.project)
+	enable("admin").Want(403)
+	wantBaselineWikiCode(t, update("admin", map[string]any{"lead_id": f.adminUser}), 403, "engineering_not_decider")
+	wantBaselineWikiCode(t, update("admin", map[string]any{"lead_type": nil, "description": "Mixed", "expected_description_revision": 1}), 403, "engineering_not_decider")
+	update("admin", map[string]any{"title": "Allowed"}).Want(200)
+	update("member", map[string]any{"lead_type": "agent", "lead_id": f.agent}).Want(200)
+	enable("member").Want(200)
+	update("member", map[string]any{"lead_type": "member", "lead_id": f.adminUser}).Want(200)
+	enable("member").Want(403)
+	dbfx.Exec(t, "UPDATE member SET role='guest' WHERE workspace_id=$1 AND user_id=$2", testWorkspaceID, f.adminUser)
+	enable("member").Want(200)
+	dbfx.Exec(t, "DELETE FROM member WHERE workspace_id=$1 AND user_id=$2", testWorkspaceID, f.adminUser)
+	enable("member").Want(200)
 }
 
 func TestLabrastroMilestoneClaimAndReset(t *testing.T) {
