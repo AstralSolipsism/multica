@@ -19,6 +19,7 @@ import { cn } from "@multica/ui/lib/utils";
 import type { EngineeringConfig, EngineeringStage as EngineeringStageConfig } from "@multica/core/api";
 import { useT } from "../../i18n";
 import { EngineeringReleasePolicy } from "./engineering-release-policy";
+import { WikiMaintainer } from "./wiki/engineering-wiki-maintainer";
 import { EngineeringSkills } from "./engineering-skills";
 import type { EngineeringRoadmap, StrixnovaSkillBinding } from "./wiki/engineering-utils";
 
@@ -173,6 +174,7 @@ export function EngineeringSettings({
           <SheetDescription>{t(($) => $.messages.serverAuthoritative)}</SheetDescription>
         </SheetHeader>
         <div className="min-h-0 flex-1 overflow-y-auto">
+          {config.enabled && <WikiMaintainer settings />}
           <section className="border-b p-4" data-engineering-stages>
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-1">

@@ -36,6 +36,7 @@ import type { IssueTableQuerySpec, Project } from "@multica/core/types";
 import type { ProjectTab } from "@multica/core/projects/tab-store";
 import { useT } from "../../i18n";
 import { useNavigation } from "../../navigation";
+import { WikiMaintainer, WikiSettingsContext } from "./wiki/engineering-wiki-maintainer";
 import { EngineeringSettings } from "./engineering-settings";
 import {
   buildEngineeringRoadmap,
@@ -188,6 +189,8 @@ export function useProjectEngineeringShell({
   const setMilestones = useSetProjectIssueMilestones();
   const updateEngineering = useUpdateProjectEngineering();
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const openSettings = useCallback(() => setSettingsOpen(true), []);
+  const wikiSettingsHost = useMemo(() => project ? { project, open: openSettings } : null, [project, openSettings]);
   const [configError, setConfigError] = useState("");
   const agentsQuery = useQuery({
     ...agentListOptions(wsId),
@@ -391,11 +394,14 @@ export function useProjectEngineeringShell({
           <p className="border-b px-4 py-3 text-body text-muted-foreground md:px-5">{t(($) => $.board.setupHint)}</p>
         ) : null}
         {body}
+        <WikiMaintainer />
       </section>
     );
     overviewSection = (
       <Suspense fallback={<Skeleton className="h-56 w-full rounded-md" />}>
-        {workbenchOverview ? boardCard : <IssuePeekHost>{boardCard}</IssuePeekHost>}
+        <WikiSettingsContext.Provider value={wikiSettingsHost}>
+          {workbenchOverview ? boardCard : <IssuePeekHost>{boardCard}</IssuePeekHost>}
+        </WikiSettingsContext.Provider>
       </Suspense>
     );
   }
@@ -408,7 +414,19 @@ export function useProjectEngineeringShell({
   } else if (tab === "star_map") {
     customTabBody = <Suspense fallback={<main className="min-h-0 flex-1 p-6"><Skeleton className="h-full w-full" /></main>}><ProjectStarMap projectId={projectId} /></Suspense>;
   } else if (tab === "wiki" && enabled) {
-    customTabBody = <Suspense fallback={<main className="min-h-0 flex-1 p-6"><Skeleton className="h-full w-full" /></main>}><IssuePeekHost><main className="min-h-0 flex-1"><EngineeringWorkspaceView>{(workspaceSlug) => <EngineeringBaselineWiki workspaceSlug={workspaceSlug} workspaceId={wsId} projectId={projectId} />}</EngineeringWorkspaceView></main></IssuePeekHost></Suspense>;
+    customTabBody = (
+      <Suspense fallback={<main className="min-h-0 flex-1 p-6"><Skeleton className="h-full w-full" /></main>}>
+        <WikiSettingsContext.Provider value={wikiSettingsHost}>
+          <IssuePeekHost>
+            <main className="min-h-0 flex-1">
+              <EngineeringWorkspaceView>
+                {(workspaceSlug) => <EngineeringBaselineWiki workspaceSlug={workspaceSlug} workspaceId={wsId} projectId={projectId} />}
+              </EngineeringWorkspaceView>
+            </main>
+          </IssuePeekHost>
+        </WikiSettingsContext.Provider>
+      </Suspense>
+    );
   }
 
   return {
@@ -444,16 +462,16 @@ export function useProjectEngineeringShell({
       </DropdownMenuItem>
     ) : null,
     headerTrailing: enabled ? (
-      <>
-        {project && !project.archived_at && <Suspense fallback={null}>
+      <WikiSettingsContext.Provider value={wikiSettingsHost}>
+        {tab !== "wiki" && project && !project.archived_at && <Suspense fallback={null}>
           <WikiAgentPanel compact projectId={projectId} projectTitle={project.title} />
         </Suspense>}
         <Tooltip>
-          <TooltipTrigger render={<Button type="button" variant="ghost" size="icon-sm" className="relative shrink-0" aria-label={settingsTooltip} onClick={() => setSettingsOpen(true)}><Settings aria-hidden="true" />{skillsMissing ? <span className="absolute right-1 top-1 size-1.5 rounded-full bg-warning" data-skill-warning /> : null}</Button>} />
+          <TooltipTrigger render={<Button type="button" variant="ghost" size="icon-sm" className="relative shrink-0" aria-label={settingsTooltip} onClick={openSettings}><Settings aria-hidden="true" />{skillsMissing ? <span className="absolute right-1 top-1 size-1.5 rounded-full bg-warning" data-skill-warning /> : null}</Button>} />
           <TooltipContent side="bottom">{settingsTooltip}</TooltipContent>
         </Tooltip>
         {settings}
-      </>
+      </WikiSettingsContext.Provider>
     ) : null,
     overviewSection,
     customTabBody,

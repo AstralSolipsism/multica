@@ -3,6 +3,7 @@
 import { C4WikiPage } from "./engineering-baseline-c4-host";
 import { ClauseVersions } from "./engineering-baseline-clause-panel";
 import { ImpactPreviewDrawer } from "./engineering-impact-preview-drawer";
+import { WikiMaintainer } from "./engineering-wiki-maintainer";
 import { WikiAgentPanel } from "./engineering-wiki-agent-panel";
 
 // EngineeringBaselineWiki: the three-column baseline wiki shell (OL-1329).
@@ -1078,6 +1079,10 @@ export function EngineeringBaselineWiki(props: EngineeringBaselineWikiProps) {
           {!historyOpen && !graphView ? <button type="button" className="grid size-7 place-items-center rounded-sm text-muted-foreground hover:text-foreground @[1024px]:hidden" aria-label={t(($) => $.wiki.openOutlineDrawer)} onClick={() => setRightOpen(true)}><PanelRightClose className="size-4" aria-hidden="true" /></button> : null}
         </div>
 
+        <WikiMaintainer>
+          <WikiAgentPanel projectId={props.projectId} projectTitle={t(($) => $.views.wiki)}
+            request={!graphView && !historyOpen && selected && !selected.archivedAt && read ? { page_slug: selected.slug, to_revision: read.revision.revisionNumber } : undefined} />
+        </WikiMaintainer>
         <div className={cn("relative min-h-0 flex-1", graphView ? "overflow-hidden" : "overflow-y-auto")} ref={readerRef} data-wiki-reader>
           {graphView ? (
             <Suspense fallback={<div className="grid h-full place-items-center"><LoaderCircle className="size-5 animate-spin motion-reduce:animate-none text-muted-foreground" /></div>}>

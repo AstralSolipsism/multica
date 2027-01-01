@@ -1,6 +1,6 @@
 import React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, fireEvent, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { getIssueSurfaceViewStore, issueKeys, issueListOptions, ViewStoreProvider } from "@multica/core/issues";
 import { WorkspaceSlugProvider } from "@multica/core/paths";
 import { issueScopeKey } from "@multica/core/issues/surface/scope";
@@ -19,6 +19,7 @@ import { EngineeringDecisions } from "./engineering-decisions";
 import { ProjectDetail } from "./project-detail";
 import { ProjectLeadPicker } from "./project-lead-picker";
 import { waitForEngineeringPreloads } from "./project-engineering-entry";
+import { WikiMaintainer } from "./wiki/engineering-wiki-maintainer";
 import { readSavedWorkbenchExpanded, saveWorkbenchExpanded, saveWorkbenchTab } from "./workbench-storage";
 
 const mocks = vi.hoisted(() => ({
@@ -39,7 +40,7 @@ const mocks = vi.hoisted(() => ({
   copyText: vi.fn(), copyTextAndHtml: vi.fn(), deleteProject: vi.fn(), getProject: vi.fn(),
   getProjectMembers: vi.fn(), getProjectSubscription: vi.fn(), setProjectSubscription: vi.fn(),
   updateProjectEngineering: vi.fn(), getProjectEngineeringConfig: vi.fn(),
-  getProjectWikiTree: vi.fn(), getProjectEngineeringPending: vi.fn(), toastError: vi.fn(),
+  getWikiAgent: vi.fn(), getProjectWikiTree: vi.fn(), getProjectEngineeringPending: vi.fn(), toastError: vi.fn(),
   getShareableUrl: vi.fn((path: string) => `https://app.example${path}`),
   push: vi.fn(), replace: vi.fn(), recordVisit: vi.fn(),
 }));
@@ -69,7 +70,7 @@ vi.mock("@multica/core/issues/dag/use-dag-data", () => ({
     return { data: { nodes: mocks.dagGraphNodes }, isLoading: false, isError: false, refetch: vi.fn() };
   },
 }));
-vi.mock("@multica/core/workspace/hooks", () => ({ useActorName: () => ({ getActorName: () => "User One" }) }));
+vi.mock("@multica/core/workspace/hooks", () => ({ useActorName: () => ({ getActorName: () => "User One", isActorLoading: () => false }) }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: mocks.toastError } }));
 vi.mock("react-resizable-panels", () => ({
   useDefaultLayout: () => ({ defaultLayout: mocks.defaultLayout, onLayoutChanged: mocks.onLayoutChanged }),
@@ -128,7 +129,9 @@ vi.mock("../../editor", async (importOriginal) => ({
   ContentEditor: () => <div />,
 }));
 vi.mock("./project-star-map", () => ({ ProjectStarMap: () => <div data-testid="project-star-map" /> }));
-vi.mock("./wiki/engineering-baseline", () => ({ EngineeringBaselineWiki: () => <div data-testid="engineering-baseline-wiki" /> }));
+vi.mock("./wiki/engineering-baseline", () => ({
+  EngineeringBaselineWiki: () => <div data-testid="engineering-baseline-wiki"><WikiMaintainer /></div>,
+}));
 vi.mock("./engineering-board", () => ({
   EngineeringBoard: ({ wikiPageCount, latestWikiPage, onOpenIssues }: React.ComponentProps<typeof import("./engineering-board").EngineeringBoard>) => (
     <div data-testid="engineering-board">
@@ -145,7 +148,6 @@ vi.mock("../../issues/components/issue-detail", () => ({
   ),
 }));
 vi.mock("@multica/core/issue-statuses/hooks", () => ({ useIssueStatuses: () => ({ statuses: [], colorOf: () => null, iconOf: () => null, categoryOf: () => "todo" }) }));
-vi.mock("./engineering-settings", () => ({ EngineeringSettings: () => null }));
 vi.mock("../../common/actor-avatar", () => ({ ActorAvatar: () => null }));
 vi.mock("../../issues/components/priority-icon", () => ({ PriorityIcon: () => null }));
 vi.mock("./project-resources-section", () => ({ ProjectResourcesSection: () => <div /> }));
@@ -235,6 +237,7 @@ beforeEach(() => {
   mocks.setProjectSubscription.mockReset().mockImplementation(async (_id: string, subscribed: boolean) => subscribed);
   mocks.updateProjectEngineering.mockReset().mockResolvedValue(engineeringResponse(true));
   mocks.getProjectEngineeringConfig.mockReset().mockImplementation(async () => mocks.engineering);
+  mocks.getWikiAgent.mockReset().mockResolvedValue({ wiki_agent_id: null, can_manage: true, binding_epoch: 0, fact_sync_scope: [], turns: [] });
   mocks.getProjectWikiTree.mockReset().mockResolvedValue({ pages: [], limits: { maxDepth: 6, maxPages: 500 } });
   mocks.getProjectEngineeringPending.mockReset().mockResolvedValue({ issues: [] });
   mocks.toastError.mockReset();
@@ -246,7 +249,7 @@ beforeEach(() => {
     updateProjectEngineering: mocks.updateProjectEngineering,
     getProjectEngineeringConfig: mocks.getProjectEngineeringConfig,
     getProjectEngineeringPending: mocks.getProjectEngineeringPending,
-    getProjectWikiTree: mocks.getProjectWikiTree,
+    getWikiAgent: mocks.getWikiAgent, getProjectWikiTree: mocks.getProjectWikiTree, listRuntimes: async () => [],
   } as unknown as ApiClient);
   useProjectTabStore.setState({ lastTab: {} });
 });
@@ -397,6 +400,8 @@ describe("ProjectDetail engineering shell", () => {
       "Overview", "Star Map", "Issues3", "Baseline Wiki0", "Activity",
     ]);
     expect(await screen.findByRole("button", { name: "Ask Wiki Agent" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Assign maintainer" })).toBeEnabled();
+    expect(screen.getByText("Unassigned")).toBeVisible();
     // Only the top-right settings button exists; left menu does not render an engineering item once enabled.
     expect(screen.getAllByRole("button", { name: /^Engineering settings/ })).toHaveLength(1);
     expect(screen.queryByRole("button", { name: "Enable Engineering" })).not.toBeInTheDocument();
@@ -411,12 +416,25 @@ describe("ProjectDetail engineering shell", () => {
     expect(mocks.issueSurfaceModes).toEqual(["board", "list", "table", "swimlane", "gantt"]);
   });
 
+  it.each([
+    ["overview", "Assign maintainer", null],
+    ["wiki", "Manage", "agent"],
+  ] as const)("opens the project settings from the %s maintainer shortcut", async (tab, label, agent) => {
+    mocks.engineering = engineeringResponse(true);
+    mocks.getWikiAgent.mockResolvedValue({ wiki_agent_id: agent, can_manage: true, binding_epoch: 1, fact_sync_scope: [], turns: [] });
+    renderProjectDetail("tab=" + tab);
+    fireEvent.click(await screen.findByRole("button", { name: label }));
+    const settings = await screen.findByRole("dialog", { name: "Engineering settings" });
+    expect(within(settings).getByRole("heading", { name: "Wiki maintainer" })).toBeVisible();
+  });
+
   it("uses lightweight config only and skips engineering queries when disabled", async () => {
     mocks.engineering = engineeringResponse(false);
     renderProjectDetail("", { cacheEngineering: false });
     const enableButton = await screen.findByRole("button", { name: "Enable Engineering" });
     expect(mocks.getProjectEngineeringConfig).toHaveBeenCalledWith("workspace-1", PROJECT.id);
     expect(mocks.dagGraphEnabledCalls.every((enabled) => !enabled)).toBe(true);
+    expect(mocks.getWikiAgent).not.toHaveBeenCalled();
     expect(mocks.getProjectEngineeringPending).not.toHaveBeenCalled();
     expect(mocks.getProjectWikiTree).not.toHaveBeenCalled();
     expect(screen.queryByRole("tab", { name: /Baseline Wiki/ })).not.toBeInTheDocument();
