@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
-import type { EngineeringConfig, EngineeringStage, IssueGraphNode } from "@multica/core/api";
+import type { EngineeringStage, IssueGraphNode } from "@multica/core/api";
 import type { Agent, Member, Project } from "@multica/core/types";
 import {
   buildEngineeringRoadmap,
@@ -9,9 +9,10 @@ import {
   strixnovaSkillBindings,
 } from "./wiki/engineering-utils";
 
-const config = (deciderMemberIds: string[] = []) => ({ deciderMemberIds }) as EngineeringConfig;
 const members = [
   { user_id: "owner-1", role: "owner" },
+  { user_id: "admin", role: "admin" },
+  { user_id: "guest", role: "guest" },
   { user_id: "member-1", role: "member" },
   { user_id: "lead-1", role: "member" },
 ] as Member[];
@@ -32,17 +33,22 @@ const node = (
 }) as IssueGraphNode;
 
 describe("engineeringPermissions", () => {
-  it("includes admins and the human project lead by default", () => {
-    const project = { lead_type: "member", lead_id: "lead-1" } as Project;
-    expect(engineeringPermissions("lead-1", members, project, config())).toEqual({ isAdmin: false, isDecider: true });
-    expect(engineeringPermissions("member-1", members, project, config()).isDecider).toBe(false);
+  const project = { lead_type: "member", lead_id: "lead-1", creator_type: "member", creator_id: "member-1" } as Project;
+  it("reserves decisions for the lead and owner while the creator can transfer leadership", () => {
+    expect(engineeringPermissions("lead-1", members, project, []).isDecider).toBe(true);
+    expect(engineeringPermissions("owner-1", members, project, []).isDecider).toBe(true);
+    expect(engineeringPermissions("admin", members, project, [])).toEqual({ isDecider: false, canChangeLead: false });
+    expect(engineeringPermissions("member-1", members, project, [])).toEqual({ isDecider: false, canChangeLead: true });
   });
 
-  it("uses the explicit decider list while retaining admins", () => {
-    const result = engineeringPermissions("member-1", members, undefined, config(["member-1"]));
-    expect(result).toEqual({ isAdmin: false, isDecider: true });
-    expect(engineeringPermissions("owner-1", members, undefined, config(["member-1"])).isDecider).toBe(true);
-    expect(engineeringPermissions("lead-1", members, undefined, config(["member-1"])).isDecider).toBe(false);
+  it.each([null, "guest", "departed"])("falls back to the creator for lead %s", (lead_id) => {
+    expect(engineeringPermissions("member-1", members, { ...project, lead_id }, []).isDecider).toBe(true);
+  });
+
+  it("uses the creating agent's owner when an agent leads", () => {
+    const agentLed = { ...project, lead_type: "agent", creator_type: "agent", creator_id: "agent" } as Project;
+    expect(engineeringPermissions("admin", members, agentLed, [{ id: "agent", owner_id: "admin" }]).isDecider).toBe(true);
+    expect(engineeringPermissions("guest", members, agentLed, [{ id: "agent", owner_id: "guest" }]).isDecider).toBe(false);
   });
 });
 

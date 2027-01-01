@@ -6,7 +6,6 @@ import { IssueReleaseCheck } from "../../issues/components/issue-release-check";
 import { EngineeringReleasePolicy } from "./engineering-release-policy";
 import { issueWorkflowKeys } from "@multica/core/issue-workflows";
 import { projectKeys, releasePolicyOptions } from "@multica/core/projects/queries";
-import type { MemberWithUser } from "@multica/core/types";
 import { EngineeringViewsProvider } from "../../layout/dashboard-layout";
 import { renderWithI18n } from "../../test/i18n";
 import { NavigationProvider, type NavigationAdapter } from "../../navigation";
@@ -310,8 +309,6 @@ describe("EngineeringSettings stage configuration", () => {
     expect(Boolean(screen.queryByText("Entering QA only requires the applicable review. Existing exemptions still apply."))).toBe(custom);
   });
 
-  const members = [{ id: "m1", user_id: "u1", name: "Admin", email: "a@x.io", role: "admin" }] as MemberWithUser[];
-
   it("lets deciders add, edit, reorder empty upcoming stages, and switch current stage", async () => {
     const roadmap = buildEngineeringRoadmap([makeNode("1", 1, "in_progress", "started")], baseConfig.stages, 1, { "1": 1 });
     const onChange = vi.fn(async () => true);
@@ -321,7 +318,6 @@ describe("EngineeringSettings stage configuration", () => {
         roadmap={roadmap}
         stagesLoading={false}
         stagesError={false}
-        members={members}
         pending={false}
         open
         onOpenChange={vi.fn()}
@@ -329,12 +325,14 @@ describe("EngineeringSettings stage configuration", () => {
         skillsLoading={false}
         skillsError={false}
         onSkillsRetry={vi.fn()}
-        canEdit
         canDecide
         onChange={onChange}
       />,
     );
 
+    expect(screen.queryByText("Decision makers")).not.toBeInTheDocument();
+    expect(screen.queryByRole("searchbox", { name: "Search members" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Disable Engineering" })).toBeEnabled();
     expect(screen.getByRole("button", { name: "Observe" })).toHaveAttribute("aria-pressed", "true");
     expect(screen.getByRole("button", { name: "Enforce" })).toBeEnabled();
     const stage1 = document.querySelector('[data-settings-stage="1"]') as HTMLElement;
@@ -400,7 +398,6 @@ describe("EngineeringSettings stage configuration", () => {
         roadmap={roadmap}
         stagesLoading={false}
         stagesError={false}
-        members={members}
         pending={false}
         open
         onOpenChange={vi.fn()}
@@ -408,7 +405,6 @@ describe("EngineeringSettings stage configuration", () => {
         skillsLoading={false}
         skillsError={false}
         onSkillsRetry={vi.fn()}
-        canEdit={false}
         canDecide={false}
         onChange={vi.fn(async () => true)}
       />,
@@ -416,6 +412,7 @@ describe("EngineeringSettings stage configuration", () => {
 
     expect(screen.getByText("Foundation")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Enforce" })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "Disable Engineering" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Add milestone" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Edit name and goal" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Set as current milestone" })).not.toBeInTheDocument();

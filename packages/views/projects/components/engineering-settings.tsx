@@ -5,7 +5,6 @@ import { useEffect, useMemo, useState } from "react";
 import { ArrowDown, ArrowUp, Info, LoaderCircle, Pencil, Plus } from "@multica/ui/icons";
 import { Badge } from "@multica/ui/components/ui/badge";
 import { Button } from "@multica/ui/components/ui/button";
-import { Checkbox } from "@multica/ui/components/ui/checkbox";
 import { Input } from "@multica/ui/components/ui/input";
 import {
   Sheet,
@@ -18,7 +17,6 @@ import { Textarea } from "@multica/ui/components/ui/textarea";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@multica/ui/components/ui/tooltip";
 import { cn } from "@multica/ui/lib/utils";
 import type { EngineeringConfig, EngineeringStage as EngineeringStageConfig } from "@multica/core/api";
-import type { MemberWithUser } from "@multica/core/types";
 import { useT } from "../../i18n";
 import { EngineeringReleasePolicy } from "./engineering-release-policy";
 import { EngineeringSkills } from "./engineering-skills";
@@ -29,7 +27,6 @@ interface EngineeringSettingsProps {
   roadmap: EngineeringRoadmap;
   stagesLoading: boolean;
   stagesError: boolean;
-  members: readonly MemberWithUser[];
   pending: boolean;
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -37,12 +34,10 @@ interface EngineeringSettingsProps {
   skillsLoading: boolean;
   skillsError: boolean;
   onSkillsRetry: () => void;
-  canEdit: boolean;
   canDecide: boolean;
   onChange: (data: {
     enabled?: boolean;
     currentStage?: number;
-    deciderMemberIds?: string[];
     stages?: EngineeringStageConfig[];
   }, unbind?: string[]) => Promise<boolean>;
 }
@@ -52,7 +47,6 @@ export function EngineeringSettings({
   roadmap,
   stagesLoading,
   stagesError,
-  members,
   pending,
   open,
   onOpenChange,
@@ -60,12 +54,10 @@ export function EngineeringSettings({
   skillsLoading,
   skillsError,
   onSkillsRetry,
-  canEdit,
   canDecide,
   onChange,
 }: EngineeringSettingsProps) {
   const { t } = useT("engineering");
-  const [query, setQuery] = useState("");
   const [editing, setEditing] = useState<{ stage: number; title: string; goal: string; isNew: boolean } | null>(null);
   const [deleting, setDeleting] = useState<number | null>(null);
   useEffect(() => {
@@ -74,11 +66,6 @@ export function EngineeringSettings({
       setDeleting(null);
     }
   }, [open]);
-
-  const visibleMembers = useMemo(() => {
-    const normalized = query.trim().toLocaleLowerCase();
-    return normalized ? members.filter((member) => `${member.name} ${member.email ?? ""}`.toLocaleLowerCase().includes(normalized)) : members;
-  }, [members, query]);
 
   const sortedConfiguredStages = useMemo(
     () => [...config.stages].sort((a, b) => a.stage - b.stage),
@@ -329,39 +316,10 @@ export function EngineeringSettings({
             )}
           </section>
           {config.enabled && <EngineeringReleasePolicy wsId={config.workspaceId} projectId={config.projectId} canDecide={canDecide} />}
-          <section className="border-b p-4">
-            <fieldset>
-              <legend className="font-medium">{t(($) => $.settings.decidersLabel)}</legend>
-              <p className="mt-1 text-caption text-muted-foreground">{t(($) => $.settings.decidersHint)}</p>
-              <Input className="mt-3" type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder={t(($) => $.settings.searchMembers)} aria-label={t(($) => $.settings.searchMembers)} />
-              <div className="mt-2 max-h-43 overflow-y-auto border-y">
-                {visibleMembers.map((member) => {
-                  const alwaysIncluded = member.role === "owner" || member.role === "admin";
-                  const checked = alwaysIncluded || config.deciderMemberIds.includes(member.user_id);
-                  return (
-                    <label key={member.id} className="flex min-h-10 items-center gap-3 border-b py-2 text-label last:border-b-0">
-                      <Checkbox
-                        checked={checked}
-                        disabled={!canEdit || pending || alwaysIncluded}
-                        onCheckedChange={() => {
-                          const next = new Set(config.deciderMemberIds);
-                          if (checked) next.delete(member.user_id); else next.add(member.user_id);
-                          void onChange({ deciderMemberIds: [...next] });
-                        }}
-                      />
-                      <span className="min-w-0 flex-1 truncate">{member.name}</span>
-                      {alwaysIncluded ? <span className="text-caption text-muted-foreground">{member.role}</span> : null}
-                    </label>
-                  );
-                })}
-                {!visibleMembers.length ? <p className="py-4 text-center text-caption text-muted-foreground">{t(($) => $.settings.noMembers)}</p> : null}
-              </div>
-            </fieldset>
-          </section>
           <div className="border-b p-4">
             <EngineeringSkills bindings={skillBindings} loading={skillsLoading} error={skillsError} onRetry={onSkillsRetry} />
           </div>
-          {canEdit ? <section className="p-4" data-engineering-disable>
+          {canDecide ? <section className="p-4" data-engineering-disable>
             <h2 className="text-label font-medium text-muted-foreground">{t(($) => $.settings.disableTitle)}</h2>
             <p className="mt-1 text-caption text-muted-foreground">{t(($) => $.settings.disableHint)}</p>
             <Button type="button" variant="ghost" size="sm" className="mt-3 text-destructive hover:text-destructive" disabled={pending} onClick={() => void onChange({ enabled: false })}>{t(($) => $.settings.disableAction)}</Button>

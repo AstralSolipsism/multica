@@ -7,6 +7,8 @@ import { memberListOptions, agentListOptions } from "@multica/core/workspace/que
 import { useWorkspaceId } from "@multica/core/hooks";
 import { useAuthStore } from "@multica/core/auth";
 import { canChangeProjectLead, useProjectAccessManagerId } from "@multica/core/projects/access";
+import { projectEngineeringConfigOptions } from "@multica/core/projects/queries";
+import { engineeringPermissions } from "./wiki/engineering-utils";
 import { useActorName } from "@multica/core/workspace/hooks";
 import { Popover, PopoverContent, PopoverTrigger } from "@multica/ui/components/ui/popover";
 import type { Project, UpdateProjectRequest } from "@multica/core/types";
@@ -28,13 +30,20 @@ export function ProjectLeadPicker({ project, handleUpdate, renderTrigger, align 
   const userId = useAuthStore((s) => s.user?.id);
   const role = members.find((m) => m.user_id === userId)?.role;
   const managerId = useProjectAccessManagerId(wsId, project, userId, role);
+  const { data: agents = [] } = useQuery(agentListOptions(wsId));
+  const { canChangeLead } = engineeringPermissions(userId, members, project, agents);
+  const editable = canChangeProjectLead(project, userId, role, managerId);
+  const config = useQuery({
+    ...projectEngineeringConfigOptions(wsId, project.id),
+    enabled: !!role && editable && !canChangeLead,
+  });
   return (
     <LeadPicker
       lead={project.lead_type && project.lead_id ? { type: project.lead_type, id: project.lead_id } : null}
       onSelect={(lead) => handleUpdate({ lead_type: lead?.type ?? null, lead_id: lead?.id ?? null })}
       renderTrigger={renderTrigger}
       align={align}
-      disabled={!canChangeProjectLead(project, userId, role, managerId)}
+      disabled={!editable || (!canChangeLead && config.data?.engineering?.enabled !== false)}
     />
   );
 }

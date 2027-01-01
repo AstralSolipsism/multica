@@ -130,7 +130,6 @@ type ConfigUpdate = {
   enabled?: boolean;
   currentStage?: number;
   modeSummary?: string;
-  deciderMemberIds?: string[];
   stages?: EngineeringStageConfig[];
 };
 
@@ -186,15 +185,15 @@ export function useProjectEngineeringShell({
   // The split pane selects tabs independently of the full-page URL.
   const [workbenchOverview, setWorkbenchOverview] = useState<WorkbenchOverview | null>(null);
   const overviewActive = canOpenWorkbench ? workbenchOverview !== null : tab === "overview";
-  const permissions = useMemo(
-    () => config ? engineeringPermissions(userId, membersQuery.data ?? [], project, config) : null,
-    [config, userId, membersQuery.data, project],
-  );
   const setMilestones = useSetProjectIssueMilestones();
   const updateEngineering = useUpdateProjectEngineering();
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [configError, setConfigError] = useState("");
-  const agentsQuery = useQuery({ ...agentListOptions(wsId), enabled: enabled && (overviewActive || settingsOpen) });
+  const agentsQuery = useQuery({
+    ...agentListOptions(wsId),
+    enabled: project?.creator_type === "agent" || (enabled && (overviewActive || settingsOpen)),
+  });
+  const { isDecider } = engineeringPermissions(userId, membersQuery.data ?? [], project, agentsQuery.data ?? []);
   const skillBindings = useMemo(() => strixnovaSkillBindings(agentsQuery.data ?? []), [agentsQuery.data]);
 
   useEffect(() => {
@@ -328,13 +327,12 @@ export function useProjectEngineeringShell({
 
   const skillsMissing = agentsQuery.isSuccess && skillBindings.length === 0;
   const settingsTooltip = skillsMissing ? `${t(($) => $.settings.title)} · ${t(($) => $.skills.missingShort)}` : t(($) => $.settings.title);
-  const settings = enabled && config && permissions ? (
+  const settings = enabled && config ? (
     <EngineeringSettings
       config={config}
       roadmap={roadmap}
       stagesLoading={graphQuery.isLoading}
       stagesError={graphQuery.isError}
-      members={membersQuery.data ?? []}
       pending={updateEngineering.isPending || setMilestones.isPending}
       open={settingsOpen}
       onOpenChange={setSettingsOpen}
@@ -342,15 +340,14 @@ export function useProjectEngineeringShell({
       skillsLoading={agentsQuery.isLoading}
       skillsError={agentsQuery.isError}
       onSkillsRetry={() => void agentsQuery.refetch()}
-      canEdit={permissions.isAdmin}
-      canDecide={permissions.isDecider}
+      canDecide={isDecider}
       onChange={saveConfig}
     />
   ) : null;
 
   const currentSummary = roadmap.stages.find((stage) => stage.stage === config?.currentStage);
   let overviewSection: ReactNode = null;
-  if (enabled && config && permissions && overviewActive) {
+  if (enabled && config && overviewActive) {
     let body: ReactNode;
     if (graphQuery.isLoading) {
       body = <div className="space-y-3 p-4"><Skeleton className="h-10 w-full" /><Skeleton className="h-32 w-full" /></div>;
@@ -366,13 +363,13 @@ export function useProjectEngineeringShell({
               roadmap={roadmap}
               currentStage={config.currentStage}
               modeSummary={config.modeSummary}
-              canDecide={permissions.isDecider}
+              canDecide={isDecider}
               saving={updateEngineering.isPending}
               onSummarySave={async (modeSummary) => saveConfig({ modeSummary })}
               onAdvanceStage={async (currentStage) => saveConfig({ currentStage })}
               issues={decisionIssues}
               issueMilestones={decisionIssueMilestones}
-              reviewStage={permissions.isDecider && currentSummary?.status === "review" ? config.currentStage : null}
+              reviewStage={isDecider && currentSummary?.status === "review" ? config.currentStage : null}
               decisionLoading={decisionIssuesQuery.isLoading}
               decisionError={decisionIssuesQuery.isError}
               onRetryDecisions={() => void decisionIssuesQuery.refetch()}
@@ -437,7 +434,7 @@ export function useProjectEngineeringShell({
         <span className="tabular-nums text-muted-foreground" data-wiki-tab-count>{livePages.length}</span>
       </TabsTrigger>
     ) : null,
-    menuItem: config && !enabled && permissions?.isAdmin ? (
+    menuItem: config && !enabled && isDecider ? (
       <DropdownMenuItem
         disabled={updateEngineering.isPending}
         onClick={() => void saveConfig({ enabled: true })}

@@ -58,7 +58,7 @@ beforeEach(() => {
     removeProjectMember: vi.fn().mockImplementation(async (_id, removed: string) => { ids = ids.filter((id) => id !== removed); }),
     updateProject: vi.fn().mockResolvedValue(project),
   };
-  setApiInstance(api as unknown as ApiClient);
+  setApiInstance({ ...api, getProjectEngineeringConfig: async () => ({ engineering: { enabled: false } }) } as unknown as ApiClient);
 });
 afterEach(() => { qc.clear(); });
 
