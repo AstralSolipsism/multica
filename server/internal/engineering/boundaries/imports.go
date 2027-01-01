@@ -23,6 +23,7 @@ type File struct {
 	ContextOnly bool     `json:"context_only,omitempty"`
 	Deleted     bool     `json:"deleted,omitempty"`
 	created     bool
+	renamedFrom string
 	hunks       []hunk
 }
 
@@ -81,21 +82,28 @@ func projectReferences(src string, start int) ([]Import, bool) {
 	}
 }
 
-func (f File) imports() ([]Import, bool) {
-	var parse func(string, int) ([]Import, bool)
+func (f File) importParser() func(string, int) ([]Import, bool) {
 	switch path.Ext(f.Path) {
 	case ".go":
-		parse = goImports
+		return goImports
 	case ".csproj":
-		parse = projectReferences
-	default:
+		return projectReferences
+	}
+	return nil
+}
+
+func (f File) imports() ([]Import, bool) {
+	parse := f.importParser()
+	if parse == nil {
 		return f.Imports, f.Imports != nil
 	}
 	if f.Content != "" {
 		return parse(f.Content, 1)
 	}
 	var result []Import
-	complete := len(f.hunks) > 0
+	// A rename changes the source of every edge. Even a hunk starting
+	// at line one may omit imports that now need checking.
+	complete := len(f.hunks) > 0 && f.renamedFrom == ""
 	for _, h := range f.hunks {
 		imports, ok := parse(strings.Join(h.lines, "\n"), h.start)
 		result = append(result, imports...)

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 
@@ -28,25 +29,81 @@ func (h *Handler) RegisterLabrastroPRBoundaryCheckRoutes(r chi.Router) {
 }
 
 type boundaryRequest struct {
-	kind     string
-	PR       pgtype.UUID       `json:"pull_request_id"`
-	Head     string            `json:"head_sha"`
-	Base     string            `json:"base_sha"`
-	Revision string            `json:"c4_revision_id"`
-	Patch    string            `json:"patch_text"`
-	Files    []boundaries.File `json:"changed_files"`
+	kind       string
+	repository string
+	PR         pgtype.UUID       `json:"pull_request_id"`
+	Head       string            `json:"head_sha"`
+	Base       string            `json:"base_sha"`
+	Revision   string            `json:"c4_revision_id"`
+	Patch      string            `json:"patch_text"`
+	Files      []boundaries.File `json:"changed_files"`
 }
 
 type boundaryResponse struct {
 	db.IssuePrBoundaryCheck
-	Findings       json.RawMessage    `json:"findings"`
-	StalePatch     bool               `json:"stale_patch"`
-	StaleModel     bool               `json:"stale_model"`
-	Number         int32              `json:"pr_number,omitempty"`
-	MissingBasis   string             `json:"missing_basis,omitempty"`
-	RecoveryAction string             `json:"recovery_action,omitempty"`
-	Candidates     []bindingCandidate `json:"binding_candidates"`
-	Additional     []boundaryResponse `json:"additional_reports,omitempty"`
+	Scope          *clauses.BoundaryScope `json:"boundary_scope,omitempty"`
+	Findings       json.RawMessage        `json:"findings"`
+	StalePatch     bool                   `json:"stale_patch"`
+	StaleModel     bool                   `json:"stale_model"`
+	Number         int32                  `json:"pr_number,omitempty"`
+	MissingBasis   string                 `json:"missing_basis,omitempty"`
+	RecoveryAction string                 `json:"recovery_action,omitempty"`
+	Candidates     []bindingCandidate     `json:"binding_candidates"`
+	Additional     []boundaryResponse     `json:"additional_reports,omitempty"`
+}
+
+// Only the mirrored target and its connected instance are authoritative.
+// Preserve deployment subpaths and nested namespaces on self-hosted forges.
+func boundaryRepository(instance, owner, name string) string {
+	u, err := url.Parse(instance)
+	if err != nil || u.Host == "" || owner == "" || name == "" {
+		return ""
+	}
+	id := strings.ToLower(u.Host) + strings.TrimSuffix(u.Path, "/") + "/" + owner + "/" + name
+	if !c4.ValidRepository(id) {
+		return ""
+	}
+	return id
+}
+
+func savedBoundaryScope(raw []byte) *clauses.BoundaryScope {
+	if len(raw) == 0 {
+		return nil
+	}
+	var scope clauses.BoundaryScope
+	if json.Unmarshal(raw, &scope) != nil {
+		return nil
+	}
+	return &scope
+}
+
+// A rolling upgrade may leave reports without a scope on a revision that
+// already declares one. Compile each such revision at most once per batch.
+type legacyBoundaryModels map[pgtype.UUID]bool
+
+func (legacy legacyBoundaryModels) matches(ctx context.Context, row db.BoundaryWikiRevisionsRow, revision pgtype.UUID, scope *clauses.BoundaryScope, repository string) bool {
+	if scope != nil {
+		return c4.RepositoryKey(scope.Repository) == c4.RepositoryKey(repository)
+	}
+	if !revision.Valid || revision != row.ProjectBaselineRevision.ID {
+		// A different revision is already stale_model. Its declarations
+		// cannot tell us whether the previous comparison changed.
+		return true
+	}
+	if ok, found := legacy[revision]; found {
+		return ok
+	}
+	model, err := wikiC4Model(ctx, row.ProjectBaselinePage, row.ProjectBaselineRevision)
+	if err != nil {
+		return false
+	}
+	return legacy.record(model, revision)
+}
+
+func (legacy legacyBoundaryModels) record(model c4.C4CanvasModel, revision pgtype.UUID) bool {
+	rules, err := model.BoundaryRules()
+	legacy[revision] = err == nil && len(model.Diagnostics) == 0 && !rules.Declared()
+	return legacy[revision]
 }
 
 type boundaryVersion struct {
@@ -363,6 +420,18 @@ func (h *Handler) prBoundaryChecks(w http.ResponseWriter, r *http.Request) {
 		writeEngineeringError(w, err)
 		return
 	}
+	if req.PR.Valid {
+		prs, err := h.Queries.ListBoundaryPRs(r.Context(), db.ListBoundaryPRsParams{WorkspaceID: issue.WorkspaceID, IssueID: issue.ID, Pr: req.PR})
+		if err != nil || len(prs) != 1 {
+			if err == nil {
+				err = pgx.ErrNoRows
+			}
+			writeEngineeringError(w, err)
+			return
+		}
+		pr := prs[0]
+		req.kind, req.repository = pr.Kind, boundaryRepository(pr.InstanceUrl, pr.RepoOwner, pr.RepoName)
+	}
 	result, err := h.runBoundaryCheck(r.Context(), r, issue, row, req)
 	if err != nil {
 		writeIssueBaselineBindingLockError(w, err)
@@ -416,7 +485,8 @@ func (h *Handler) runBoundaryCheck(ctx context.Context, r *http.Request, issue d
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return result, err
 	}
-	sameModel := prev.ID.Valid && prev.C4RevisionID == rev.ID
+	sameModel := prev.ID.Valid && (!req.PR.Valid || prev.PullRequestKind == req.kind) && prev.C4RevisionID == rev.ID &&
+		legacyBoundaryModels{}.matches(ctx, row, prev.C4RevisionID, savedBoundaryScope(prev.BoundaryScope), req.repository)
 	sameInput := sameModel && prev.InputSha256 == digest
 	var report boundaries.Report
 	if !sameInput {
@@ -428,7 +498,7 @@ func (h *Handler) runBoundaryCheck(ctx context.Context, r *http.Request, issue d
 			}
 			model = &m
 		}
-		report, err = boundaries.Check(model, req.Patch, req.Files)
+		report, err = boundaries.Check(model, req.repository, req.Patch, req.Files)
 		if err != nil {
 			return result, baselineError(422, err.Error())
 		}
@@ -446,12 +516,9 @@ func (h *Handler) runBoundaryCheck(ctx context.Context, r *http.Request, issue d
 	reuse := sameInput || r == nil && sameModel && prev.InputSha256 != "" && len(prev.ChangedPaths) >= minFiles
 	paths := report.ChangedPaths
 	if reuse {
-		if prev.PullRequestKind != pr.Kind {
-			return result, baselineError(409, "stale_patch")
-		}
 		paths = prev.ChangedPaths
 	}
-	if len(paths) < minFiles {
+	if len(paths) < minFiles || report.Status == "not_applicable" && (!validComparisonSHA(pr.HeadSha) || !validComparisonSHA(pr.BaseSha)) {
 		return result, baselineError(422, "incomplete_patch")
 	}
 	if reuse {
@@ -461,13 +528,17 @@ func (h *Handler) runBoundaryCheck(ctx context.Context, r *http.Request, issue d
 	if err != nil {
 		return result, err
 	}
+	scope, err := json.Marshal(clauses.BoundaryScope{Repository: req.repository, Reason: report.Reason, ExcludedPaths: report.ExcludedPaths})
+	if err != nil {
+		return result, err
+	}
 	result, err = q.CreatePRBoundaryCheck(ctx, db.CreatePRBoundaryCheckParams{
 		WorkspaceID: issue.WorkspaceID, ProjectID: issue.ProjectID, IssueID: issue.ID,
 		PullRequestKind: pr.Kind, PullRequestID: req.PR, HeadSha: req.Head, BaseSha: req.Base,
 		C4RevisionID: rev.ID, C4RevisionNumber: rev.RevisionNumber, C4PageSlug: row.ProjectBaselinePage.Slug,
 		Status: report.Status, AllowedCount: report.Allowed, ForbiddenCount: report.Forbidden,
 		UnknownCount: report.Unknown, UncoveredCount: report.Uncovered, Findings: findings,
-		InputSha256: digest, ChangedPaths: report.ChangedPaths,
+		InputSha256: digest, ChangedPaths: report.ChangedPaths, BoundaryScope: scope,
 	})
 	if err != nil {
 		return result, err
@@ -476,7 +547,7 @@ func (h *Handler) runBoundaryCheck(ctx context.Context, r *http.Request, issue d
 }
 
 func boundaryKey(issue db.Issue, req boundaryRequest, model pgtype.UUID) string {
-	return fmt.Sprintf("%s/%s/%s/%s/%q/%q/%s", issue.WorkspaceID, issue.ProjectID, issue.ID, req.PR, req.Head, req.Base, model)
+	return fmt.Sprintf("%s/%s/%s/%s/%q/%q/%s/%s/%q", issue.WorkspaceID, issue.ProjectID, issue.ID, req.PR, req.Head, req.Base, model, req.kind, c4.RepositoryKey(req.repository))
 }
 
 func pinBoundaryComparison(ctx context.Context, r *http.Request, q *db.Queries, issue db.Issue, req boundaryRequest, model pgtype.UUID) (db.LockReviewPatchRow, error) {
@@ -515,7 +586,8 @@ func pinBoundaryComparison(ctx context.Context, r *http.Request, q *db.Queries, 
 	if err != nil {
 		return pr, err
 	}
-	if req.Head != pr.HeadSha || req.Base == "" || req.Base != pr.BaseSha || req.kind != "" && req.kind != pr.Kind {
+	if req.Head != pr.HeadSha || req.Base == "" || req.Base != pr.BaseSha || req.kind != pr.Kind ||
+		c4.RepositoryKey(req.repository) != c4.RepositoryKey(boundaryRepository(pr.InstanceUrl, pr.RepoOwner, pr.RepoName)) {
 		return pr, baselineError(409, "stale_patch")
 	}
 	selected, err := boundaryRevision(ctx, q, current, "")
@@ -529,7 +601,7 @@ func pinBoundaryComparison(ctx context.Context, r *http.Request, q *db.Queries, 
 }
 
 func newBoundaryResponse(check db.IssuePrBoundaryCheck) boundaryResponse {
-	return boundaryResponse{IssuePrBoundaryCheck: check, Findings: check.Findings, Candidates: []bindingCandidate{}}
+	return boundaryResponse{IssuePrBoundaryCheck: check, Scope: savedBoundaryScope(check.BoundaryScope), Findings: check.Findings, Candidates: []bindingCandidate{}}
 }
 
 func (h *Handler) getBoundaryCheck(w http.ResponseWriter, r *http.Request, issue db.Issue) {
@@ -627,11 +699,13 @@ func (h *Handler) boundaryReview(r *http.Request, issue db.Issue, params db.List
 		checks[check.ID] = check
 	}
 	var owners c4.Ownership
+	legacy := legacyBoundaryModels{}
 	if rev.ID.Valid && modelGap == "" {
 		canvas, err := wikiC4Model(ctx, current.ProjectBaselinePage, rev)
 		if err != nil {
 			return nil, err
 		}
+		legacy.record(canvas, rev.ID)
 		owners, err = c4.NewOwnership(canvas)
 		if err != nil {
 			modelGap = "c4_invalid_revision"
@@ -652,7 +726,8 @@ func (h *Handler) boundaryReview(r *http.Request, issue db.Issue, params db.List
 		}
 		resp := newBoundaryResponse(check)
 		resp.Number = pr.PrNumber
-		resp.StalePatch = ok && (pr.HeadSha != check.HeadSha || pr.BaseSha != check.BaseSha || pr.BaseSha == "" || pr.HeadSha == "")
+		resp.StalePatch = ok && (pr.HeadSha != check.HeadSha || pr.BaseSha != check.BaseSha || pr.BaseSha == "" || pr.HeadSha == "" ||
+			!legacy.matches(ctx, current, check.C4RevisionID, resp.Scope, boundaryRepository(pr.InstanceUrl, pr.RepoOwner, pr.RepoName)))
 		resp.StaleModel = ok && (modelGap != "" || rev.ID != check.C4RevisionID)
 		switch {
 		case modelGap != "":

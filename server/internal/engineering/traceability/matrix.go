@@ -88,7 +88,7 @@ func (m *Matrix) Assess(issue string, applicable bool, patches []clauses.Patch, 
 			continue
 		}
 		linked = true
-		ready := current && p.Head != "" && p.Base != "" && (p.Boundary == "passed" || p.Boundary == "no_model")
+		ready := current && p.Head != "" && p.Base != "" && p.BoundarySatisfied()
 		r := clauses.LatestReviews(p.ID, verdicts)
 		if len(p.Rechecks) > 0 {
 			r.Rechecks = p.Rechecks

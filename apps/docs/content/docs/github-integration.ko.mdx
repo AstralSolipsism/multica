@@ -145,6 +145,8 @@ multica issue verdict record <issue-id> --stage qa --verdict approved --recheck-
 
 프로젝트 결정권자는 프로젝트 채팅에서 "결제 화면의 마스크가 바뀌었으니 이 PR의 `render.go`를 다시 확인해 주세요"라고 요청할 수 있습니다. 결정 권한이 있는 Wiki 에이전트는 `--decision-input`으로 결정권자의 원래 지시를 참조하거나, 위임받아 직접 결정한 경우 `--decision-reason`으로 이유를 기록합니다. 채팅에서는 재검사만 요청할 수 있으며 독립된 QA 담당자가 결과에 서명합니다.
 
+Wiki 모델의 범위를 제한하려면 내부 최상위 `system` 하나의 `metadata`에 `boundaryRepositories`(예시 `github.com/org/app`) 또는 `boundaryRoots`(예시 `src`)를 설정하세요. 각 항목은 비어 있지 않은 문자열이나 문자열 목록을 받습니다. 두 항목을 모두 생략하면 전체를 검사합니다. `--pr`로 연결된 PR을 지정하면 대상 저장소를 확인할 수 있습니다. 대상 저장소에서는 루트 밖의 명시적 매핑과 관리 대상 코드에 관련된 의존성도 검사합니다. `not_applicable` 사유는 `boundary_scope`에 기록됩니다. 리뷰, QA, 테스트 요건은 그대로 적용됩니다.
+
 경계 검사는 표준 라이브러리와 일반 외부 패키지를 제외합니다. 내부 코드, 리소스, 명시적으로 매핑된 패키지의 가져오기는 Wiki 모델의 의존 방향에 따라 검사합니다. `boundary_uncertain`은 근거가 부족하다는 뜻입니다. 에이전트는 `multica issue boundary-check get <issue-id> --pr <number>`로 누락된 항목을 확인하고 해당 커밋의 파일 소속과 모듈 매니페스트를 조사한 뒤 `--changed-files`로 다시 검사할 수 있습니다. 분석 결과 가져오기가 없을 때만 `"imports": []`를 지정하세요. 확인되지 않은 항목에는 프로젝트 릴리스 정책이 적용됩니다.
 
 ## 여러 워크스페이스

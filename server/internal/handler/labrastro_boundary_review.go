@@ -42,6 +42,7 @@ func (h *Handler) checkReviewBoundaries(ctx context.Context, params db.ListBound
 	if len(prs) > 0 && params.IssueID.Valid {
 		defer h.publishIssuePullRequestsChanged(params.WorkspaceID.String(), params.IssueID)
 	}
+	legacy := legacyBoundaryModels{}
 	var selectedFor pgtype.UUID
 	var row db.BoundaryWikiRevisionsRow
 	for _, pr := range prs {
@@ -57,10 +58,11 @@ func (h *Handler) checkReviewBoundaries(ctx context.Context, params db.ListBound
 			selectedFor = issue.ID
 		}
 		model := row.ProjectBaselineRevision.ID
-		if !model.Valid || pr.CheckID.Valid && pr.C4RevisionID == model {
+		repo := boundaryRepository(pr.InstanceUrl, pr.RepoOwner, pr.RepoName)
+		if !model.Valid || pr.CheckID.Valid && pr.C4RevisionID == model && legacy.matches(ctx, row, pr.C4RevisionID, savedBoundaryScope(pr.BoundaryScope), repo) {
 			continue
 		}
-		req := boundaryRequest{PR: pr.ID, Head: pr.HeadSha, Base: pr.BaseSha, kind: pr.Kind}
+		req := boundaryRequest{PR: pr.ID, Head: pr.HeadSha, Base: pr.BaseSha, kind: pr.Kind, repository: repo}
 		_, err, _ = boundaryFlight.Do(boundaryKey(issue, req, model), func() (any, error) {
 			// A disconnect by the first caller must not cancel a shared comparison.
 			flightCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)

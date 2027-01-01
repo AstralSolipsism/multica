@@ -147,6 +147,8 @@ multica issue verdict record <issue-id> --stage qa --verdict approved --recheck-
 
 In project chat, a project decision-maker can say "Please recheck `render.go` in the checkout PR after the masking change." A Wiki Agent with permission to decide can request the check. It uses `--decision-input` to cite the member’s instruction or `--decision-reason` to explain a decision it made under delegation. An independent QA reviewer signs the result.
 
+To limit a Wiki model’s scope, set `boundaryRepositories` (such as `github.com/org/app`) or `boundaryRoots` (such as `src`) in the `metadata` of one internal top-level `system`. Each accepts a nonempty string or list of strings. Omitting both keeps full checks. Use `--pr` to identify the linked target repository. Within that repository, explicit mappings and dependencies involving controlled code still count outside the roots. A `not_applicable` report explains the exclusion in `boundary_scope`. Review, QA and test requirements still apply.
+
 Boundary checks skip standard libraries and ordinary third-party packages. Imports of internal code, resources and explicitly mapped packages follow the Wiki model’s directed relationships. `boundary_uncertain` means evidence is missing. The agent can run `multica issue boundary-check get <issue-id> --pr <number>`, investigate ownership and manifests at that commit, then rerun with `--changed-files`. Supply `"imports": []` only when analysis confirms there are no imports. Remaining gaps follow the project’s release policy.
 
 ## Multiple workspaces

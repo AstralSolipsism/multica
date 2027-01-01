@@ -94,7 +94,8 @@ func TestBoundaryWorktreePinsPRAndScopesImports(t *testing.T) {
 			io.WriteString(w, `{"status":"violated","head_sha":"old","base_sha":"base","c4_page_slug":"design","c4_revision_number":2,"stale_patch":true,"stale_model":true,"findings":[
 				{"kind":"forbidden","file":"api.go","line":3},
 				{"kind":"uncovered","file":"api.go","missing_basis":"go.mod","recovery_action":"Include the module manifest."}
-			],"additional_reports":[{"pr_number":45,"status":"missing","missing_basis":"patch","recovery_action":"run --worktree ."}],
+			],"additional_reports":[{"pr_number":45,"status":"missing","missing_basis":"patch","recovery_action":"run --worktree ."},
+				{"pr_number":46,"id":"scope-id","status":"not_applicable","boundary_scope":{"repository":"github.com/org/tools","reason":"repository_out_of_scope"}}],
 			"binding_candidates":[{"page_slug":"rules","section_anchor":"BR-7","revision_number":2,
 			"hits":[{"pr_number":42,"path":"api/order.go","component_fqn":"shop.api","c4_page_slug":"design","c4_revision_number":3}]}]}`)
 		default:
@@ -160,7 +161,8 @@ func TestBoundaryWorktreePinsPRAndScopesImports(t *testing.T) {
 		t.Fatal(get, out, err)
 	}
 	if !strings.Contains(out, "Missing go.mod. Include the module manifest.") ||
-		!strings.Contains(out, "PR #45  missing") || !strings.Contains(out, "run --worktree .") ||
+		!strings.Contains(out, "PR #46  not_applicable") || !strings.Contains(out, "check scope-id") ||
+		!strings.Contains(out, "github.com/org/tools  repository_out_of_scope") || !strings.Contains(out, "PR #45  missing") || !strings.Contains(out, "run --worktree .") ||
 		strings.Count(out, "rules#BR-7@v2") != 1 || !strings.Contains(out, "api/order.go → shop.api  design@v3") {
 		t.Fatal(out)
 	}

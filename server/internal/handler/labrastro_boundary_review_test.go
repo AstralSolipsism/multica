@@ -10,6 +10,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/multica-ai/multica/server/internal/engineering/releasegate"
 	"github.com/multica-ai/multica/server/internal/testutil"
 )
 
@@ -24,6 +25,79 @@ func (f baselineWikiFixture) boundaryReport(issue string) boundaryResponse {
 	var result boundaryResponse
 	testutil.Call(f.t, testHandler.prBoundaryChecks, f.request("member", "GET", "/boundary-checks", nil, map[string]string{"id": issue})).Want(200).JSON(&result)
 	return result
+}
+
+func TestReviewBoundaryScopeFollowsTarget(t *testing.T) {
+	f := newBaselineWikiFixture(t)
+	f.enable()
+	f.create("session", "Rules", "rules", nil, nil, "## [BR-4] Orders\nOne")
+	f.create("session", "Architecture", "map", nil, nil, strings.Replace(reviewBoundaryModel, "path '.'",
+		"boundaryRepositories 'github.com/acme/managed' boundaryRoots 'api'", 1))
+	issue := dbfx.Issue(t, "Scope", testutil.Cols{"project_id": f.project})
+	dbfx.Cleanup(t, "DELETE FROM issue_pr_boundary_check WHERE issue_id=$1", issue)
+	dbfx.Cleanup(t, "DELETE FROM project_engineering_release_audit WHERE issue_id=$1", issue)
+	linkMergedGitHubPRForTest(t, issue, "outside")
+	pr := githubPRIDForTest(t, "outside", 1)
+	head, base := strings.Repeat("a", 40), strings.Repeat("b", 40)
+	dbfx.Exec(t, "UPDATE github_pull_request SET head_sha=$1,base_sha=$2,state='open',installation_id=0,changed_files=1 WHERE id=$3", head, base, pr)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		io.WriteString(w, "--- /dev/null\n+++ b/api/notes.md\n@@ -0,0 +1 @@\n+Orders\n")
+	}))
+	defer srv.Close()
+	old := githubAPIBase
+	githubAPIBase = srv.URL
+	defer func() { githubAPIBase = old }()
+	updateIssueForTest(t, issue, map[string]any{"status": "in_review"}).Want(200)
+	first := f.boundaryReport(issue)
+	if first.Status != "not_applicable" || first.Scope == nil || first.Scope.Reason != "repository_out_of_scope" || len(first.ChangedPaths) != 1 || len(first.Candidates) != 0 {
+		t.Fatal(first)
+	}
+	body := map[string]any{"head_sha": head, "base_sha": base, "pull_request_id": pr,
+		"changed_files": []any{map[string]any{"path": "api/notes.md", "imports": []any{}}}}
+	post := func() *testutil.Response {
+		return testutil.Call(t, testHandler.prBoundaryChecks, f.request("member", "POST", "/boundary-checks", body, map[string]string{"id": issue}))
+	}
+	var supplied boundaryResponse
+	post().Want(200).JSON(&supplied)
+	if supplied.Status != first.Status || supplied.Scope.Repository != first.Scope.Repository || supplied.InputSha256 == first.InputSha256 {
+		t.Fatal(supplied)
+	}
+	// A pre-upgrade check can share the comparison, input digest and revision.
+	dbfx.Exec(t, "UPDATE issue_pr_boundary_check SET boundary_scope=NULL,status='passed' WHERE id=$1", supplied.ID)
+	testHandler.broadcastPRSnapshotApplied(t.Context(), parseUUID(pr))
+	latest := f.boundaryReport(issue)
+	if latest.ID == supplied.ID || latest.Status != "not_applicable" || latest.StalePatch {
+		t.Fatal(latest)
+	}
+	f.setRelease("enforce")
+	gate := func() releasegate.Result {
+		var result releasegate.Result
+		f.checkRelease(issue, map[string]any{"pull_request_id": pr, "expected_head_sha": head, "expected_base_sha": base}).JSON(&result)
+		return result
+	}
+	if r := gate(); r.Allowed || len(r.Missing) != 3 || len(r.Patches) != 1 || r.Patches[0].CheckID != latest.ID.String() ||
+		r.Patches[0].Boundary != latest.Status || r.Patches[0].BoundaryScope.Repository != "github.com/acme/outside" {
+		t.Fatal(r)
+	}
+	dbfx.Exec(t, "UPDATE github_pull_request SET repo_name='managed' WHERE id=$1", pr)
+	if v := f.boundaryReport(issue); !v.StalePatch || v.StaleModel {
+		t.Fatal(v)
+	}
+	if r := gate(); len(r.Missing) != 4 || r.Missing[3].Code != "boundary_stale" {
+		t.Fatal(r)
+	}
+	testHandler.broadcastPRSnapshotApplied(t.Context(), parseUUID(pr))
+	if v := f.boundaryReport(issue); v.StalePatch || v.Status != "passed_with_unknowns" || v.UncoveredCount != 1 || len(v.Candidates) != 1 {
+		t.Fatal(v)
+	}
+	body["repository"] = "github.com/acme/outside"
+	post().Want(400)
+	delete(body, "repository")
+	var managed boundaryResponse
+	post().Want(200).JSON(&managed)
+	if managed.Status != "passed" || managed.Scope.Repository != "github.com/acme/managed" {
+		t.Fatal(managed)
+	}
 }
 
 func TestReviewBoundarySnapshotAndRetarget(t *testing.T) {
