@@ -9,9 +9,12 @@ wakeups follow upstream.
 The mechanical checks live in `scripts/upstream-sync` and are driven by
 [`ledger.json`](../../scripts/upstream-sync/ledger.json), the single source of
 truth for thin-plug anchors and residual line budgets, the one migration the
-fork rewrites, the brand overlays and the risk signals. Nothing in it records
-a commit: the previous upstream baseline is the `git merge-base` of `main` and
-`upstream` at run time, so the same gate serves every sync.
+fork rewrites, the brand overlays and the risk signals. The ledger's `baseline` records
+the release tag and SHA used to measure `thinPlugs`. For each sync, compare
+every budget with `git diff --numstat v0.19.2..HEAD` using the reviewed tag.
+Set both counts exactly and remove any host that now matches upstream after
+checking that its behavior is intact. The gate still derives the prior
+baseline from Git ancestry at run time.
 
 - `.github/workflows/upstream-sync-rehearse.yml` (scheduled, or manual with a
   tag, SHA or branch) fetches `multica-ai/multica` read-only, fast-forwards
@@ -84,7 +87,7 @@ a commit: the previous upstream baseline is the `git merge-base` of `main` and
 - Locally, from a checkout whose `origin` is the fork:
 
   ```sh
-  node scripts/upstream-sync/rehearse.mjs --ref v0.19.1 --out /tmp/upstream-sync
+  node scripts/upstream-sync/rehearse.mjs --ref v0.19.2 --out /tmp/upstream-sync
   node scripts/upstream-sync/gate.mjs check --base origin/main --head HEAD
   ```
 
@@ -97,16 +100,16 @@ its sync PR and upgrade issue, not in per-sync ledger files under
 When the gate reports `upstream-branch-behind`, verify that the push URL of
 `origin` belongs to `AstralSolipsism/multica`. Resolve the official tag from
 the read-only source and compare the commit with the reviewed release SHA.
-For v0.19.1 the expected commit is `54933bffa71faefa01d14655274a40a8cbb6ca2d`.
+For v0.19.2 the expected commit is `88c2c27dfcafa429ed3a039a801a4921a18b630f`.
 Both ancestry checks must pass before an authorized maintainer pushes.
 
 ```sh
 set -e
 git remote get-url --push origin
 git fetch --no-tags origin main upstream
-git fetch --no-tags https://github.com/multica-ai/multica.git refs/tags/v0.19.1
+git fetch --no-tags https://github.com/multica-ai/multica.git refs/tags/v0.19.2
 release=$(git rev-parse 'FETCH_HEAD^{commit}')
-test "$release" = 54933bffa71faefa01d14655274a40a8cbb6ca2d
+test "$release" = 88c2c27dfcafa429ed3a039a801a4921a18b630f
 git merge-base --is-ancestor origin/upstream "$release"
 git merge-base --is-ancestor "$release" origin/main
 git diff --name-only origin/upstream "$release" -- .github/workflows
@@ -114,9 +117,9 @@ git diff --name-only origin/upstream "$release" -- .github/workflows
 
 Skip the push if the mirror already contains the release. If the histories
 diverge, stop and review the ancestry. Never force-push or publish the fork
-merge commit to this ref. The v0.19.1 update from `0ab6397e7bcb` changes
-`ci.yml` and `promote-release.yml`, so the fork credential needs Workflows
-write as well as Contents write. Verify the remote tip and rerun the gate.
+merge commit to this ref. The v0.19.1 to v0.19.2 delta leaves workflows
+unchanged. If a future release changes them, the fork credential also
+needs Workflows write. Verify the remote tip and rerun the gate.
 
 ```sh
 git push origin "$release:refs/heads/upstream"
@@ -159,7 +162,7 @@ node scripts/upstream-sync/gate.mjs check --base origin/main --head HEAD
 - [ ] Run `TestDatabaseHasNoForeignKeys` and the `TestLabrastroWakeupCapture`
   tests in `server/internal/migrations`. Exercise both a fresh database and
   a database migrated from the pre-sync fork. Roll back and reapply just the
-  incoming versions (993–1081 for v0.19.1) on disposable databases, then
+  incoming versions (1082–1086 for v0.19.2) on disposable databases, then
   verify that neither database has foreign keys in the public schema.
 - [ ] Verify application cascades for the fork tables.
   `DeleteChatSessionRows` must delete the tip source
@@ -167,6 +170,26 @@ node scripts/upstream-sync/gate.mjs check --base origin/main --head HEAD
   and milestone assignments (9083), and skill deletion must clear placements
   (9001). Exercise `TestLabrastroTipChatLifecycle`, `TestLabrastroDeleteIssueMilestone`
   and `TestLabrastroDeleteSkillPlacement` against migrated PostgreSQL.
+
+## v0.19.2 upgrade checks
+
+- [ ] Compare both directions of `1082_agent_instruction_change`,
+  `1083_task_usage_hourly_recompute_dirty_agents`,
+  `1084_issue_normalized_title_idx`, `1085_github_pull_request_local_reporter`
+  and `1086_task_usage_hourly_agent_lookup` byte for byte with the tag.
+  Verify the title index is valid and the hourly rollup uses the final
+  agent lookup after fresh install and upgrade.
+- [ ] Verify `FF_TWO_FACTOR_RUNS=false` on the target deployment before rollout.
+  Migration 1082 creates the table regardless of the flag. With the default
+  off, unattended runs should proceed without a verification hold.
+  Check project chat and check-ins with `new_project` always on and confirm
+  that changing an Engineering lead still requires the current decision maker.
+- [ ] At a separately authorized release, verify a `v0.19.2-labrastro.1`
+  candidate against the previous installed fork. Check the CLI and Windows
+  installer against the internal `/downloads/latest.json`, verify archive
+  checksums and the staged CLI version, and confirm Web and Desktop report
+  the intended version and retain Labrastro branding. Keep mirror pushes,
+  tagging, deployment and feed activation separate from the sync PR.
 
 ## Go formatting scope
 

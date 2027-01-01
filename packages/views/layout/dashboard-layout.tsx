@@ -8,7 +8,6 @@ import { SidebarProvider } from "@multica/ui/components/ui/sidebar";
 import { cn } from "@multica/ui/lib/utils";
 import { IssueImpactPreview, IssueStatusText, ReleaseWarnings } from "../issues/components/issue-engineering";
 import { WorkspaceTrialNotices } from "../billing/trial-notices";
-import { HeldRunsNotice } from "../run-verification";
 import { AppearanceSync } from "../common/appearance-sync";
 import { ModalRegistry } from "../modals/registry";
 import { SourceBackfillModal } from "../onboarding";
@@ -142,7 +141,6 @@ function DashboardShellBody({
             <NavigationProgress />
             <YouShouldKnowProvider>
               <WorkspaceTrialNotices />
-              <HeldRunsNotice />
               {children}
             </YouShouldKnowProvider>
             <ModalRegistry />
