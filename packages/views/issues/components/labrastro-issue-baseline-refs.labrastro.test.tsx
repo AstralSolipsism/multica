@@ -142,11 +142,12 @@ it.each([
   expect(card.queryByText("Current")).toBeNull();
 });
 
+const report = {
+  status: "passed", pull_request_id: "pr1", pr_number: 1, head_sha: "head", base_sha: "base", findings: [],
+  c4_page_slug: "design", c4_revision_number: 3, allowed_count: 0, forbidden_count: 0, unknown_count: 0, uncovered_count: 0,
+};
+
 it("shows the candidate once with its sources and the other PR's recovery command", async () => {
-  const report = {
-    status: "passed", pull_request_id: "pr1", pr_number: 1, head_sha: "head", base_sha: "base", findings: [],
-    c4_page_slug: "design", c4_revision_number: 3, allowed_count: 0, forbidden_count: 0, unknown_count: 0, uncovered_count: 0,
-  };
   const command = "multica issue boundary-check run task --pr 2 --worktree . --base-sha base";
   boundaryCheck.mockResolvedValue({
     ...report,
@@ -163,9 +164,59 @@ it("shows the candidate once with its sources and the other PR's recovery comman
   const card = within(await screen.findByRole("region", { name: "Architecture check" }));
   expect(card.getByText("rules#BR-7@v2")).toBeTruthy();
   expect(card.getByText("api/docs.md → orders.api")).toBeTruthy();
+  expect(card.getByText("Passed")).toBeVisible();
   expect(card.getByText(command)).toBeVisible();
   expect(card.getByText("Missing input")).toBeVisible();
   expect(card.queryByText("#3")).toBeNull();
+});
+
+it("keeps out-of-scope comparisons quiet and preserves stale recovery instructions", async () => {
+  const outside = { ...report, status: "not_applicable",
+    boundary_scope: { repository: "example.org/team/docs", reason: "repository_out_of_scope", excluded_paths: [] } };
+  boundaryCheck.mockResolvedValue({ ...outside, additional_reports: [
+    { ...outside, pull_request_id: "pr2", pr_number: 2, stale_patch: true, missing_basis: "patch", recovery_action: "recheck PR 2" },
+  ] });
+  renderRefs("project", "page");
+  const card = within(await screen.findByRole("region", { name: "Architecture check" }));
+  expect(card.queryByText("Passed")).toBeNull();
+  expect(card.queryByText("Uncovered")).toBeNull();
+  expect(card.getByText("recheck PR 2")).toBeVisible();
+  const row = card.getByRole("button", { name: "PR #1 · No architecture check needed" });
+  expect(row).toHaveAttribute("aria-expanded", "false");
+  fireEvent.click(row);
+  const details = within(document.getElementById(row.getAttribute("aria-controls")!)!);
+  expect(details.getByText("This repository is outside the model’s scope.")).toBeVisible();
+  expect(details.getByText("example.org/team/docs")).toBeVisible();
+});
+
+it("groups only matching gaps in peek and keeps risks visible alongside excluded paths", async () => {
+  const gap = { kind: "uncovered", rule: "incomplete_analysis", missing_basis: "Import analysis", recovery_action: "Supply imports" };
+  boundaryCheck.mockResolvedValue({
+    ...report, status: "not_applicable", boundary_scope: { reason: "paths_out_of_scope", excluded_paths: [] },
+    additional_reports: [{ ...report, pull_request_id: "pr2", pr_number: 2, status: "violated",
+      boundary_scope: { excluded_paths: ["notes.md"] }, forbidden_count: 1, unknown_count: 1, uncovered_count: 3,
+      findings: [
+        { ...gap, file: "one.ts", line: 3, column: 2 }, { ...gap, file: "two.ts" },
+        { ...gap, file: "package.json", missing_basis: "Manifest", recovery_action: "Restore manifest" },
+        { kind: "unknown", rule: "unresolved_dependency", file: "entry.ts", line: 7 },
+        { kind: "forbidden", rule: "missing_directed_relation", file: "entry.ts", line: 4, source: "ui", target: "db", dependency: "./db" },
+      ] }],
+  });
+  renderRefs("project", "peek");
+  const card = within(await screen.findByRole("region", { name: "Architecture check" }));
+  expect(card.getByText("Violation")).toBeVisible();
+  expect(card.getByText("entry.ts:7")).toBeVisible();
+  expect(card.getByText("ui → db")).toBeVisible();
+  expect(card.getByText("./db")).toBeVisible();
+  expect(card.getByText("package.json")).toBeVisible();
+  expect(card.queryByText("two.ts")).toBeNull();
+  fireEvent.click(card.getByText("Uncovered · 2"));
+  for (const text of ["one.ts:3:2", "two.ts", "Import analysis", "Supply imports"]) expect(card.getByText(text)).toBeVisible();
+  expect(card.queryByText("Restore manifest")).toBeNull();
+  fireEvent.click(card.getByRole("button", { name: "Out of scope · 1" }));
+  expect(card.getByText("notes.md")).toBeVisible();
+  fireEvent.click(card.getByRole("button", { name: "PR #1 · No architecture check needed" }));
+  expect(card.getByText("All changes are outside the model’s scope.")).toBeVisible();
 });
 
 it("keeps boundary evidence visible when the patch and model have changed", async () => {

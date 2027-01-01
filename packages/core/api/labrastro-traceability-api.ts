@@ -2,6 +2,7 @@ import { z } from "zod";
 import type { ApiClient } from "./client";
 import { clientFetch, installLabrastroApiMethods, parseRequiredResponse } from "./labrastro-api-helpers";
 import { c4ReferenceSchema } from "./labrastro-c4-api";
+import { boundaryStatus } from "./labrastro-boundary-check-api";
 import { IssueClauseBindingSchema } from "./labrastro-clause-binding-api";
 import { reviewVerdictSchema, testPatchSchema } from "./labrastro-verdict-api";
 
@@ -15,7 +16,7 @@ const binding = IssueClauseBindingSchema.and(z.object({
   cells: z.object({ implementation: state, tests: state, review: state, qa: state }),
   patches: z.array(testPatchSchema.extend({
     html_url: z.string(), state: z.string(),
-    boundary_status: z.enum(["no_model", "passed", "passed_with_unknowns", "violated", "unknown"]).catch("unknown"),
+    boundary_status: boundaryStatus,
     c4_revision_number: z.number().optional(), stale_model: z.boolean().optional(),
   })).default([]),
   verdicts: z.array(reviewVerdictSchema.extend({ clause: revision })).default([]),

@@ -134,6 +134,8 @@ Verifique as condições na tarefa ou execute `multica issue release-check <issu
 
 A tarefa e `multica issue boundary-check get <issue-id>` mostram as comparações atuais. Use os caminhos e componentes C4 para decidir se deve vincular as cláusulas sugeridas da Wiki. As sugestões não bloqueiam a entrega. Se faltar o patch, acesse o último commit da PR e execute `multica issue boundary-check run <issue-id> --pr <number> --worktree . --base-sha <base>`.
 
+A barra lateral da tarefa agrupa os resultados por causa. Expanda um grupo para ver os arquivos e como corrigir o problema. Se a PR não exigir verificação de arquitetura, expanda a linha para ver o motivo.
+
 A matriz de rastreabilidade e a verificação de liberação mostram as fontes por PR. Uma referência geral fornece contexto. Quem revisa ou faz QA pode confirmar o resultado com `--test-passed-ref` ao aprovar. Para atender ao requisito só com CI, cada entrada obrigatória de `metadata.test` deve corresponder pelo nome completo a uma única verificação bem-sucedida do GitHub App no commit atual. O status verde da PR por si só é insuficiente. Use `multica issue release-check <issue-id> --history` para consultar as evidências registradas em decisões anteriores.
 
 Os novos pareceres de QA registram a autorização no momento da assinatura. A troca de responsável afeta apenas as próximas assinaturas. Os registros antigos sem essa informação ainda seguem o fluxo atual.

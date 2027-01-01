@@ -134,6 +134,8 @@ PR 是怎么关联上的，不影响结果：标题、分支名和正文里的 `
 
 任务的架构边界检查和 `multica issue boundary-check get <issue-id>` 会列出当前比较。请根据命中路径和 C4 组件判断是否补绑 Wiki 条款。提示不会阻断放行。缺少补丁时，切到 PR 最新提交，运行 `multica issue boundary-check run <issue-id> --pr <number> --worktree . --base-sha <base>`。
 
+任务侧栏按原因合并检查结果，展开可查看具体文件和处理建议。无需架构检查的 PR 只占一行，展开可查看原因。
+
 追溯矩阵和放行核验按 PR 列出测试依据。一般引用只提供材料。审阅人或 QA 可在通过结论中用 `--test-passed-ref` 明确确认测试结果。仅靠 CI 满足测试要求时，每个必需的 `metadata.test` 入口都要按完整名称唯一匹配当前提交上成功的 GitHub App 检查。PR 整体为绿不足以证明测试通过。用 `multica issue release-check <issue-id> --history` 可回查历次核验记录的依据。
 
 新 QA 结论会记录签署时的资格依据。换人只影响今后谁能签署。缺少这项依据的旧记录仍按当前工作流核验。

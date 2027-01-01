@@ -772,7 +772,8 @@
       "passed": "合格",
       "passed_with_unknowns": "要確認",
       "violated": "違反あり",
-      "unknown": "不明"
+      "unknown": "不明",
+      "not_applicable": "アーキテクチャチェック不要"
     },
     "kind": {
       "allowed": "許可",
@@ -781,16 +782,24 @@
       "uncovered": "対象外"
     },
     "rule": {
-      "missing_directed_relation": "C4 モデルにこの方向の依存関係がありません。",
-      "unresolved_dependency": "依存先を特定できません。",
-      "missing_path": "一致する metadata.path がありません。",
-      "missing_module": "有効な go.mod がありません。",
-      "incomplete_analysis": "ネイティブ解析の結果が不完全です。",
-      "missing_test_declaration": "#contract に metadata.test がありません。",
-      "unverified_test": "#contract のテストが未登録または未確認です。",
-      "no_changed_files": "変更ファイルがありません。",
+      "missing_directed_relation": "モデルで許可されていない依存方向です。参照元と参照先を確認してください。",
+      "unresolved_dependency": "依存先が不明です。インポート先を確認してください。",
+      "missing_path": "ファイルの所属が不明です。Wiki モデルのパス設定を確認してください。",
+      "missing_module": "有効な go.mod を追加して再チェックしてください。",
+      "incomplete_analysis": "解析情報が不足しています。マニフェストかインポートの解析結果を追加して再チェックしてください。",
+      "missing_test_declaration": "Wiki モデルでコンポーネントのテストを宣言してください。",
+      "unverified_test": "宣言されたテストのファイルと関数を確認し、再チェックしてください。",
+      "no_changed_files": "差分または変更ファイルを追加して再チェックしてください。",
+      "missing_repository": "PR をリンクして対象リポジトリの情報を更新してください。",
+      "invalid_boundary_scope": "Wiki モデルで対象のリポジトリとパスの設定を修正してください。",
       "other": "チェック結果を確認してください。"
-    }
+    },
+    "scope": {
+      "repository_out_of_scope": "対象リポジトリはモデルの範囲外です。",
+      "paths_out_of_scope": "すべての変更がモデルの範囲外です。",
+      "excluded": "対象外のファイル"
+    },
+    "release": "リリースの可否はプロジェクトのポリシーとリリースチェックの結果で決まります。"
   },
   "wikiIssues": {
     "link": "既存のタスクを関連付ける",

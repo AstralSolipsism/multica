@@ -772,7 +772,8 @@
       "passed": "通过",
       "passed_with_unknowns": "待核实",
       "violated": "存在违规",
-      "unknown": "未知"
+      "unknown": "未知",
+      "not_applicable": "无需架构检查"
     },
     "kind": {
       "allowed": "允许",
@@ -781,16 +782,24 @@
       "uncovered": "未覆盖"
     },
     "rule": {
-      "missing_directed_relation": "C4 模型未声明这个方向的依赖。",
-      "unresolved_dependency": "无法确定依赖目标。",
-      "missing_path": "没有匹配该文件的 metadata.path。",
-      "missing_module": "缺少有效的 go.mod。",
-      "incomplete_analysis": "缺少完整的原生解析结果。",
-      "missing_test_declaration": "#contract 组件未声明 metadata.test。",
-      "unverified_test": "#contract 测试缺失或尚未核实。",
-      "no_changed_files": "未提供变更文件。",
+      "missing_directed_relation": "模型不允许此方向的依赖，请核对调用关系。",
+      "unresolved_dependency": "无法确定依赖目标，请核对导入指向。",
+      "missing_path": "文件尚未归属组件，请核对 Wiki 模型中的路径映射。",
+      "missing_module": "缺少有效的 go.mod，请补齐模块清单后重查。",
+      "incomplete_analysis": "解析依据不足，请补齐项目清单或导入结果后重查。",
+      "missing_test_declaration": "组件缺少测试声明，请在 Wiki 模型中补充。",
+      "unverified_test": "无法核实测试入口，请核对测试文件和函数后重查。",
+      "no_changed_files": "缺少变更内容，请补充补丁或变更文件后重查。",
+      "missing_repository": "无法确认目标仓库，请关联 PR 并刷新快照。",
+      "invalid_boundary_scope": "检查范围配置无效，请核对 Wiki 模型中的仓库和路径。",
       "other": "请核对检查详情。"
-    }
+    },
+    "scope": {
+      "repository_out_of_scope": "目标仓库不在模型范围内。",
+      "paths_out_of_scope": "本次改动均在模型范围外。",
+      "excluded": "范围外的文件"
+    },
+    "release": "是否阻止交付，以项目策略和放行核验结果为准。"
   },
   "wikiIssues": {
     "link": "关联已有任务",
