@@ -24,7 +24,9 @@ multica project engineering milestone clear <project-id> --issue <id-or-key> [--
 
 ## Read baseline Wiki
 
-After confirming Engineering is enabled, map first before reading whole pages:
+Map first and read rules directly, even without a maintainer. To verify
+sources on an existing issue, you can mention the listed Wiki maintainer
+in a comment and keep the assignee. Assignments grant no special Wiki rights.
 
 ```bash
 multica project baseline map <project-id>                   # add --page <slug> for sections

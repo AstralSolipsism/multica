@@ -341,7 +341,7 @@ func TestContractDisableBeforeDelivery(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer tx.Rollback(ctx)
-	if _, err = lockIssueContract(ctx, testHandler.Queries.WithTx(tx), ws, pgtype.UUID{}, &response); err != nil || response.ProjectDescription != "" {
+	if _, err = testHandler.lockIssueContract(ctx, testHandler.Queries.WithTx(tx), ws, pgtype.UUID{}, &response); err != nil || response.ProjectDescription != "" {
 		t.Fatal(response.ProjectDescription, err)
 	}
 }
