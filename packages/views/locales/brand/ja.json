@@ -122,9 +122,6 @@
       "art": {
         "connected": "{{name}} が Labrastro に接続されました"
       }
-    },
-    "run_verification": {
-      "scope": "各自が自分の実行について認証します。このマシンが参加しているすべてのワークスペースに適用されます。このコンピューターで別のシステムユーザー、別の Labrastro アカウント、または独自の MULTICA_DAEMON_ID を使うと、保護されていない別のマシンとして扱われます。"
     }
   },
   "workspace": {

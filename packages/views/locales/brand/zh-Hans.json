@@ -119,9 +119,6 @@
       "art": {
         "connected": "{{name}} 已连接到 Labrastro"
       }
-    },
-    "run_verification": {
-      "scope": "每个人为自己发起的运行验证，对这台机器接入的所有工作区生效。在这台电脑上换用其他系统用户、其他 Labrastro 账号或自定义 MULTICA_DAEMON_ID，会被视为另一台机器，不受保护。"
     }
   },
   "workspace": {

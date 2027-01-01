@@ -131,7 +131,7 @@ multica daemon start --foreground
 
 A CLI-launched daemon periodically compares its own compile-time version against
 the `--version` output of the `multica` binary it would re-exec. When they differ
-— `brew upgrade multica`, a re-download, a local `make build` — it waits for any
+after a `multica update`, re-download or local `make build`, it waits for any
 running task to finish, then restarts into the new binary. A running task is
 never interrupted; if the daemon is busy the restart is deferred to the next
 check, and `multica daemon status` shows why it's still on the old version.
@@ -140,8 +140,8 @@ On Linux the daemon replaces itself in place and keeps its process ID, so your
 own systemd unit, wrapper script or container keeps running the new version
 whatever its restart policy is.
 
-This is separate from the GitHub self-update poller: disabling that does not stop
-the daemon from following a binary you installed yourself. To turn it off:
+Disabling the internal release poller still lets the daemon follow a binary
+you installed yourself. To turn off automatic reload, use one of these commands.
 
 ```bash
 MULTICA_DAEMON_AUTO_RELOAD=0 multica daemon start
