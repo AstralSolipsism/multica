@@ -49,7 +49,7 @@ export function isContentTruncated(el: HTMLElement | null): boolean {
  * soon as already-loaded fonts resolve, would lay out whatever mounted with it,
  * such as a whole document.
  */
-function useIsTruncated(ref: RefObject<HTMLElement | null>, content: ReactNode) {
+export function useIsTruncated(ref: RefObject<HTMLElement | null>, content: ReactNode) {
   const [truncated, setTruncated] = useState(false);
   useEffect(() => {
     const el = ref.current;

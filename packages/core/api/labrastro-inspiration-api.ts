@@ -7,6 +7,8 @@ import {
   parseRequiredResponse,
 } from "./labrastro-api-helpers";
 import {
+  InspirationCommentJobSchema,
+  InspirationCommentRefreshSchema,
   InspirationConceptDetailSchema,
   InspirationConceptListSchema,
   InspirationIngestJobsSchema,
@@ -127,6 +129,31 @@ const labrastroInspirationApi = {
   ): Promise<InspirationItemDetail> {
     const raw = await clientFetch<unknown>(this, itemPath(platform, platformItemId), { headers: workspaceHeaders(wsId) });
     return parseRequiredResponse<InspirationItemDetail>(raw, InspirationItemDetailSchema, "GET /api/inspiration/items/:platform/:id");
+  },
+
+  async refreshInspirationComments(
+    this: ApiClient,
+    wsId: string,
+    platform: string,
+    platformItemId: string,
+  ): Promise<z.infer<typeof InspirationCommentRefreshSchema>> {
+    const raw = await clientFetch<unknown>(this, `${itemPath(platform, platformItemId)}/comments/refresh`, {
+      method: "POST", headers: workspaceHeaders(wsId),
+    });
+    return parseRequiredResponse(raw, InspirationCommentRefreshSchema, "POST /api/inspiration/items/:platform/:id/comments/refresh");
+  },
+
+  async getInspirationCommentJob(
+    this: ApiClient,
+    wsId: string,
+    platform: string,
+    platformItemId: string,
+    jobId: string,
+    signal?: AbortSignal,
+  ): Promise<z.infer<typeof InspirationCommentJobSchema>> {
+    const path = `${itemPath(platform, platformItemId)}/comments/refresh/${encodeURIComponent(jobId)}`;
+    const raw = await clientFetch<unknown>(this, path, { headers: workspaceHeaders(wsId), signal });
+    return parseRequiredResponse(raw, InspirationCommentJobSchema, "GET /api/inspiration/items/:platform/:id/comments/refresh/:jobId");
   },
 
   async updateInspirationItemCategories(

@@ -9,7 +9,7 @@ import {
   InspirationStatusSchema,
   InspirationSubmissionSchema,
 } from "./labrastro-inspiration-schemas";
-// Byte-identical to kb/tests/fixtures at 7db890a690e3902517165c5fa745f4c195258aba.
+// Byte-identical to kb/tests/fixtures at 3291e8158f472afd1e4d7c9309b74f73c1e6f043.
 import contract from "./__fixtures__/inspiration-contract.v1.json";
 
 const item = {
@@ -30,6 +30,16 @@ const item = {
 };
 
 describe("inspiration row compatibility", () => {
+  it("preserves the snapshot after failure and isolates unreadable comments from playback", () => {
+    const saved = InspirationItemDetailSchema.parse(contract.comments_ready).comments!;
+    const failed = InspirationItemDetailSchema.parse(contract.comments_failed_snapshot_kept).comments!;
+    expect(failed).toEqual({ ...saved, status: "failed", error: contract.comments_job_failed.error });
+    const malformed = { ...saved, floors: [{ ...saved.floors[0], id: 123 }] };
+    expect(InspirationItemDetailSchema.parse({ ...contract.comments_ready, comments: malformed }).comments).toBeUndefined();
+    expect(InspirationItemDetailSchema.parse(contract.item_local)).toMatchObject({ url: "", imported_at: contract.item_local.imported_at });
+    expect(InspirationItemDetailSchema.parse(contract.item_post).comments).toBeUndefined();
+  });
+
   it("defaults legacy purposes without inventing counts or manual confirmation", () => {
     const legacy = InspirationItemListSchema.parse({ total: 1, items: [item] });
     expect(legacy.items[0]?.purposes).toEqual([]);

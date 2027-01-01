@@ -21,6 +21,548 @@
   "category_recreate": {
     "operation_id": "00000000-0000-4000-8000-000000000002"
   },
+  "comments_disabled": {
+    "author": {
+      "id": "1",
+      "name": "作者",
+      "url": "https://www.douyin.com/user/1"
+    },
+    "categories": [
+      "设计/构图"
+    ],
+    "category": "设计/构图",
+    "comments": {
+      "ai_points": [],
+      "attempted_at": null,
+      "error": {
+        "code": "not_configured",
+        "message": "评论服务未配置"
+      },
+      "fetched_at": null,
+      "floors": [],
+      "refresh_job_id": null,
+      "status": "disabled",
+      "total": 0
+    },
+    "concepts": [
+      {
+        "concept_id": "framing",
+        "title": "构图"
+      },
+      {
+        "concept_id": "negative-space",
+        "title": "负空间"
+      }
+    ],
+    "content_type": "video",
+    "description": "片头示范 #摄影",
+    "duration_seconds": 20.432,
+    "has_cover": true,
+    "highlight": "画面留白",
+    "item_key": "douyin:7690497342344039707",
+    "platform": "douyin",
+    "platform_item_id": "7690497342344039707",
+    "post": null,
+    "published_at": "2026-09-28T16:17:31+08:00",
+    "purposes": [
+      "reference"
+    ],
+    "purposes_pinned": false,
+    "slice": {
+      "end_seconds": 8,
+      "preferred_media": "video",
+      "start_seconds": 1
+    },
+    "submitted_by": {
+      "name": "张",
+      "note": null,
+      "user_id": "u",
+      "via": "chat"
+    },
+    "summary": "构图要点\n保持平衡",
+    "timeline": [
+      {
+        "attribute": null,
+        "start_seconds": 1.0,
+        "text": "注意留白。"
+      }
+    ],
+    "title": "镜头构图",
+    "url": "https://www.douyin.com/video/7690497342344039707"
+  },
+  "comments_empty": {
+    "author": {
+      "id": "1",
+      "name": "作者",
+      "url": "https://www.douyin.com/user/1"
+    },
+    "categories": [
+      "设计/构图"
+    ],
+    "category": "设计/构图",
+    "comments": {
+      "ai_points": [],
+      "attempted_at": "2026-01-01T08:30:00+08:00",
+      "error": null,
+      "fetched_at": null,
+      "floors": [],
+      "refresh_job_id": null,
+      "status": "empty",
+      "total": 0
+    },
+    "concepts": [
+      {
+        "concept_id": "framing",
+        "title": "构图"
+      },
+      {
+        "concept_id": "negative-space",
+        "title": "负空间"
+      }
+    ],
+    "content_type": "video",
+    "description": "片头示范 #摄影",
+    "duration_seconds": 20.432,
+    "has_cover": true,
+    "highlight": "画面留白",
+    "item_key": "douyin:7690497342344039707",
+    "platform": "douyin",
+    "platform_item_id": "7690497342344039707",
+    "post": null,
+    "published_at": "2026-09-28T16:17:31+08:00",
+    "purposes": [
+      "reference"
+    ],
+    "purposes_pinned": false,
+    "slice": {
+      "end_seconds": 8,
+      "preferred_media": "video",
+      "start_seconds": 1
+    },
+    "submitted_by": {
+      "name": "张",
+      "note": null,
+      "user_id": "u",
+      "via": "chat"
+    },
+    "summary": "构图要点\n保持平衡",
+    "timeline": [
+      {
+        "attribute": null,
+        "start_seconds": 1.0,
+        "text": "注意留白。"
+      }
+    ],
+    "title": "镜头构图",
+    "url": "https://www.douyin.com/video/7690497342344039707"
+  },
+  "comments_failed_snapshot_kept": {
+    "author": {
+      "id": "1",
+      "name": "作者",
+      "url": "https://www.douyin.com/user/1"
+    },
+    "categories": [
+      "设计/构图"
+    ],
+    "category": "设计/构图",
+    "comments": {
+      "ai_points": [
+        "评论区提到：作者补充了参数设置。"
+      ],
+      "attempted_at": "2026-01-01T08:30:00+08:00",
+      "error": {
+        "code": "quota_exhausted",
+        "message": "评论服务额度不足"
+      },
+      "fetched_at": "2026-01-01T08:30:00+08:00",
+      "floors": [
+        {
+          "author": {
+            "is_video_author": false,
+            "name": "观众甲"
+          },
+          "id": "7354669356632638218",
+          "images": [
+            {
+              "display": "comment-8650fa3ad33b680c77fdf3067057857d38ade7f3ce31806131530d3a4d027052-display",
+              "thumb": "comment-8650fa3ad33b680c77fdf3067057857d38ade7f3ce31806131530d3a4d027052-thumb"
+            }
+          ],
+          "likes": 128,
+          "replies": [
+            {
+              "author": {
+                "is_video_author": true,
+                "name": "观众乙"
+              },
+              "id": "7354670000000000001",
+              "images": [],
+              "likes": 40,
+              "reply_to_id": null,
+              "reply_to_name": null,
+              "text": "补充：用 1/50 秒"
+            }
+          ],
+          "text": "作者在评论区补充了参数"
+        },
+        {
+          "author": {
+            "is_video_author": false,
+            "name": "观众甲"
+          },
+          "id": "7354671111111111111",
+          "images": [],
+          "likes": 12,
+          "replies": [],
+          "text": "第二条主楼"
+        }
+      ],
+      "refresh_job_id": null,
+      "status": "failed",
+      "total": 2
+    },
+    "concepts": [
+      {
+        "concept_id": "framing",
+        "title": "构图"
+      },
+      {
+        "concept_id": "negative-space",
+        "title": "负空间"
+      }
+    ],
+    "content_type": "video",
+    "description": "片头示范 #摄影",
+    "duration_seconds": 20.432,
+    "has_cover": true,
+    "highlight": "画面留白",
+    "item_key": "douyin:7690497342344039707",
+    "platform": "douyin",
+    "platform_item_id": "7690497342344039707",
+    "post": null,
+    "published_at": "2026-09-28T16:17:31+08:00",
+    "purposes": [
+      "reference"
+    ],
+    "purposes_pinned": false,
+    "slice": {
+      "end_seconds": 8,
+      "preferred_media": "video",
+      "start_seconds": 1
+    },
+    "submitted_by": {
+      "name": "张",
+      "note": null,
+      "user_id": "u",
+      "via": "chat"
+    },
+    "summary": "摘要：构图讲解。",
+    "timeline": [
+      {
+        "attribute": null,
+        "start_seconds": 1.0,
+        "text": "注意留白。"
+      }
+    ],
+    "title": "镜头构图",
+    "url": "https://www.douyin.com/video/7690497342344039707"
+  },
+  "comments_job_empty": {
+    "error": null,
+    "item_key": "douyin:7690497342344039707",
+    "job_id": "00000000-0000-4000-8000-000000000011",
+    "status": "succeeded",
+    "warnings": []
+  },
+  "comments_job_failed": {
+    "error": {
+      "code": "quota_exhausted",
+      "message": "评论服务额度不足"
+    },
+    "item_key": "douyin:7690497342344039707",
+    "job_id": "00000000-0000-4000-8000-000000000015",
+    "status": "failed",
+    "warnings": []
+  },
+  "comments_job_queued": {
+    "error": null,
+    "item_key": "douyin:7690497342344039707",
+    "job_id": "00000000-0000-4000-8000-000000000011",
+    "status": "queued",
+    "warnings": []
+  },
+  "comments_job_ready": {
+    "error": null,
+    "item_key": "douyin:7690497342344039707",
+    "job_id": "00000000-0000-4000-8000-000000000013",
+    "status": "succeeded",
+    "warnings": []
+  },
+  "comments_not_fetched": {
+    "author": {
+      "id": "1",
+      "name": "作者",
+      "url": "https://www.douyin.com/user/1"
+    },
+    "categories": [
+      "设计/构图"
+    ],
+    "category": "设计/构图",
+    "comments": {
+      "ai_points": [],
+      "attempted_at": null,
+      "error": null,
+      "fetched_at": null,
+      "floors": [],
+      "refresh_job_id": null,
+      "status": "not_fetched",
+      "total": 0
+    },
+    "concepts": [
+      {
+        "concept_id": "framing",
+        "title": "构图"
+      },
+      {
+        "concept_id": "negative-space",
+        "title": "负空间"
+      }
+    ],
+    "content_type": "video",
+    "description": "片头示范 #摄影",
+    "duration_seconds": 20.432,
+    "has_cover": true,
+    "highlight": "画面留白",
+    "item_key": "douyin:7690497342344039707",
+    "platform": "douyin",
+    "platform_item_id": "7690497342344039707",
+    "post": null,
+    "published_at": "2026-09-28T16:17:31+08:00",
+    "purposes": [
+      "reference"
+    ],
+    "purposes_pinned": false,
+    "slice": {
+      "end_seconds": 8,
+      "preferred_media": "video",
+      "start_seconds": 1
+    },
+    "submitted_by": {
+      "name": "张",
+      "note": null,
+      "user_id": "u",
+      "via": "chat"
+    },
+    "summary": "构图要点\n保持平衡",
+    "timeline": [
+      {
+        "attribute": null,
+        "start_seconds": 1.0,
+        "text": "注意留白。"
+      }
+    ],
+    "title": "镜头构图",
+    "url": "https://www.douyin.com/video/7690497342344039707"
+  },
+  "comments_ready": {
+    "author": {
+      "id": "1",
+      "name": "作者",
+      "url": "https://www.douyin.com/user/1"
+    },
+    "categories": [
+      "设计/构图"
+    ],
+    "category": "设计/构图",
+    "comments": {
+      "ai_points": [
+        "评论区提到：作者补充了参数设置。"
+      ],
+      "attempted_at": "2026-01-01T08:30:00+08:00",
+      "error": null,
+      "fetched_at": "2026-01-01T08:30:00+08:00",
+      "floors": [
+        {
+          "author": {
+            "is_video_author": false,
+            "name": "观众甲"
+          },
+          "id": "7354669356632638218",
+          "images": [
+            {
+              "display": "comment-8650fa3ad33b680c77fdf3067057857d38ade7f3ce31806131530d3a4d027052-display",
+              "thumb": "comment-8650fa3ad33b680c77fdf3067057857d38ade7f3ce31806131530d3a4d027052-thumb"
+            }
+          ],
+          "likes": 128,
+          "replies": [
+            {
+              "author": {
+                "is_video_author": true,
+                "name": "观众乙"
+              },
+              "id": "7354670000000000001",
+              "images": [],
+              "likes": 40,
+              "reply_to_id": null,
+              "reply_to_name": null,
+              "text": "补充：用 1/50 秒"
+            }
+          ],
+          "text": "作者在评论区补充了参数"
+        },
+        {
+          "author": {
+            "is_video_author": false,
+            "name": "观众甲"
+          },
+          "id": "7354671111111111111",
+          "images": [],
+          "likes": 12,
+          "replies": [],
+          "text": "第二条主楼"
+        }
+      ],
+      "refresh_job_id": null,
+      "status": "ready",
+      "total": 2
+    },
+    "concepts": [
+      {
+        "concept_id": "framing",
+        "title": "构图"
+      },
+      {
+        "concept_id": "negative-space",
+        "title": "负空间"
+      }
+    ],
+    "content_type": "video",
+    "description": "片头示范 #摄影",
+    "duration_seconds": 20.432,
+    "has_cover": true,
+    "highlight": "画面留白",
+    "item_key": "douyin:7690497342344039707",
+    "platform": "douyin",
+    "platform_item_id": "7690497342344039707",
+    "post": null,
+    "published_at": "2026-09-28T16:17:31+08:00",
+    "purposes": [
+      "reference"
+    ],
+    "purposes_pinned": false,
+    "slice": {
+      "end_seconds": 8,
+      "preferred_media": "video",
+      "start_seconds": 1
+    },
+    "submitted_by": {
+      "name": "张",
+      "note": null,
+      "user_id": "u",
+      "via": "chat"
+    },
+    "summary": "摘要：构图讲解。",
+    "timeline": [
+      {
+        "attribute": null,
+        "start_seconds": 1.0,
+        "text": "注意留白。"
+      }
+    ],
+    "title": "镜头构图",
+    "url": "https://www.douyin.com/video/7690497342344039707"
+  },
+  "comments_refresh_202": {
+    "item_key": "douyin:7690497342344039707",
+    "job_id": "00000000-0000-4000-8000-000000000011",
+    "status": "queued"
+  },
+  "comments_refresh_202_failed": {
+    "item_key": "douyin:7690497342344039707",
+    "job_id": "00000000-0000-4000-8000-000000000015",
+    "status": "queued"
+  },
+  "comments_refresh_202_ready": {
+    "item_key": "douyin:7690497342344039707",
+    "job_id": "00000000-0000-4000-8000-000000000013",
+    "status": "queued"
+  },
+  "comments_refresh_busy": {
+    "code": "item_busy",
+    "message": "条目已有进行中的任务，请稍后刷新查看"
+  },
+  "comments_refresh_invalid": {
+    "code": "invalid_input",
+    "message": "输入有误，请检查填写的内容"
+  },
+  "comments_refresh_pending": {
+    "author": {
+      "id": "1",
+      "name": "作者",
+      "url": "https://www.douyin.com/user/1"
+    },
+    "categories": [
+      "设计/构图"
+    ],
+    "category": "设计/构图",
+    "comments": {
+      "ai_points": [],
+      "attempted_at": null,
+      "error": null,
+      "fetched_at": null,
+      "floors": [],
+      "refresh_job_id": "00000000-0000-4000-8000-000000000011",
+      "status": "not_fetched",
+      "total": 0
+    },
+    "concepts": [
+      {
+        "concept_id": "framing",
+        "title": "构图"
+      },
+      {
+        "concept_id": "negative-space",
+        "title": "负空间"
+      }
+    ],
+    "content_type": "video",
+    "description": "片头示范 #摄影",
+    "duration_seconds": 20.432,
+    "has_cover": true,
+    "highlight": "画面留白",
+    "item_key": "douyin:7690497342344039707",
+    "platform": "douyin",
+    "platform_item_id": "7690497342344039707",
+    "post": null,
+    "published_at": "2026-09-28T16:17:31+08:00",
+    "purposes": [
+      "reference"
+    ],
+    "purposes_pinned": false,
+    "slice": {
+      "end_seconds": 8,
+      "preferred_media": "video",
+      "start_seconds": 1
+    },
+    "submitted_by": {
+      "name": "张",
+      "note": null,
+      "user_id": "u",
+      "via": "chat"
+    },
+    "summary": "构图要点\n保持平衡",
+    "timeline": [
+      {
+        "attribute": null,
+        "start_seconds": 1.0,
+        "text": "注意留白。"
+      }
+    ],
+    "title": "镜头构图",
+    "url": "https://www.douyin.com/video/7690497342344039707"
+  },
   "concept": {
     "category": "设计/构图",
     "concept_id": "rhythm",
@@ -347,6 +889,35 @@
       }
     ]
   },
+  "item_local": {
+    "author": {
+      "id": "",
+      "name": "",
+      "url": ""
+    },
+    "categories": [],
+    "category": null,
+    "concepts": [],
+    "content_type": "video",
+    "description": "口型参考",
+    "duration_seconds": 12.5,
+    "has_cover": true,
+    "highlight": "",
+    "imported_at": "2026-01-01T08:00:00+08:00",
+    "item_key": "local:2c1103570a5dc47c65453d433177e4592a638a3e196f8d797038456e805cb7b2",
+    "platform": "local",
+    "platform_item_id": "2c1103570a5dc47c65453d433177e4592a638a3e196f8d797038456e805cb7b2",
+    "post": null,
+    "published_at": null,
+    "purposes": [],
+    "purposes_pinned": false,
+    "slice": null,
+    "submitted_by": null,
+    "summary": "",
+    "timeline": [],
+    "title": "clip.webm",
+    "url": ""
+  },
   "item_post": {
     "author": {
       "id": "1",
@@ -400,6 +971,19 @@
       "设计/构图"
     ],
     "category": "设计/构图",
+    "comments": {
+      "ai_points": [],
+      "attempted_at": null,
+      "error": {
+        "code": "not_configured",
+        "message": "评论服务未配置"
+      },
+      "fetched_at": null,
+      "floors": [],
+      "refresh_job_id": null,
+      "status": "disabled",
+      "total": 0
+    },
     "concepts": [],
     "content_type": "video",
     "description": "片头示范 #摄影",
@@ -441,6 +1025,19 @@
       "设计/构图"
     ],
     "category": "设计/构图",
+    "comments": {
+      "ai_points": [],
+      "attempted_at": null,
+      "error": {
+        "code": "not_configured",
+        "message": "评论服务未配置"
+      },
+      "fetched_at": null,
+      "floors": [],
+      "refresh_job_id": null,
+      "status": "disabled",
+      "total": 0
+    },
     "concepts": [],
     "content_type": "video",
     "description": "片头示范 #摄影",
@@ -768,6 +1365,12 @@
         "title": "镜头构图"
       }
     ]
+  },
+  "media_comment_thumb_meta": {
+    "available": true,
+    "content_type": "image/webp",
+    "object_key": "",
+    "s3_synced": false
   },
   "media_meta": {
     "available": true,

@@ -12,7 +12,8 @@
     "post": "Image post",
     "my_submissions": "My submissions",
     "no_cover": "No cover available",
-    "admin_required": "Only workspace admins can perform this action."
+    "admin_required": "Only workspace admins can perform this action.",
+    "local": "Local"
   },
   "page": {
     "count_label": "{{count}} {{label}}",
@@ -202,7 +203,8 @@
     "unavailable_title": "This inspiration cannot be viewed",
     "details_failed_title": "Failed to load details",
     "unavailable_description": "The content may have been removed, or you may not have permission to view it.",
-    "details_failed_description": "Details are temporarily unavailable. Please try again later."
+    "details_failed_description": "Details are temporarily unavailable. Please try again later.",
+    "imported_at": "Imported {{time}} · Command line"
   },
   "review": {
     "filter_all": "All",
@@ -418,5 +420,57 @@
     "request_mount_sample": "Request example mount",
     "no_samples_title": "This concept has no examples yet",
     "no_samples_description": "A definition alone is not enough; examples make it immediately understandable. Choose one from published inspiration and mount it."
+  },
+  "comments": {
+    "title": "Featured comments",
+    "section": "Comments",
+    "not_fetched": "Not fetched yet",
+    "fetch": "Get comments",
+    "empty": "No highlights yet",
+    "checked": "Checked {{date}}. Mostly casual conversation.",
+    "recheck": "Check again",
+    "disabled": "Comment collection is off. Ask an administrator to enable it.",
+    "fetching": "Fetching comments, usually 20–60 seconds",
+    "updating_saved": "Updating. The saved comments remain available.",
+    "busy": "Updating",
+    "slow": "This is taking longer. The view will refresh when processing finishes.",
+    "updated": "Featured on Douyin · Updated",
+    "refresh": "Update comments",
+    "added_one": "Updated with {{count}} new highlight",
+    "added_other": "Updated with {{count}} new highlights",
+    "latest": "Up to date. No new highlights found.",
+    "failed": "Comment update failed",
+    "failure": "Could not get comments · {{reason}}",
+    "kept": "Update failed · {{reason}}. Kept the snapshot from {{date}}.",
+    "points": "AI highlights",
+    "based_on_one": "From {{count}} featured comment",
+    "based_on_other": "From {{count}} featured comments",
+    "author": "Creator",
+    "likes": "Likes",
+    "reply_to": "Reply to @{{name}}: ",
+    "expand": "Expand",
+    "collapse": "Collapse",
+    "replies_one": "Show {{count}} more reply",
+    "replies_other": "Show {{count}} more replies",
+    "showing": "Showing {{shown}} of {{total}} threads",
+    "more": "Show more",
+    "image": "Comment image {{index}}/{{total}}",
+    "close": "Close image",
+    "errors": {
+      "not_configured": "Comment collection is off",
+      "auth_failed": "Comment service authentication failed",
+      "quota_exhausted": "Comment service quota exhausted",
+      "rate_limited": "Too many requests. Try again later",
+      "video_unavailable": "Video unavailable",
+      "timeout": "Comment service timed out",
+      "upstream_error": "Comment service temporarily unavailable",
+      "invalid_response": "Unreadable comment service response",
+      "selection_failed": "Comment selection failed",
+      "media_failed": "Could not save comment images",
+      "processing_failed": "Could not update the summary or categories",
+      "original_changed": "The source changed. Reload and try again",
+      "job_failed": "Comment processing stopped. Try again",
+      "item_busy": "Another member is updating this item. Check back soon"
+    }
   }
 }

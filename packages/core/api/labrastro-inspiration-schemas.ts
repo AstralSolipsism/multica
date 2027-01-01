@@ -106,11 +106,50 @@ export const InspirationMediaMetaSchema = z.object({
   s3_synced: z.boolean(),
 }).loose();
 
+const commentError = z.object({ code: z.string(), message: z.string() }).loose();
+const comment = z.object({
+  id: z.string(),
+  author: z.object({ name: z.string(), is_video_author: z.boolean() }).loose(),
+  text: z.string(),
+  likes: z.number().int().nonnegative(),
+  images: z.array(z.object({ thumb: z.string(), display: z.string() }).loose()).default([]),
+}).loose();
+
+const comments = z.object({
+  status: z.enum(["not_fetched", "disabled", "ready", "empty", "failed"]).catch("failed"),
+  attempted_at: z.string().nullable(),
+  fetched_at: z.string().nullable(),
+  error: commentError.nullable(),
+  refresh_job_id: z.string().min(1).nullable(),
+  ai_points: z.array(z.string()),
+  total: z.number().int().nonnegative(),
+  floors: z.array(comment.extend({
+    replies: z.array(comment.extend({
+      reply_to_id: z.string().nullish(),
+      reply_to_name: z.string().nullish(),
+    })).default([]),
+  })),
+}).loose();
+
+export const InspirationCommentRefreshSchema = z.object({
+  item_key: z.string(),
+  job_id: z.string().min(1),
+  status: z.literal("queued"),
+}).loose();
+
+export const InspirationCommentJobSchema = InspirationCommentRefreshSchema.extend({
+  status: z.enum(["queued", "running", "succeeded", "failed", "cancelled"]).catch("failed"),
+  error: commentError.nullable(),
+  warnings: z.array(z.string()).default([]),
+});
+
 export const InspirationItemDetailSchema = InspirationCardSchema.extend({
   purposes_pinned: z.boolean().optional(),
   url: z.string(),
   author: z.union([z.string(), z.object({ name: z.string() }).loose()]),
   published_at: z.string().nullable(),
+  imported_at: z.string().nullish(),
+  comments: comments.optional().catch(undefined),
   description: z.string(),
   summary: z.string(),
   timeline: z.array(InspirationTimelineLineSchema).optional(),
@@ -271,6 +310,7 @@ export type InspirationStatus = z.infer<typeof InspirationStatusSchema>;
 export type InspirationPurpose = z.infer<typeof InspirationPurposeSchema>;
 export type InspirationCard = z.infer<typeof InspirationCardSchema>;
 export type InspirationItemList = z.infer<typeof InspirationItemListSchema>;
+export type InspirationComments = z.infer<typeof comments>;
 export type InspirationItemDetail = z.infer<typeof InspirationItemDetailSchema>;
 export type InspirationManagementAgent = z.infer<typeof InspirationManagementAgentSchema>;
 export type InspirationIngestResult = z.infer<typeof InspirationIngestResultSchema>;

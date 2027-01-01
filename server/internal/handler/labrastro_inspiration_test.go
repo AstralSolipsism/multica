@@ -361,6 +361,28 @@ func TestInspirationProxy_AdminOnlySubpaths(t *testing.T) {
 	}
 }
 
+func TestInspirationProxy_MemberRefreshesComments(t *testing.T) {
+	f := newInspirationFixture(t)
+	const path = "items/douyin/1/comments/refresh"
+	f.kb.setAnswer(func(call inspirationKBCall) (int, http.Header, string) {
+		if call.Method == http.MethodPost {
+			return http.StatusAccepted, nil, `{"job_id":"job","status":"queued"}`
+		}
+		return http.StatusOK, nil, `{"job_id":"job","status":"succeeded"}`
+	})
+	f.human(t, f.member, http.MethodPost, "/api/inspiration/"+path, nil).Want(http.StatusAccepted)
+	f.human(t, f.member, http.MethodGet, "/api/inspiration/"+path+"/job", nil).Want(http.StatusOK)
+	for i, want := range []string{path, path + "/job"} {
+		call := f.kb.recorded()[i]
+		if call.Path != "/v1/inspiration/"+want || call.Header.Get("X-KB-Caller-Role") != "member" {
+			t.Fatalf("unexpected forwarded request: %+v", call)
+		}
+	}
+	if len(f.updates) != 1 {
+		t.Fatalf("updates = %d, want only the enqueue broadcast", len(f.updates))
+	}
+}
+
 // A concept page is the team's to edit: kb lets any member edit a live page
 // and refuses the rest itself (a proposal, a status change) in its own words.
 // The proxy only keeps an agent run on the bound management agent.

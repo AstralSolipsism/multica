@@ -26,7 +26,7 @@ import { cn } from "@multica/ui/lib/utils";
 import { useT } from "../i18n";
 import { useDebouncedValue } from "../common/use-debounced-value";
 import type { InspirationFocus } from "./types";
-import { InspirationCover } from "./item-cover";
+import { InspirationCover, PlatformBadge } from "./item-cover";
 import { useInspirationPlayer } from "./player";
 import { formatInspirationDuration, inspirationItemAtAnchor } from "./format";
 import { inspirationErrorMessage } from "./errors";
@@ -364,7 +364,7 @@ function GalleryCard({ item, categories, purpose, coverRetryKey, onOpen }: {
       >
         <div className="relative">
           <InspirationCover retryKey={coverRetryKey} item={item} sizes="(min-width: 1536px) 22vw, (min-width: 1280px) 28vw, (min-width: 640px) 44vw, 92vw" />
-          <span className="absolute left-2 top-2 rounded-md bg-black/70 px-2 py-0.5 text-caption text-white">{item.platform}</span>
+          <PlatformBadge platform={item.platform} className="absolute left-2 top-2 bg-black/70 text-white" />
           {item.content_type === "video" ? (
             <>
               <span className="absolute inset-0 grid place-items-center opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100 motion-reduce:transition-none">

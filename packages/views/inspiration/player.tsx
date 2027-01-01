@@ -14,7 +14,6 @@ import {
 } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  ApiError,
   api,
   inspirationKeys,
   inspirationMediaUrl,
@@ -29,7 +28,6 @@ import {
   AlertCircle,
   ExternalLink,
   Eye,
-  ImageIcon,
   Info,
   Loader2,
   MessageSquareText,
@@ -45,8 +43,9 @@ import { toast } from "sonner";
 import { cn } from "@multica/ui/lib/utils";
 import { useT } from "../i18n";
 import { externalHttpUrl } from "../platform/open-external";
-import { InspirationCover, useInspirationImageSource } from "./item-cover";
-import { inspirationErrorMessage } from "./errors";
+import { InspirationCover, PlatformBadge, PostImage } from "./item-cover";
+import { FeaturedComments } from "./featured-comments";
+import { inspirationErrorMessage, inspirationUnavailable } from "./errors";
 import { formatInspirationDuration, sameItemAnchor } from "./format";
 import {
   InspirationCategoryTag,
@@ -274,8 +273,10 @@ export function InspirationPlayerSurface({
       drawerItem!.platform_item_id,
     ),
     enabled: drawerItem !== null,
+    staleTime: 0,
   });
   const detail = useMemo(() => {
+    if (inspirationUnavailable(detailQuery.error)) return;
     const fetched = detailQuery.data;
     if (!fetched || !drawerItem || fetched.item_key !== drawerItem.item_key) return fetched;
     return {
@@ -283,7 +284,7 @@ export function InspirationPlayerSurface({
       slice: drawerItem.slice,
       post: drawerItem.post ? { ...fetched.post, ...drawerItem.post } : fetched.post,
     };
-  }, [detailQuery.data, drawerItem]);
+  }, [detailQuery.data, detailQuery.error, drawerItem]);
   const drawerIsActive = sameItemAnchor(activeItem, drawerItem);
   const originalUrl = externalHttpUrl(detail?.url);
 
@@ -300,7 +301,7 @@ export function InspirationPlayerSurface({
           role="dialog"
           aria-modal="false"
           className={cn(
-            "pointer-events-auto flex h-full flex-col overflow-hidden rounded-xl border border-border bg-card shadow-floating",
+            "relative pointer-events-auto flex h-full flex-col overflow-hidden rounded-xl border border-border bg-card shadow-floating",
             !drawerItem && "hidden",
           )}
           onKeyDown={(event) => {
@@ -309,7 +310,7 @@ export function InspirationPlayerSurface({
         >
           {drawerItem ? (
               <header className="flex min-h-12 shrink-0 items-center gap-2 border-b border-border px-4">
-                <span className="rounded-md bg-muted px-2 py-0.5 text-caption text-muted-foreground">{drawerItem.platform}</span>
+                <PlatformBadge platform={drawerItem.platform} className="bg-muted text-muted-foreground" />
                 <span className="text-caption text-muted-foreground">{drawerItem.content_type === "video" ? t(($) => $.common.video_clip) : t(($) => $.common.post)}</span>
                 {originalUrl ? (
                   <a
@@ -582,39 +583,6 @@ function ActiveMedia({
   );
 }
 
-function PostImage({
-  workspaceId,
-  item,
-  variant,
-  index,
-}: {
-  workspaceId: string;
-  item: InspirationItemDetail;
-  variant: string;
-  index: number;
-}) {
-  const image = useInspirationImageSource(item, variant, workspaceId);
-  const { t } = useT("inspiration");
-  if (image.failed) {
-    return (
-      <div className="grid aspect-video w-full place-content-center justify-items-center gap-2 rounded-lg border border-border bg-muted p-4 text-muted-foreground">
-        <ImageIcon className="size-7 stroke-[1.4]" aria-hidden="true" />
-        <span className="text-caption">{t(($) => $.common.no_cover)}</span>
-      </div>
-    );
-  }
-  return (
-    <img
-      className="w-full rounded-lg border border-border bg-muted"
-      src={image.src}
-      alt={`${item.title} ${index + 1}`}
-      loading="lazy"
-      decoding="async"
-      onError={image.onError}
-    />
-  );
-}
-
 function DetailBody({
   workspaceId,
   detail,
@@ -660,7 +628,7 @@ function DetailBody({
           categories={categories}
           isAdmin={isAdmin}
         />
-        <TimelineSection detail={detail} onSeek={onSeek} />
+        <TimelineSection workspaceId={workspaceId} detail={detail} onSeek={onSeek} />
       </>
     );
   }
@@ -670,7 +638,7 @@ function DetailBody({
       {detail.images?.length ? (
         <div className="mb-4 space-y-3">
           {detail.images.map((variant, index) => (
-            <PostImage key={variant} workspaceId={workspaceId} item={detail} variant={variant} index={index} />
+            <PostImage key={variant} workspaceId={workspaceId} item={detail} variant={variant} alt={`${detail.title} ${index + 1}`} />
           ))}
         </div>
       ) : <InspirationCover item={detail} className="mb-4 rounded-lg" />}
@@ -983,9 +951,11 @@ function timelineSource(attribute: string | null): TimelineSource {
 }
 
 function TimelineSection({
+  workspaceId,
   detail,
   onSeek,
 }: {
+  workspaceId: string;
   detail: InspirationItemDetail;
   onSeek: (seconds: number) => void;
 }) {
@@ -1006,9 +976,10 @@ function TimelineSection({
   const activeFilter = filter === "all" || presentSources.includes(filter) ? filter : "all";
   const visibleLines = activeFilter === "all" ? lines : lines.filter((line) => line.source === activeFilter);
 
-  return (
-    <section className="mt-5">
-      <h3 className="mb-2 text-label font-semibold text-muted-foreground">{t(($) => $.player.timeline)}</h3>
+  const withTabs = !!detail.comments?.floors.length;
+  const timeline = (
+    <section className={withTabs ? undefined : "mt-5"}>
+      {!withTabs ? <h3 className="mb-2 text-label font-semibold text-muted-foreground">{t(($) => $.player.timeline)}</h3> : null}
       {lines.length === 0 ? (
         <EmptyNotice
           title={t(($) => $.player.no_timeline_title)}
@@ -1094,6 +1065,12 @@ function TimelineSection({
       )}
     </section>
   );
+  if (!detail.comments) return timeline;
+  return (
+    <FeaturedComments workspaceId={workspaceId} detail={detail} comments={detail.comments} lineCount={lines.length}>
+      {timeline}
+    </FeaturedComments>
+  );
 }
 
 function DetailText({
@@ -1110,14 +1087,19 @@ function DetailText({
   const { t, i18n } = useT("inspiration");
   const highlight = detail.highlight.trim();
   const summary = detail.summary.trim();
-  const note = detail.submitted_by?.note?.trim();
+  const author = typeof detail.author === "string" ? detail.author : detail.author.name;
+  const note = detail.platform === "local" ? detail.description.trim() : detail.submitted_by?.note?.trim();
   return (
     <>
       <h2 className="text-title-sm font-semibold leading-snug tracking-[-0.02em]">{detail.title}</h2>
       <div className="mt-1 flex flex-wrap gap-2 text-caption text-muted-foreground">
-        <span>{typeof detail.author === "string" ? detail.author : detail.author.name}</span>
+        {author ? <span>{author}</span> : null}
         {detail.published_at ? (
           <time dateTime={detail.published_at}>{new Date(detail.published_at).toLocaleString(i18n.language)}</time>
+        ) : detail.imported_at ? (
+          <time dateTime={detail.imported_at}>
+            {t(($) => $.player.imported_at, { time: new Date(detail.imported_at).toLocaleString(i18n.language) })}
+          </time>
         ) : null}
       </div>
       {note ? <p className="mt-2 text-body text-muted-foreground">{note}</p> : null}
@@ -1150,7 +1132,7 @@ function DetailText({
 
 function DetailError({ error, retry }: { error: Error; retry: () => void }) {
   const { t } = useT("inspiration");
-  const unavailable = error instanceof ApiError && [401, 403, 404].includes(error.status);
+  const unavailable = inspirationUnavailable(error);
   return (
     <div className="grid justify-items-center gap-3 px-4 py-12 text-center" role="alert">
       <h2 className="text-body font-semibold">{unavailable ? t(($) => $.player.unavailable_title) : t(($) => $.player.details_failed_title)}</h2>
