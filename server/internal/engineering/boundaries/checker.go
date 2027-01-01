@@ -27,6 +27,8 @@ type Report struct {
 	Allowed, Forbidden, Unknown, Uncovered int32
 	Findings                               []Finding
 	ChangedPaths                           []string
+	Reason                                 string
+	ExcludedPaths                          []string
 }
 
 func (r *Report) add(f Finding) {
@@ -98,7 +100,7 @@ func (m modules) owner(idx c4.Ownership, target string) *c4.Component {
 	return owner
 }
 
-func (m modules) dependency(f Finding, dep Import, mod manifest, idx c4.Ownership, edges []c4.Edge) Finding {
+func (m modules) dependency(f Finding, dep Import, mod manifest, idx c4.Ownership, edges []c4.Edge, scope pathScope) Finding {
 	if dep.Dynamic && dep.Resolved == "" {
 		f.Kind, f.Rule = "unknown", "unresolved_dependency"
 		f.MissingBasis, f.RecoveryAction = "static import target", "Resolve the dynamic target and rerun with the native analyzer's import results."
@@ -131,7 +133,11 @@ func (m modules) dependency(f Finding, dep Import, mod manifest, idx c4.Ownershi
 		f.Kind, f.Rule = "uncovered", "incomplete_analysis"
 		f.MissingBasis, f.RecoveryAction = "package or alias resolution", "Supply package.json as context_only or imports[].resolved and rerun with --changed-files."
 		return f
+	case validPath(target) && f.Source == "" && !scope.contains(f.File) && !scope.contains(target):
+		// Both endpoints are known to be outside this partial model.
+		return Finding{}
 	}
+	scope.touch(target)
 	return classify(f, edges)
 }
 
@@ -147,7 +153,8 @@ func (r *Report) checkContract(owner *c4.Component, filename string, byPath map[
 	}
 }
 
-func (r *Report) checkImports(file File, source string, mods modules, mod manifest, idx c4.Ownership, edges []c4.Edge) error {
+func checkImports(file File, source string, mods modules, mod manifest, idx c4.Ownership, edges []c4.Edge, scope pathScope) ([]Finding, error) {
+	var findings []Finding
 	var missing Finding
 	switch {
 	case mods.missing != "" && (file.Path == "go.work" || path.Ext(file.Path) == ".go"):
@@ -161,13 +168,13 @@ func (r *Report) checkImports(file File, source string, mods modules, mod manife
 	}
 	if file.Path == "go.work" || path.Base(file.Path) == "go.mod" || path.Base(file.Path) == "package.json" {
 		if missing.Kind != "" {
-			r.add(missing)
+			findings = append(findings, missing)
 		}
-		return nil
+		return findings, nil
 	}
 	imports, complete := file.imports()
 	if !complete {
-		r.add(Finding{Kind: "uncovered", Source: source, File: file.Path, Rule: "incomplete_analysis",
+		findings = append(findings, Finding{Kind: "uncovered", Source: source, File: file.Path, Rule: "incomplete_analysis",
 			MissingBasis: "complete import analysis", RecoveryAction: "Rerun with full Go or project sources, or supply native imports via --changed-files. Use [] only after verifying there are no imports."})
 	}
 	added := make(map[int]bool, len(file.AddedLines))
@@ -176,7 +183,7 @@ func (r *Report) checkImports(file File, source string, mods modules, mod manife
 	}
 	for _, dep := range imports {
 		if dep.Line < 1 || dep.Column < 0 {
-			return ErrInvalidPatch
+			return nil, ErrInvalidPatch
 		}
 		if file.AddedLines != nil && !added[dep.Line] {
 			continue
@@ -185,17 +192,18 @@ func (r *Report) checkImports(file File, source string, mods modules, mod manife
 		if missing.Kind != "" && missing.Line == 0 {
 			missing.Line, missing.Column, missing.Dependency = dep.Line, dep.Column, dep.Specifier
 		}
-		if result := mods.dependency(f, dep, mod, idx, edges); result.Kind != "" {
-			r.add(result)
+		if result := mods.dependency(f, dep, mod, idx, edges, scope); result.Kind != "" {
+			scope.touch(file.Path)
+			findings = append(findings, result)
 		}
 	}
 	if missing.Kind != "" {
-		r.add(missing)
+		findings = append(findings, missing)
 	}
-	return nil
+	return findings, nil
 }
 
-func Check(model *c4.C4CanvasModel, patch string, supplied []File) (Report, error) {
+func Check(model *c4.C4CanvasModel, repository, patch string, supplied []File) (Report, error) {
 	r := Report{Status: "passed", Findings: []Finding{}, ChangedPaths: []string{}}
 	if model == nil {
 		r.Status = "no_model"
@@ -209,6 +217,7 @@ func Check(model *c4.C4CanvasModel, patch string, supplied []File) (Report, erro
 	if err != nil {
 		return r, err
 	}
+	scope, outside := r.scope(model, idx, repository)
 	byPath := map[string]File{}
 	var goMods, packages modules
 	for _, file := range files {
@@ -216,7 +225,10 @@ func Check(model *c4.C4CanvasModel, patch string, supplied []File) (Report, erro
 			return r, ErrInvalidPatch
 		}
 		byPath[file.Path] = file
-		if !file.Deleted {
+		if !file.ContextOnly {
+			r.ChangedPaths = append(r.ChangedPaths, file.Path)
+		}
+		if !outside && !file.Deleted {
 			switch path.Base(file.Path) {
 			case "go.mod":
 				goMods.add(file.Path, goManifest(file))
@@ -225,13 +237,26 @@ func Check(model *c4.C4CanvasModel, patch string, supplied []File) (Report, erro
 			}
 		}
 	}
-	goMods.resolveReplacements(byPath["go.work"])
-	checked := map[string]bool{}
+	if len(r.ChangedPaths) == 0 {
+		r.add(Finding{Kind: "uncovered", Rule: "no_changed_files"})
+		return r, nil
+	}
+	if outside {
+		r.Status, r.Reason = "not_applicable", "repository_out_of_scope"
+		return r, nil
+	}
+	goMods.resolveReplacements(byPath["go.work"], scope)
+	// Resolve the added edges first. A controlled import can make a changed
+	// target relevant even when that target precedes its source in the diff.
+	type analysis struct {
+		owner   *c4.Component
+		imports []Finding
+	}
+	results := make(map[string]analysis, len(r.ChangedPaths))
 	for _, file := range files {
 		if file.ContextOnly {
 			continue
 		}
-		r.ChangedPaths = append(r.ChangedPaths, file.Path)
 		mods := packages
 		if file.Path == "go.work" || path.Base(file.Path) == "go.mod" || path.Ext(file.Path) == ".go" {
 			mods = goMods
@@ -239,24 +264,38 @@ func Check(model *c4.C4CanvasModel, patch string, supplied []File) (Report, erro
 		mod := mods.nearest(file.Path)
 		owner := mods.owner(idx, file.Path)
 		source := ""
-		if owner == nil {
-			r.add(Finding{Kind: "uncovered", File: file.Path, Rule: "missing_path"})
-		} else {
+		if owner != nil {
 			source = owner.FQN
-			if owner.Contract && !checked[source] {
-				checked[source] = true
-				r.checkContract(owner, file.Path, byPath)
+			scope.touch(file.Path)
+		}
+		var imports []Finding
+		if !file.Deleted {
+			imports, err = checkImports(file, source, mods, mod, idx, model.Edges, scope)
+			if err != nil {
+				return r, err
 			}
 		}
-		if file.Deleted {
+		results[file.Path] = analysis{owner, imports}
+	}
+	checked := map[string]bool{}
+	for _, name := range r.ChangedPaths {
+		if !scope.contains(name) && !scope.required[name] {
+			r.ExcludedPaths = append(r.ExcludedPaths, name)
 			continue
 		}
-		if err := r.checkImports(file, source, mods, mod, idx, model.Edges); err != nil {
-			return r, err
+		a := results[name]
+		if owner := a.owner; owner == nil {
+			r.add(Finding{Kind: "uncovered", File: name, Rule: "missing_path"})
+		} else if owner.Contract && !checked[owner.FQN] {
+			checked[owner.FQN] = true
+			r.checkContract(owner, name, byPath)
+		}
+		for _, finding := range a.imports {
+			r.add(finding)
 		}
 	}
-	if len(r.ChangedPaths) == 0 {
-		r.add(Finding{Kind: "uncovered", Rule: "no_changed_files"})
+	if len(r.ExcludedPaths) == len(r.ChangedPaths) {
+		r.Status, r.Reason, r.ExcludedPaths = "not_applicable", "paths_out_of_scope", nil
 	}
 	return r, nil
 }

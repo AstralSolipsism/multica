@@ -2,8 +2,8 @@
 INSERT INTO issue_pr_boundary_check (
     workspace_id, project_id, issue_id, pull_request_kind, pull_request_id, head_sha, base_sha,
     c4_revision_id, c4_revision_number, c4_page_slug, status,
-    allowed_count, forbidden_count, unknown_count, uncovered_count, findings, input_sha256, changed_paths
-) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)
+    allowed_count, forbidden_count, unknown_count, uncovered_count, findings, input_sha256, changed_paths, boundary_scope
+) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)
 RETURNING *;
 
 -- name: LatestPRBoundaryCheck :one
@@ -23,22 +23,23 @@ SELECT pg_advisory_xact_lock(hashtextextended(sqlc.arg(comparison)::text, 9106))
 -- and the report reader. Prefer the current pair even after a retarget back.
 WITH linked AS (
     SELECT 'github'::text AS kind, l.issue_id, p.id, p.pr_number, p.head_sha, p.base_sha,
-           p.repo_owner, p.repo_name, p.installation_id, p.changed_files
+           p.repo_owner, p.repo_name, p.installation_id, p.changed_files, 'https://github.com'::text AS instance_url
     FROM issue_pull_request l JOIN github_pull_request p ON p.id = l.pull_request_id
     WHERE p.workspace_id = $1
     UNION ALL
     SELECT 'vcs'::text, l.issue_id, p.id, p.pr_number, p.head_sha, p.base_sha,
-           p.repo_owner, p.repo_name, 0::bigint, p.changed_files
+           p.repo_owner, p.repo_name, 0::bigint, p.changed_files, COALESCE(vc.instance_url, '')
     FROM issue_vcs_pull_request l JOIN vcs_pull_request p ON p.id = l.pull_request_id
+    LEFT JOIN vcs_connection vc ON vc.id = p.connection_id AND vc.workspace_id = p.workspace_id
     WHERE p.workspace_id = $1 AND NOT sqlc.arg('review_only')::boolean
 )
-SELECT l.*, i.project_id, i.created_at, b.id AS check_id, b.c4_revision_id,
+SELECT l.*, i.project_id, i.created_at, b.id AS check_id, b.c4_revision_id, b.boundary_scope,
        EXISTS (SELECT 1 FROM github_installation g WHERE g.workspace_id = i.workspace_id
          AND g.installation_id = l.installation_id) AS connected
 FROM linked l JOIN issue i ON i.workspace_id = $1 AND i.id = l.issue_id
 JOIN project_engineering e ON e.workspace_id = i.workspace_id AND e.project_id = i.project_id AND e.enabled
 LEFT JOIN LATERAL (
-    SELECT c.id, c.c4_revision_id FROM issue_pr_boundary_check c
+    SELECT c.id, c.c4_revision_id, c.boundary_scope FROM issue_pr_boundary_check c
     WHERE c.workspace_id = $1 AND c.issue_id = i.id AND c.project_id = i.project_id
       AND c.pull_request_id = l.id AND c.pull_request_kind = l.kind
       -- Only fingerprinted reports recorded paths. Older reports remain

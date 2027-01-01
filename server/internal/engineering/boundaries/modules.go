@@ -99,9 +99,9 @@ func (m modules) applyReplacements(members []manifest, overrides []*modfile.Repl
 	}
 }
 
-func (m *modules) resolveReplacements(work File) {
+func (m *modules) resolveReplacements(work File, scope pathScope) {
 	if work.Path != "" && !work.Deleted {
-		m.workspace(work)
+		m.workspace(work, scope)
 	}
 	for _, mod := range m.byDir {
 		if mod.goMod != nil && mod.replacements == nil && len(mod.goMod.Replace) != 0 {
@@ -110,7 +110,7 @@ func (m *modules) resolveReplacements(work File) {
 	}
 }
 
-func (m *modules) workspace(f File) {
+func (m *modules) workspace(f File, scope pathScope) {
 	src := f.goManifestSource()
 	work, err := modfile.ParseWork(f.Path, []byte(src), nil)
 	if err != nil || strings.TrimSpace(src) == "" {
@@ -123,6 +123,9 @@ func (m *modules) workspace(f File) {
 		if dir != "." && !validPath(dir) {
 			continue
 		}
+		// Every member can affect the versions and replacements selected
+		// for a controlled module, including siblings outside its root.
+		scope.touch(path.Join(dir, "go.mod"))
 		mod := m.byDir[dir]
 		if mod.goMod == nil {
 			m.missing = path.Join(dir, "go.mod")

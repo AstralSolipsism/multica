@@ -54,6 +54,14 @@ func SnapshotDigest(targets []Clause) string {
 	return fmt.Sprintf("%x", hash.Sum(nil))
 }
 
+// BoundaryScope records the basis of one check, never a projection of the
+// latest model onto an older report.
+type BoundaryScope struct {
+	Repository    string   `json:"repository,omitempty"`
+	Reason        string   `json:"reason,omitempty"`
+	ExcludedPaths []string `json:"excluded_paths,omitempty"`
+}
+
 type Patch struct {
 	Workspace     string         `json:"-"`
 	Project       string         `json:"-"`
@@ -73,8 +81,20 @@ type Patch struct {
 	Base          string         `json:"base_sha"`
 	CheckID       string         `json:"check_id,omitempty"`
 	Boundary      string         `json:"boundary_status,omitempty"`
+	BoundaryScope *BoundaryScope `json:"boundary_scope,omitempty"`
 	ModelRevision int32          `json:"c4_revision_number,omitempty"`
 	StaleModel    bool           `json:"stale_model,omitempty"`
+}
+
+func (p Patch) BoundarySatisfied() bool {
+	switch p.Boundary {
+	case "passed", "no_model":
+		return true
+	case "not_applicable":
+		return p.CheckID != "" && p.BoundaryScope != nil && p.BoundaryScope.Repository != "" &&
+			(p.BoundaryScope.Reason == "repository_out_of_scope" || p.BoundaryScope.Reason == "paths_out_of_scope")
+	}
+	return false
 }
 
 type Evidence struct {
