@@ -13,7 +13,7 @@ import { Button } from "@multica/ui/components/ui/button";
 import { Textarea } from "@multica/ui/components/ui/textarea";
 import { Skeleton } from "@multica/ui/components/ui/skeleton";
 import { Badge } from "@multica/ui/components/ui/badge";
-import { CircleCheck, FolderPlus, ListChecks, Play, Sparkles, Undo2 } from "@multica/ui/icons";
+import { BookOpen, CircleCheck, FolderPlus, ListChecks, Play, Sparkles, Undo2 } from "@multica/ui/icons";
 import { toast } from "sonner";
 import { useLocale, useT } from "../i18n";
 import { useInspirationPlayer } from "./player";
@@ -280,13 +280,14 @@ export function InspirationReview({ workspaceId }: { workspaceId: string }) {
       ) : (
         <div className="grid gap-3">
           {visibleItems.map((item) => {
+            const ProposalIcon = item.kind === "concept" ? BookOpen : FolderPlus;
             const rejecting = rejectingId === item.review_id;
             const decidingThis = decide.isPending && decide.variables?.review_id === item.review_id;
             return (
               <article key={item.review_id} className="grid gap-4 rounded-xl border border-border bg-card p-4 md:grid-cols-[7.5rem_minmax(0,1fr)_auto]">
                 {item.kind === "newcat" || item.kind === "concept" ? (
                   <div className="flex min-h-28 flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-brand/40 bg-brand/5 p-3 text-center text-brand">
-                    <FolderPlus aria-hidden className="size-5" />
+                    <ProposalIcon aria-hidden className="size-5" />
                     <span className="break-words text-body font-medium">
                       {item.kind === "newcat" ? item.category : item.concept.category}
                     </span>
