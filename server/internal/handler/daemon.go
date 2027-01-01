@@ -3045,7 +3045,7 @@ func (h *Handler) finalizeClaimDelivery(
 	var releaseMarker string
 	authorize := func(qtx *db.Queries, tokenParams *db.CreateTaskTokenParams) error {
 		// Lead changes and project deletion lock projects before agents.
-		contract, err := lockIssueContract(ctx, qtx, runtime.WorkspaceID, task.IssueID, response)
+		contract, err := h.lockIssueContract(ctx, qtx, runtime.WorkspaceID, task.IssueID, response)
 		if err != nil {
 			return fmt.Errorf("lock issue contract: %w", err)
 		}
