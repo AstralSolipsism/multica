@@ -110,6 +110,53 @@ rename to archive/cart_test.go
 	}
 }
 
+func TestEditedRenameChecksDestinationImports(t *testing.T) {
+	model := &c4.C4CanvasModel{Elements: []c4.Element{
+		{Kind: "system", ID: "app", Metadata: map[string]any{"boundaryRoots": "src"}},
+		{ID: "api", Metadata: map[string]any{"path": "src/api"}},
+		{ID: "billing", Metadata: map[string]any{"path": "src/billing"}},
+	}}
+	check := func(from, to, context, content string) Report {
+		t.Helper()
+		patch := "diff --git a/" + from + " b/" + to + "\nrename from " + from + "\nrename to " + to +
+			"\n--- a/" + from + "\n+++ b/" + to + "\n@@ -1,2 +1,2 @@\n-package old\n+package moved\n " + context + "\n"
+		files := []File{{Path: "go.mod", ContextOnly: true, Content: "module example.org/app\n"}}
+		if content != "" {
+			files = append(files, File{Path: to, Content: content})
+		}
+		r, err := Check(model, "github.com/org/app", patch, files)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	const dep = `import _ "example.org/app/src/api"`
+	const dst = "src/billing/run.go"
+	if r := check("tools/run.go", dst, dep, ""); r.Forbidden != 1 || r.Uncovered != 1 || r.Findings[1].Line != 2 {
+		t.Error(r)
+	}
+	if r := check("src/api/run.go", "archive/run.go", dep, ""); r.Unknown != 1 || len(r.ExcludedPaths) != 0 {
+		t.Error(r)
+	}
+	if r := check("src/api/run.go", "archive/run.go", "", ""); r.Status != "passed_with_unknowns" || len(r.ExcludedPaths) != 0 {
+		t.Error(r)
+	}
+	if r := check("tools/run.go", dst, "", ""); r.Status != "passed_with_unknowns" || r.Findings[0].Rule != "incomplete_analysis" {
+		t.Error(r)
+	}
+	if r := check("tools/run.go", dst, "", "package moved\n\n"+dep+"\n"); r.Forbidden != 1 || r.Uncovered != 0 || r.Findings[0].Line != 3 {
+		t.Error(r)
+	}
+}
+
+func TestPatchRejectsEmptyRenamePath(t *testing.T) {
+	for _, patch := range []string{"rename from \nrename to new", "rename from old\nrename to \"\"", "rename from old\n+++ b/new"} {
+		if _, err := PatchFiles(patch); err != ErrInvalidPatch {
+			t.Error(patch, err)
+		}
+	}
+}
+
 func TestInvalidBoundaryScopeKeepsCoverage(t *testing.T) {
 	for _, declaration := range []string{
 		"boundaryRepositories ''",

@@ -64,7 +64,10 @@ func PatchFiles(patch string) ([]File, error) {
 			case '-', ' ':
 				minus--
 			case '+':
-				current.AddedLines = append(current.AddedLines, h.start+len(h.lines))
+				// Keep AddedLines nil on a rename so all imports move with the file.
+				if current.renamedFrom == "" {
+					current.AddedLines = append(current.AddedLines, h.start+len(h.lines))
+				}
 			default:
 				return nil, ErrInvalidPatch
 			}
@@ -76,8 +79,9 @@ func PatchFiles(patch string) ([]File, error) {
 				return nil, ErrInvalidPatch
 			}
 		case renameFrom != "":
-			to, ok := strings.CutPrefix(line, "rename to ")
-			if !ok {
+			rawTo, ok := strings.CutPrefix(line, "rename to ")
+			to := patchPath(rawTo, "")
+			if !ok || to == "" {
 				return nil, ErrInvalidPatch
 			}
 			// Match git diff --no-renames. The extended headers also work
@@ -86,7 +90,7 @@ func PatchFiles(patch string) ([]File, error) {
 				files = append(files, File{})
 			}
 			files[len(files)-1] = File{Path: renameFrom, Deleted: true}
-			files = append(files, File{Path: patchPath(to, "")})
+			files = append(files, File{Path: to, renamedFrom: renameFrom})
 			current, renameFrom = &files[len(files)-1], ""
 		case strings.HasPrefix(line, "diff --git "):
 			current, old = nil, ""
@@ -171,9 +175,8 @@ func inputFiles(patch string, supplied []File) ([]File, error) {
 				}
 			}
 		}
-		file.ContextOnly, file.AddedLines, file.Deleted = false, p.AddedLines, p.Deleted
-		file.created, file.hunks = p.created, p.hunks
-		files[i] = file
+		p.Content, p.Imports, p.Tests = file.Content, file.Imports, file.Tests
+		files[i] = p
 	}
 	return files, nil
 }

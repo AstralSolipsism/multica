@@ -174,6 +174,11 @@ func checkImports(file File, source string, mods modules, mod manifest, idx c4.O
 	}
 	imports, complete := file.imports()
 	if !complete {
+		// A partial edit to a moved, controlled source cannot establish that
+		// the destination has no dependencies back into the model.
+		if from := file.renamedFrom; from != "" && len(file.hunks) > 0 && (scope.contains(from) || scope.required[from]) {
+			scope.touch(file.Path)
+		}
 		findings = append(findings, Finding{Kind: "uncovered", Source: source, File: file.Path, Rule: "incomplete_analysis",
 			MissingBasis: "complete import analysis", RecoveryAction: "Rerun with full Go or project sources, or supply native imports via --changed-files. Use [] only after verifying there are no imports."})
 	}

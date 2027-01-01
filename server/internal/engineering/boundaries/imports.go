@@ -23,6 +23,7 @@ type File struct {
 	ContextOnly bool     `json:"context_only,omitempty"`
 	Deleted     bool     `json:"deleted,omitempty"`
 	created     bool
+	renamedFrom string
 	hunks       []hunk
 }
 
@@ -95,7 +96,9 @@ func (f File) imports() ([]Import, bool) {
 		return parse(f.Content, 1)
 	}
 	var result []Import
-	complete := len(f.hunks) > 0
+	// A rename changes the source of every edge. Even a hunk starting
+	// at line one may omit imports that now need checking.
+	complete := len(f.hunks) > 0 && f.renamedFrom == ""
 	for _, h := range f.hunks {
 		imports, ok := parse(strings.Join(h.lines, "\n"), h.start)
 		result = append(result, imports...)
