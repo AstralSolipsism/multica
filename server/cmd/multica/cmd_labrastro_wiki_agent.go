@@ -28,7 +28,7 @@ func setWikiDecisionSource(cmd *cobra.Command, body map[string]any) {
 }
 
 func newWikiAgentCmd() *cobra.Command {
-	root := &cobra.Command{Use: "wiki-agent", Short: "Consult a project's Wiki Agent and review proposed changes"}
+	root := &cobra.Command{Use: "wiki-agent", Short: "Manage the project Wiki maintainer, ask questions and review proposed changes"}
 	root.PersistentFlags().String("output", "json", "Output format (json)")
 	add := func(name, short string) *cobra.Command {
 		c := &cobra.Command{Use: name + " <project-id>", Short: short, Args: cobra.ExactArgs(1), RunE: runWikiAgent}
@@ -38,11 +38,23 @@ func newWikiAgentCmd() *cobra.Command {
 	get := add("get", "Show binding, permissions, check progress and cited answers")
 	get.Flags().String("before", "", "Read turns before this input UUID")
 	get.Flags().Int64("permission-revision", 0, "Show the recorded permission change at this revision")
-	get.MarkFlagsMutuallyExclusive("before", "permission-revision")
+	get.Flags().String("decision-input", "", "Show the settings receipt for a message in the original chat")
+	get.MarkFlagsMutuallyExclusive("before", "permission-revision", "decision-input")
 	permissions := add("permissions", "Replace decision and execution rights for the current Wiki Agent")
 	permissions.Flags().String("file", "", "JSON with binding_epoch, base_revision, can_decide, can_execute. Wiki turns must cite the project decider's current input_id")
 	_ = permissions.MarkFlagRequired("file")
-	set := add("set", "Bind, replace or clear the Wiki Agent").Flags()
+	settings := add("set", "Assign, replace or remove the Wiki maintainer, or change scope and checks")
+	settings.Long = `In a private chat or the project's Lead chat, review the member's instructions,
+delegation and latest corrections with chat history. Run project wiki-agent get
+for each project. If can_manage, use its current_input_id and binding_epoch
+in one patch per project and message. Use --if-unbound for vacancies only.
+Check the result and read back with get. On conflict review what changed before
+acting. Replacing a maintainer clears the old scope and disables checks unless
+explicitly set. This command does not grant decision or execution rights.`
+	set := settings.Flags()
+	set.String("decision-input", "", "Chat message UUID from get (required for chat tasks)")
+	set.Int64("binding-epoch", 0, "Expected binding epoch from get, including zero for first assignment")
+	set.Bool("if-unbound", false, "Skip projects with a maintainer, even if assigned since the read")
 	set.String("agent", "", "Agent name or ID")
 	set.Bool("clear", false, "Unbind and revoke the current agent")
 	set.StringSlice("fact-sync-scope", nil, "Authorized clause keys, e.g. rules#BR-4 or BR-* (empty disables)")
@@ -104,6 +116,13 @@ func runWikiAgent(cmd *cobra.Command, args []string) error {
 			rev, _ := flags.GetInt64("permission-revision")
 			path += "?permission_revision=" + strconv.FormatInt(rev, 10)
 		}
+		if flags.Changed("decision-input") {
+			input, err := uuid.Parse(mustString(cmd, "decision-input"))
+			if err != nil {
+				return baselineFailure(2, "--decision-input requires a message UUID")
+			}
+			path += "?decision_input_id=" + input.String()
+		}
 		err = client.GetJSON(ctx, path, &out)
 	case "permissions":
 		err = client.PostJSON(ctx, path+"/permissions", body, &out)
@@ -133,6 +152,18 @@ func runWikiAgent(cmd *cobra.Command, args []string) error {
 		}
 		if len(body) == 0 {
 			return baselineFailure(2, "provide a binding, fact scope or check-in setting")
+		}
+		if flags.Changed("decision-input") {
+			body["decision_input_id"] = mustString(cmd, "decision-input")
+		}
+		if flags.Changed("binding-epoch") {
+			body["binding_epoch"], _ = flags.GetInt64("binding-epoch")
+		}
+		if only, _ := flags.GetBool("if-unbound"); only {
+			if !flags.Changed("agent") {
+				return baselineFailure(2, "--if-unbound requires --agent")
+			}
+			body["if_unbound"] = true
 		}
 		err = client.PatchJSON(ctx, path, body, &out)
 	case "ask":

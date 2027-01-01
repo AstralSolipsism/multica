@@ -22,6 +22,26 @@ multica project engineering milestone clear <project-id> --issue <id-or-key> [--
 - **Issue milestone bindings**: workspace human members with project access and valid same-workspace `task_token` agents share equal read/write access to `milestone list|set|clear`, with `--issue` accepting UUIDs or issue keys. `list` takes an optional `--milestone` or single `--issue` filter. `set` and `clear` accept 1–100 `--issue` flags per call and require every issue to belong to `<project-id>` (`422 engineering_issue_project_mismatch` / exit `2` otherwise). Each issue binds to at most one positive milestone (`N >= 1`); `set` overwrites any prior binding. The Engineering board counts only explicitly bound issue nodes themselves.
 - **Milestones vs sub-issue stages**: `project engineering milestone` (`M1..Mn`) is project-level macro delivery grouping and a human review gate; it never blocks or enqueues tasks automatically. `multica issue create/update --stage <N>` (see `references/sub-issues.md`) applies only to sibling sub-issues under one `parent_issue_id`, driving automatic serial barriers (`via: stage`) and parent wakeups. The two mechanisms do not replace or bleed into each other.
 
+## Manage the Wiki maintainer in chat
+
+In private chat or the project's Lead chat, review the member's request,
+standing delegation and latest corrections with `multica chat history`. Ask
+only about ambiguity that changes the result. For each project run
+`multica project wiki-agent get PROJECT`. If `can_manage`, use the message
+and epoch you reviewed, including epoch zero for an initial assignment.
+
+```bash
+multica project wiki-agent set PROJECT --decision-input CURRENT_INPUT_ID --binding-epoch EPOCH --agent NAME
+```
+
+Use `--if-unbound` for vacancies only, `--clear` to remove, or just the
+requested `--fact-sync-scope`, `--checkin-enabled` and
+`--checkin-interval-seconds` changes. Combine changes for one project in one
+call. Replacement resets the scope and disables checks by default. Read back
+with `get`, report applied, skipped or denied projects separately and review
+conflicts before acting. Use `get PROJECT --decision-input MESSAGE_ID` for
+the original result. Keep private messages in their chat.
+
 ## Read baseline Wiki
 
 Map first and read rules directly, even without a maintainer. To verify

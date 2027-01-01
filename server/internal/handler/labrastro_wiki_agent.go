@@ -112,6 +112,13 @@ func (a *wikiAgentRequest) turns(ctx context.Context, viewer, before pgtype.UUID
 }
 
 func (h *Handler) getWikiAgent(w http.ResponseWriter, r *http.Request, a *wikiAgentRequest) error {
+	if raw := r.URL.Query().Get("decision_input_id"); raw != "" {
+		input, ok := parseUUIDOrBadRequest(w, raw, "decision_input_id")
+		if !ok {
+			return nil
+		}
+		return h.getWikiSettingsReceipt(w, r, a, input)
+	}
 	if raw := r.URL.Query().Get("permission_revision"); raw != "" {
 		revision, err := strconv.ParseInt(raw, 10, 64)
 		if err != nil || revision < 1 {
@@ -153,6 +160,15 @@ func (h *Handler) getWikiAgent(w http.ResponseWriter, r *http.Request, a *wikiAg
 			out["can_decide"] = current && p.Decide
 			out["can_execute"] = current && p.Execute
 		}
+	} else if !run.IsolatedWikiTurn {
+		chat, manage, err := a.settingsChat(r.Context(), nil)
+		if err != nil {
+			return err
+		}
+		if chat.InputID.Valid {
+			out["current_input_id"] = chat.InputID
+			out["can_manage"] = manage
+		}
 	}
 	if c.WikiAgentID.Valid && viewer.Valid {
 		rows, err := a.turns(r.Context(), viewer, before, 40)
@@ -176,26 +192,61 @@ func (h *Handler) getWikiAgent(w http.ResponseWriter, r *http.Request, a *wikiAg
 }
 
 type wikiAgentSettings struct {
-	Agent    json.RawMessage `json:"wiki_agent_id"`
-	Scope    *[]string       `json:"fact_sync_scope"`
-	Enabled  *bool           `json:"checkin_enabled"`
-	Interval *int32          `json:"checkin_interval_seconds"`
+	Input     pgtype.UUID     `json:"decision_input_id"`
+	Epoch     *int64          `json:"binding_epoch"`
+	IfUnbound bool            `json:"if_unbound"`
+	Agent     json.RawMessage `json:"wiki_agent_id,omitempty"`
+	Scope     *[]string       `json:"fact_sync_scope"`
+	Enabled   *bool           `json:"checkin_enabled"`
+	Interval  *int32          `json:"checkin_interval_seconds"`
 }
 
 func (h *Handler) setWikiAgent(w http.ResponseWriter, r *http.Request, a *wikiAgentRequest) error {
-	if !a.decider() {
-		return baselineError(403, "engineering_not_decider")
-	}
 	var req wikiAgentSettings
 	if !decodeEngineering(w, r, &req) {
 		return nil
 	}
 	ctx, c := r.Context(), a.binding
+	manager := a.actor.id
+	var chat db.WikiSettingsChatInputRow
+	if a.actor.kind == "agent" {
+		var previous *wikiSettingsReceipt
+		var err error
+		chat, previous, err = a.authorizeChatSettings(ctx, req)
+		if err != nil {
+			return err
+		}
+		if previous != nil {
+			out := a.settings()
+			out["result"], out["receipt"], out["can_manage"] = "replayed", previous, true
+			writeJSON(w, 200, out)
+			return nil
+		}
+		manager = chat.CreatorID
+	} else {
+		if !a.decider() {
+			return baselineError(403, "engineering_not_decider")
+		}
+		if req.Input.Valid {
+			return baselineError(400, "invalid_request")
+		}
+	}
 	next := db.SaveWikiAgentParams{WorkspaceID: c.WorkspaceID, ProjectID: c.ProjectID, ChatSessionID: c.ChatSessionID, WikiAgentID: c.WikiAgentID, FactSyncScope: c.FactSyncScope, CheckinEnabled: c.CheckinEnabled, CheckinIntervalSeconds: c.CheckinIntervalSeconds}
 	if req.Agent != nil {
 		if err := json.Unmarshal(req.Agent, &next.WikiAgentID); err != nil {
 			return baselineError(400, "invalid_wiki_agent")
 		}
+	}
+	if req.IfUnbound {
+		if req.Agent == nil || !next.WikiAgentID.Valid {
+			return baselineError(400, "invalid_request")
+		}
+		if c.WikiAgentID.Valid {
+			return h.finishWikiSettings(w, ctx, a, chat, req, "skipped", nil)
+		}
+	}
+	if req.Epoch != nil && *req.Epoch != c.BindingEpoch {
+		return baselineError(409, "wiki_settings_conflict")
 	}
 	changed := c.WikiAgentID != next.WikiAgentID
 	if changed {
@@ -222,11 +273,11 @@ func (h *Handler) setWikiAgent(w http.ResponseWriter, r *http.Request, a *wikiAg
 	var agent db.Agent
 	if next.WikiAgentID.Valid {
 		var ok bool
-		agent, ok = h.validateProjectLeadAgent(w, r, c.WorkspaceID, c.WorkspaceID.String(), a.member.UserID.String(), next.WikiAgentID.String())
+		agent, ok = h.validateProjectLeadAgent(w, r, c.WorkspaceID, c.WorkspaceID.String(), manager.String(), next.WikiAgentID.String())
 		if !ok {
 			return nil
 		}
-		if _, err := wikiAgentAccess(ctx, a.q, a.project, agent, a.member.UserID); err != nil {
+		if _, err := wikiAgentAccess(ctx, a.q, a.project, agent, manager); err != nil {
 			return err
 		}
 	} else {
@@ -239,7 +290,7 @@ func (h *Handler) setWikiAgent(w http.ResponseWriter, r *http.Request, a *wikiAg
 		if err = a.q.DeleteIntentChecks(ctx, db.DeleteIntentChecksParams{WorkspaceID: c.WorkspaceID, ProjectID: c.ProjectID, PrivateOnly: true}); err != nil {
 			return err
 		}
-		next.ChatSessionID, cancelled, err = a.swapWikiAgent(ctx, agent)
+		next.ChatSessionID, cancelled, err = a.swapWikiAgent(ctx, agent, manager)
 		if err != nil {
 			return err
 		}
@@ -267,14 +318,28 @@ func (h *Handler) setWikiAgent(w http.ResponseWriter, r *http.Request, a *wikiAg
 			return err
 		}
 	}
-	if err = a.tx.Commit(ctx); err != nil {
+	a.binding = saved
+	return h.finishWikiSettings(w, ctx, a, chat, req, "applied", cancelled)
+}
+
+func (h *Handler) finishWikiSettings(w http.ResponseWriter, ctx context.Context, a *wikiAgentRequest, chat db.WikiSettingsChatInputRow, req wikiAgentSettings, result string, cancelled []db.AgentTaskQueue) error {
+	out := a.settings()
+	if chat.InputID.Valid {
+		if err := a.recordSettings(ctx, chat, req, result); err != nil {
+			return err
+		}
+		out["can_manage"] = true
+	}
+	if err := a.tx.Commit(ctx); err != nil {
 		return err
 	}
 	if len(cancelled) > 0 {
-		h.TaskService.BroadcastCancelledTasks(ctx, c.WorkspaceID.String(), cancelled)
+		h.TaskService.BroadcastCancelledTasks(ctx, a.project.WorkspaceID.String(), cancelled)
 	}
-	a.binding = saved
-	writeJSON(w, 200, a.settings())
+	if chat.InputID.Valid || req.IfUnbound {
+		out["result"] = result
+	}
+	writeJSON(w, 200, out)
 	return nil
 }
 
@@ -296,15 +361,18 @@ func wikiAgentAccess(ctx context.Context, q *db.Queries, p db.Project, agent db.
 // Like Lead swaps, serialize with claim in project/session/agent/task order.
 // Every Wiki turn has isolated provider state and an immutable epoch. No
 // pending input or resume pointer is transferred to the next agent.
-func (a *wikiAgentRequest) swapWikiAgent(ctx context.Context, agent db.Agent) (pgtype.UUID, []db.AgentTaskQueue, error) {
+func (a *wikiAgentRequest) swapWikiAgent(ctx context.Context, agent db.Agent, manager pgtype.UUID) (pgtype.UUID, []db.AgentTaskQueue, error) {
 	c := a.binding
 	id := c.ChatSessionID
 	if !id.Valid {
-		chat, err := a.q.CreateChatSession(ctx, db.CreateChatSessionParams{WorkspaceID: c.WorkspaceID, ProjectID: c.ProjectID, AgentID: agent.ID, CreatorID: a.member.UserID, Title: "Wiki Agent"})
+		chat, err := a.q.CreateChatSession(ctx, db.CreateChatSessionParams{WorkspaceID: c.WorkspaceID, ProjectID: c.ProjectID, AgentID: agent.ID, CreatorID: manager, Title: "Wiki Agent"})
 		return chat.ID, nil, err
 	}
-	if _, err := a.q.LockChatSessionForRuntimeBind(ctx, id); err != nil {
-		return id, nil, err
+	// Chat writes already locked this row together with their source session.
+	if a.actor.kind == "member" {
+		if _, err := a.q.LockChatSessionForRuntimeBind(ctx, id); err != nil {
+			return id, nil, err
+		}
 	}
 	old, err := a.q.GetChatSession(ctx, id)
 	if err != nil {
@@ -339,7 +407,7 @@ func (a *wikiAgentRequest) swapWikiAgent(ctx context.Context, agent db.Agent) (p
 		return id, nil, err
 	}
 	if agent.ID.Valid {
-		if err = a.q.SetWikiSessionOwner(ctx, db.SetWikiSessionOwnerParams{ID: id, CreatorID: a.member.UserID}); err != nil {
+		if err = a.q.SetWikiSessionOwner(ctx, db.SetWikiSessionOwnerParams{ID: id, CreatorID: manager}); err != nil {
 			return id, nil, err
 		}
 		if _, err = a.q.UpdateChatSessionAgent(ctx, db.UpdateChatSessionAgentParams{ID: id, AgentID: agent.ID, RuntimeID: agent.RuntimeID}); err != nil {

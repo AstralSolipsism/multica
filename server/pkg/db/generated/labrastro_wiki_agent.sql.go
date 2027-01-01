@@ -457,6 +457,27 @@ func (q *Queries) LockWikiProposal(ctx context.Context, arg LockWikiProposalPara
 	return i, err
 }
 
+const lockWikiSettingsSessions = `-- name: LockWikiSettingsSessions :exec
+SELECT s.id FROM agent_task_queue t
+JOIN chat_session s ON s.id IN (t.chat_session_id, $1::uuid)
+WHERE t.id = $2 AND t.chat_session_id IS NOT NULL
+ORDER BY s.id
+FOR UPDATE OF s
+`
+
+type LockWikiSettingsSessionsParams struct {
+	WikiSessionID pgtype.UUID `json:"wiki_session_id"`
+	TaskID        pgtype.UUID `json:"task_id"`
+}
+
+// Lock the source chat and any existing Wiki session in the same order as
+// LockRuntimeTeardownChatSessions. Read the latest input in a fresh statement
+// after any concurrent send has released its lock.
+func (q *Queries) LockWikiSettingsSessions(ctx context.Context, arg LockWikiSettingsSessionsParams) error {
+	_, err := q.db.Exec(ctx, lockWikiSettingsSessions, arg.WikiSessionID, arg.TaskID)
+	return err
+}
+
 const recordWikiScan = `-- name: RecordWikiScan :one
 UPDATE project_wiki_agent_config SET next_scan_at=now()+interval '1 minute',
     checked_events=$3, check_task_id=$4, failures=$5,
@@ -855,6 +876,52 @@ func (q *Queries) WikiSemanticChanges(ctx context.Context, arg WikiSemanticChang
 		return nil, err
 	}
 	return items, nil
+}
+
+const wikiSettingsChatInput = `-- name: WikiSettingsChatInput :one
+SELECT s.id AS session_id, s.creator_id, s.is_project_main, latest.id AS input_id
+FROM agent_task_queue t
+JOIN chat_session s ON s.id=t.chat_session_id AND s.agent_id=t.agent_id
+JOIN LATERAL (
+    SELECT m.id, m.task_id FROM chat_message m
+    WHERE m.chat_session_id=s.id AND m.role='user' AND m.message_kind='message'
+    ORDER BY m.created_at DESC, m.id DESC LIMIT 1
+) latest ON latest.task_id=t.chat_input_task_id
+WHERE t.id=$1 AND t.agent_id=$2 AND t.status='running'
+  AND t.context->>'chat_input_actor_type'='member'
+  AND t.originator_user_id=s.creator_id AND t.initiator_user_id=s.creator_id
+  AND s.workspace_id=$3 AND s.status='active' AND NOT s.is_project_channel
+  AND NOT EXISTS (SELECT FROM channel_chat_session_binding b WHERE b.chat_session_id=s.id)
+  AND NOT EXISTS (SELECT FROM labrastro_tip_chat tip WHERE tip.chat_session_id=s.id)
+  AND NOT EXISTS (SELECT FROM chat_task_supplement g WHERE g.task_id=t.id AND g.status IN ('pending','delivering'))
+`
+
+type WikiSettingsChatInputParams struct {
+	ID          pgtype.UUID `json:"id"`
+	AgentID     pgtype.UUID `json:"agent_id"`
+	WorkspaceID pgtype.UUID `json:"workspace_id"`
+}
+
+type WikiSettingsChatInputRow struct {
+	SessionID     pgtype.UUID `json:"session_id"`
+	CreatorID     pgtype.UUID `json:"creator_id"`
+	IsProjectMain bool        `json:"is_project_main"`
+	InputID       pgtype.UUID `json:"input_id"`
+}
+
+// A direct send records its authenticated sender separately from the run's
+// human attribution. A later acknowledgement can overtake an earlier one,
+// so the whole run must be clear of outstanding guidance.
+func (q *Queries) WikiSettingsChatInput(ctx context.Context, arg WikiSettingsChatInputParams) (WikiSettingsChatInputRow, error) {
+	row := q.db.QueryRow(ctx, wikiSettingsChatInput, arg.ID, arg.AgentID, arg.WorkspaceID)
+	var i WikiSettingsChatInputRow
+	err := row.Scan(
+		&i.SessionID,
+		&i.CreatorID,
+		&i.IsProjectMain,
+		&i.InputID,
+	)
+	return i, err
 }
 
 const wikiUnregisteredDeliveries = `-- name: WikiUnregisteredDeliveries :many
