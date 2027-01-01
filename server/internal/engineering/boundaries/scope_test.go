@@ -14,6 +14,7 @@ func TestBoundaryScope(t *testing.T) {
 		{Kind: "system", ID: "app", Metadata: rules},
 		{ID: "api", Metadata: map[string]any{"path": "src/api", "test": "spec/order.go::TestOrder"}},
 		{ID: "ui", Metadata: map[string]any{"path": []string{"assets/theme.css", "pkg:widgets"}}},
+		{ID: "tools", Metadata: map[string]any{"path": "pkg:example.com/shop/tools"}},
 	}}
 	check := func(id string, files ...File) Report {
 		t.Helper()
@@ -42,6 +43,15 @@ func TestBoundaryScope(t *testing.T) {
 	if r := check(repo, api, File{Path: "lib/new.go", Content: "package lib\n"}, manifest); r.Uncovered != 2 || r.Findings[0].Rule != "incomplete_analysis" || r.Findings[1].Rule != "missing_path" {
 		t.Fatal(r)
 	}
+	tool := File{Path: "tools/run.go", Content: "package tools\nimport _ \"example.com/shop/src/api\"\n"}
+	if r := check(repo, tool); r.Status != "passed_with_unknowns" || !slices.ContainsFunc(r.Findings, func(f Finding) bool {
+		return f.Rule == "missing_module" && f.Line == 2 && f.Dependency == "example.com/shop/src/api" && f.RecoveryAction != ""
+	}) {
+		t.Fatal(r)
+	}
+	if r := check(repo, tool, manifest); r.Status != "violated" || r.Forbidden != 1 || r.Uncovered != 0 {
+		t.Fatal(r)
+	}
 	// Both directions across a root, including a target earlier in the patch.
 	api.Imports = []Import{{Line: 1, Specifier: "../../assets/theme.css"}, {Line: 2, Resolved: "extra/util.ts"}}
 	r := check(repo, out, File{Path: "extra/util.ts", Imports: []Import{}}, api,
@@ -57,10 +67,15 @@ func TestBoundaryScope(t *testing.T) {
 	if r := check(repo, manifest, File{Path: "spec/order.go", Deleted: true}); r.Uncovered != 2 || len(r.ExcludedPaths) != 0 {
 		t.Fatal(r)
 	}
-	if r := check(repo, File{Path: "go.work", ContextOnly: true, Content: "use (\n./src\n./peer\n)\n"},
-		File{Path: "src/go.mod", ContextOnly: true, Content: "module shop\n"},
-		File{Path: "peer/go.mod", Content: "module peer\n"}); r.Uncovered != 1 || r.Findings[0].Rule != "missing_path" {
-		t.Fatal(r)
+	peer := File{Path: "peer/go.mod", Content: "module peer\n"}
+	src := File{Path: "src/go.mod", ContextOnly: true, Content: "module shop\n"}
+	for _, order := range []string{"./src\n./peer", "./peer\n./src"} {
+		work := File{Path: "go.work", ContextOnly: true, Content: "use (\n" + order + "\n)\n"}
+		for _, inputs := range [][]File{{work, peer}, {work, peer, src}} {
+			if r := check(repo, inputs...); r.Uncovered != 1 || r.Findings[0].Rule != "missing_path" || r.Findings[0].File != peer.Path {
+				t.Fatal(order, r)
+			}
+		}
 	}
 	delete(rules, "boundaryRoots")
 	if r := check(repo, out); r.Uncovered != 2 {
@@ -73,6 +88,25 @@ func TestBoundaryScope(t *testing.T) {
 	rules["boundaryRoots"] = []string{}
 	if r := check(repo, out); r.Uncovered != 3 || r.Findings[0].Rule != "invalid_boundary_scope" {
 		t.Fatal(r)
+	}
+}
+
+func TestRenameOutOfScopeKeepsDeletedContractTest(t *testing.T) {
+	model := &c4.C4CanvasModel{Elements: []c4.Element{
+		{Kind: "system", ID: "app", Metadata: map[string]any{"boundaryRoots": "src"}},
+		{ID: "api", Tags: []string{"contract"}, Metadata: map[string]any{"path": "src/api", "test": "src/api/cart_test.go::TestCart"}},
+	}}
+	const patch = `diff --git a/src/api/cart_test.go b/archive/cart_test.go
+similarity index 100%
+rename from src/api/cart_test.go
+rename to archive/cart_test.go
+`
+	// The patch's deletion takes precedence over evidence from the old path.
+	old := File{Path: "src/api/cart_test.go", ContextOnly: true, Tests: []string{"TestCart"}}
+	r, err := Check(model, "github.com/org/app", patch, []File{old})
+	if err != nil || r.Status != "passed_with_unknowns" || !slices.Equal(r.ChangedPaths, []string{"src/api/cart_test.go", "archive/cart_test.go"}) ||
+		!slices.Equal(r.ExcludedPaths, []string{"archive/cart_test.go"}) || r.Uncovered != 1 || r.Findings[0].Rule != "unverified_test" {
+		t.Fatal(r, err)
 	}
 }
 

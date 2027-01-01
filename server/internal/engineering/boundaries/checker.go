@@ -190,6 +190,9 @@ func checkImports(file File, source string, mods modules, mod manifest, idx c4.O
 		}
 		f := Finding{Source: source, File: file.Path, Line: dep.Line, Column: dep.Column, Dependency: dep.Specifier}
 		if missing.Kind != "" && missing.Line == 0 {
+			// Without the owning module or workspace, this added import
+			// could still resolve to a controlled endpoint.
+			scope.touch(file.Path)
 			missing.Line, missing.Column, missing.Dependency = dep.Line, dep.Column, dep.Specifier
 		}
 		if result := mods.dependency(f, dep, mod, idx, edges, scope); result.Kind != "" {
@@ -252,11 +255,9 @@ func Check(model *c4.C4CanvasModel, repository, patch string, supplied []File) (
 		owner   *c4.Component
 		imports []Finding
 	}
-	results := make(map[string]analysis, len(r.ChangedPaths))
-	for _, file := range files {
-		if file.ContextOnly {
-			continue
-		}
+	results := make([]analysis, len(r.ChangedPaths))
+	for i, name := range r.ChangedPaths {
+		file := byPath[name]
 		mods := packages
 		if file.Path == "go.work" || path.Base(file.Path) == "go.mod" || path.Ext(file.Path) == ".go" {
 			mods = goMods
@@ -275,15 +276,15 @@ func Check(model *c4.C4CanvasModel, repository, patch string, supplied []File) (
 				return r, err
 			}
 		}
-		results[file.Path] = analysis{owner, imports}
+		results[i] = analysis{owner, imports}
 	}
 	checked := map[string]bool{}
-	for _, name := range r.ChangedPaths {
+	for i, name := range r.ChangedPaths {
 		if !scope.contains(name) && !scope.required[name] {
 			r.ExcludedPaths = append(r.ExcludedPaths, name)
 			continue
 		}
-		a := results[name]
+		a := results[i]
 		if owner := a.owner; owner == nil {
 			r.add(Finding{Kind: "uncovered", File: name, Rule: "missing_path"})
 		} else if owner.Contract && !checked[owner.FQN] {

@@ -48,7 +48,7 @@ func hunkRange(s string, sign byte) (int, int, error) {
 func PatchFiles(patch string) ([]File, error) {
 	var files []File
 	var current *File
-	var old string
+	var old, renameFrom string
 	var minus, plus int
 	for raw := range strings.SplitSeq(patch, "\n") {
 		line := strings.TrimSuffix(raw, "\r")
@@ -75,12 +75,30 @@ func PatchFiles(patch string) ([]File, error) {
 			if minus < 0 || plus < 0 {
 				return nil, ErrInvalidPatch
 			}
+		case renameFrom != "":
+			to, ok := strings.CutPrefix(line, "rename to ")
+			if !ok {
+				return nil, ErrInvalidPatch
+			}
+			// Match git diff --no-renames. The extended headers also work
+			// when quoting prevented the diff header from supplying a path.
+			if current == nil {
+				files = append(files, File{})
+			}
+			files[len(files)-1] = File{Path: renameFrom, Deleted: true}
+			files = append(files, File{Path: patchPath(to, "")})
+			current, renameFrom = &files[len(files)-1], ""
 		case strings.HasPrefix(line, "diff --git "):
 			current, old = nil, ""
 			// Preserve files without text hunks (binary or mode-only).
 			if _, name, ok := strings.Cut(line, " b/"); ok {
 				files = append(files, File{Path: name, AddedLines: []int{}})
 				current = &files[len(files)-1]
+			}
+		case strings.HasPrefix(line, "rename from "):
+			renameFrom = patchPath(line[len("rename from "):], "")
+			if renameFrom == "" {
+				return nil, ErrInvalidPatch
 			}
 		case strings.HasPrefix(line, "--- "):
 			old = patchPath(line[4:], "a/")
@@ -115,7 +133,7 @@ func PatchFiles(patch string) ([]File, error) {
 			current.hunks = append(current.hunks, hunk{start: start})
 		}
 	}
-	if minus != 0 || plus != 0 || old != "" || len(files) == 0 {
+	if minus != 0 || plus != 0 || old != "" || renameFrom != "" || len(files) == 0 {
 		return nil, ErrInvalidPatch
 	}
 	return files, nil
