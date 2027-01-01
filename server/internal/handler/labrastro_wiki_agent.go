@@ -416,7 +416,7 @@ func (h *Handler) wikiRequester(ctx context.Context, s *engineeringState, c db.P
 
 // A Lead can invite the maintainer only on behalf of the turn's originator.
 // Match comment dispatch: an offline runtime can still accept queued work.
-func (r *AgentTaskResponse) includeWikiMaintainer(ctx context.Context, q *db.Queries, project db.Project, id pgtype.UUID) {
+func (h *Handler) includeWikiMaintainer(ctx context.Context, q *db.Queries, project db.Project, id pgtype.UUID, r *AgentTaskResponse) {
 	if r.InitiatorID == "" || r.renderEngineering == nil {
 		return
 	}
@@ -424,7 +424,8 @@ func (r *AgentTaskResponse) includeWikiMaintainer(ctx context.Context, q *db.Que
 	if err != nil {
 		return
 	}
-	lookup := service.RuntimeLookup{Queries: q, Source: obsmetrics.RuntimeLookupSourceChat}
+	lookup := h.runtimeLookup(obsmetrics.RuntimeLookupSourceDaemonAPI)
+	lookup.Queries = q
 	if verdict, err := service.AgentReadiness(ctx, lookup, agent); err != nil || verdict.Blocked() {
 		return
 	}

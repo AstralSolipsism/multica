@@ -68,7 +68,7 @@ type lockedIssueContract struct {
 	targets []db.ListIssueContractTargetsRow
 }
 
-func lockIssueContract(ctx context.Context, q *db.Queries, ws, issueID pgtype.UUID, response *AgentTaskResponse) (*lockedIssueContract, error) {
+func (h *Handler) lockIssueContract(ctx context.Context, q *db.Queries, ws, issueID pgtype.UUID, response *AgentTaskResponse) (*lockedIssueContract, error) {
 	if response == nil || !response.contractProjectID.Valid {
 		return nil, nil
 	}
@@ -111,7 +111,7 @@ func lockIssueContract(ctx context.Context, q *db.Queries, ws, issueID pgtype.UU
 		return nil, nil
 	}
 	if config.WikiAgentID.Valid {
-		response.includeWikiMaintainer(ctx, q, project, config.WikiAgentID)
+		h.includeWikiMaintainer(ctx, q, project, config.WikiAgentID, response)
 	}
 	if len(projects) == 0 {
 		return nil, nil

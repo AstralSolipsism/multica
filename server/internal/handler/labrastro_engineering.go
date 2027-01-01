@@ -175,7 +175,7 @@ func (h *Handler) appendEngineeringProjectDescription(ctx context.Context, works
 		prefix += "\n\n"
 	}
 	describe := func(maintainer string) string {
-		heading := lines
+		heading := slices.Clip(lines)
 		if maintainer != "" {
 			heading = append(heading, maintainer)
 		}
