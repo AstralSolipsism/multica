@@ -99,6 +99,30 @@ Resending the same current milestone is allowed. Successful agent writes record
 `updated_by_type=agent` and the agent ID in `updated_by_id`, then publish
 `project_engineering:updated` after commit.
 
+## Managing the Wiki maintainer through chat
+
+A project decider can ask an agent in a direct chat or the project's Lead
+chat, including before the first binding. The agent checks the conversation
+for delegation and corrections. In a live member turn, `GET /wiki-agent`
+reports `can_manage` for the speaker and `current_input_id` for the chat
+message. Read the project and message before calling `PATCH /wiki-agent`.
+For example, to fill a vacancy with checks off, use the following command.
+
+```bash
+multica project wiki-agent set PROJECT --agent Atlas --if-unbound \
+  --decision-input MESSAGE_ID --binding-epoch 0 --checkin-enabled=false
+```
+
+Chat tasks must provide `decision_input_id` and the observed `binding_epoch`.
+Member settings requests still work without either field. The server checks
+the speaker, task, latest input and current project rights under lock. The
+`if_unbound` option skips an occupied project. A stale binding or conflicting
+reuse of an input returns 409. An identical retry returns `replayed` with
+the original receipt alongside current settings. Read the stored outcome
+with `GET /wiki-agent?decision_input_id=MESSAGE_ID` in the source chat or
+as its owner. Use chat history for the original words. The receipt records
+the speaker, executor, task and settings without duplicating the transcript.
+
 ## Project Wiki conversations
 
 Open **Ask Wiki Agent** in the project header. Text and desktop dictation
