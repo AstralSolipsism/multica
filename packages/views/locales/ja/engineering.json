@@ -809,7 +809,7 @@
     "title": "納品の詳細",
     "target": "プレビュー対象",
     "previewHint": "確認は任意です。状態の変更、引き継ぎ、マージは行いません。実行時に再確認します。",
-    "checking": "確認中…",
+    "checking": "確認中...",
     "missing": "不足項目と対応方法",
     "conflicts": "アーキテクチャの競合 {{total}} 件",
     "uncertain": "要確認 {{total}} 件",

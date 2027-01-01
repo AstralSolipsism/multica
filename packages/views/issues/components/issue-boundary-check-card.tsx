@@ -35,8 +35,9 @@ type Reports = ReturnType<typeof useBoundaryReports>;
 
 export function BoundarySummary({ result }: { result: Reports }) {
   const { t } = useT("engineering");
+  const { t: common } = useT("common");
   const { query, reports, conflicts, uncertain, current } = result;
-  if (query.isFetching) return <span aria-busy="true">{t(($) => $.delivery.checking)}</span>;
+  if (query.isFetching) return <span aria-busy="true">{common(($) => $.loading)}</span>;
   if (query.isError) return <p>{t(($) => $.boundary.failed)}</p>;
   return <>
     {conflicts > 0 && <>
@@ -90,21 +91,14 @@ export function IssueBoundaryCheckCard({ result, ...location }: Location & { res
   );
 }
 
-function Comparison({ data, wsId, projectId }: Location & { data: BoundaryComparison }) {
+function ReportDetails({ data, projectId }: { data: BoundaryComparison; projectId: string }) {
   const { t } = useT("engineering");
   const paths = useWorkspacePaths();
-  const stale = outdated(data);
-  const status = data.missing_basis || data.status === "no_model" ? "missing" : data.status;
   const scope = data.boundary_scope;
   const reason = scope?.reason;
-  const excluded = reason === "repository_out_of_scope" ? data.changed_paths ?? scope?.excluded_paths : scope?.excluded_paths;
-  const result = t(($) => $.boundary.status[status]);
-  const compact = status === "not_applicable" && !stale;
-  const comparison = <>
-    {data.pull_request_id || data.missing_basis === "comparison" ? t(($) => $.boundary.pr) : t(($) => $.boundary.worktree)}
-    {data.pr_number && <> <span>#{data.pr_number}</span></>}
-  </>;
-  const details = (
+  // Whole-comparison exclusions keep their paths on the report. Mixed reports list only the excluded subset.
+  const excluded = reason ? data.changed_paths ?? scope?.excluded_paths : scope?.excluded_paths;
+  return (
     <div className="space-y-1 text-muted-foreground">
       {reason && <p>{t(($) => $.boundary.scope[reason])}</p>}
       {scope?.repository && <code className="block">{scope.repository}</code>}
@@ -123,7 +117,21 @@ function Comparison({ data, wsId, projectId }: Location & { data: BoundaryCompar
       )}
     </div>
   );
-  if (compact) return <DeliveryDisclosure label={<>{comparison} · {result}</>}>{details}</DeliveryDisclosure>;
+}
+
+function Comparison({ data, wsId, projectId }: Location & { data: BoundaryComparison }) {
+  const { t } = useT("engineering");
+  const stale = outdated(data);
+  const status = data.status === "no_model" ? "missing" : data.status;
+  const current = data.missing_basis ? "missing" : status;
+  const details = <ReportDetails data={data} projectId={projectId} />;
+  const comparison = <>
+    {data.pull_request_id || data.missing_basis === "comparison" ? t(($) => $.boundary.pr) : t(($) => $.boundary.worktree)}
+    {data.pr_number && <> <span>#{data.pr_number}</span></>}
+  </>;
+  if (current === "not_applicable" && !stale) {
+    return <DeliveryDisclosure label={<>{comparison} · {t(($) => $.boundary.status[current])}</>}>{details}</DeliveryDisclosure>;
+  }
   const findings = <div className="divide-y empty:hidden">
     {kinds.map(kind => {
       const groups = Map.groupBy(data.findings.filter(f => f.kind === kind),
@@ -136,8 +144,8 @@ function Comparison({ data, wsId, projectId }: Location & { data: BoundaryCompar
     <div className="space-y-1">
       <div className="flex flex-wrap items-center gap-2">
         <h3 className="font-medium">{t(($) => $.boundary.title)} · {comparison}</h3>
-        <Badge size="sm" variant={stale ? "neutral" : variants[status]}>
-          {stale ? t(($) => $.delivery.outdated) : result}
+        <Badge size="sm" variant={stale ? "neutral" : variants[current]}>
+          {stale ? t(($) => $.delivery.outdated) : t(($) => $.boundary.status[current])}
         </Badge>
       </div>
       {data.stale_patch && <p>{t(($) => $.boundary.stalePatch)}</p>}
@@ -147,7 +155,10 @@ function Comparison({ data, wsId, projectId }: Location & { data: BoundaryCompar
       {!stale && !data.missing_basis && findings}
       <DeliveryDisclosure label={t(($) => $.delivery.report)}>
         {details}
-        {(stale || data.missing_basis) && <>{t(($) => $.reviews.history)} · {result}{findings}</>}
+        {stale && <>
+          <p>{t(($) => $.reviews.history)} · {t(($) => $.boundary.status[status])}</p>
+          {findings}
+        </>}
         {data.allowed_count > 0 && <p>{t(($) => $.boundary.kind.allowed)} · {data.allowed_count}</p>}
       </DeliveryDisclosure>
     </div>

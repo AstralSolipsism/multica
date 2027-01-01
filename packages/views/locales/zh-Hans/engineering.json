@@ -809,7 +809,7 @@
     "title": "交付详情",
     "target": "预览目标",
     "previewHint": "仅检查，不流转、不交接、不合并，也不写核验历史。可直接按原流程操作，届时会重新核验。",
-    "checking": "正在核对…",
+    "checking": "正在核对...",
     "missing": "缺项与补齐方式",
     "conflicts": "发现 {{total}} 项架构冲突",
     "uncertain": "{{total}} 项待核实",

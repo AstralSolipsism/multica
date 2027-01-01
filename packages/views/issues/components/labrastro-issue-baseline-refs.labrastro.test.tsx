@@ -137,6 +137,8 @@ it("shows the old approval alongside the current patch warning and evidence", as
   expect(card.getByRole("link", { name: "Comment abc123 · v2" }).getAttribute("href")).toContain("#comment-abc123");
   expect(card.getByText("Reviewer confirmation · Comment old · Evidence changed or unavailable")).toBeVisible();
   expect(card.getAllByRole("link")).toHaveLength(1);
+  fireEvent.click(card.getByRole("link"));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 });
 
 it.each([
@@ -195,6 +197,24 @@ it.each(["page", "peek"] as const)("keeps %s passive until the user previews an 
   expect(preview).toHaveBeenCalledTimes(1);
 });
 
+it.each([
+  ["off", "Skip checks and audit logging."],
+  ["observe", "Record missing items silently and allow the action."],
+  ["warn", "Allowed with missing items"],
+])("explains %s only after an explicit preview", async (mode, message) => {
+  projects.mockResolvedValue({ projects: [{ id: "project", workflow_id: "flow" }] });
+  preview.mockResolvedValue({
+    release_gate_mode: mode, allowed: true, patches: [],
+    missing_items: mode === "off" ? [] : [{ code: "tests_missing", detail: "No evidence", recovery_action: "Add results" }],
+  });
+  renderRefs("project");
+  const dialog = within(await openDetails());
+  fireEvent.click(await dialog.findByRole("button", { name: "Preview delivery conditions" }));
+  expect(await dialog.findByText(message)).toBeVisible();
+  expect(dialog.queryByText("No missing requirements reported.")).toBeNull();
+  expect(dialog.queryByText("The policy would block this action.")).toBeNull();
+});
+
 it("loads test evidence only for the expanded binding", async () => {
   bindings.mockResolvedValue({ items: [clauseBinding], restrictedCount: 0 });
   trace.mockResolvedValue({ items: [{ bindings: [
@@ -238,9 +258,12 @@ it("shows the candidate once with its sources and the other PR's recovery comman
   expect(card.queryByText("#3")).toBeNull();
 });
 
-it("keeps out-of-scope comparisons quiet and preserves stale recovery instructions", async () => {
+it.each([
+  ["repository_out_of_scope", "This repository is outside the model’s scope."],
+  ["paths_out_of_scope", "All changes are outside the model’s scope."],
+])("keeps the changed paths collapsed for %s and preserves stale recovery instructions", async (reason, explanation) => {
   const outside = { ...report, status: "not_applicable",
-    boundary_scope: { repository: "example.org/team/docs", reason: "repository_out_of_scope", excluded_paths: [] } };
+    changed_paths: ["docs/index.md"], boundary_scope: { repository: "example.org/team/docs", reason, excluded_paths: [] } };
   boundaryCheck.mockResolvedValue({ ...outside, additional_reports: [
     { ...outside, pull_request_id: "pr2", pr_number: 2, stale_patch: true, missing_basis: "patch", recovery_action: "recheck PR 2" },
   ] });
@@ -255,7 +278,10 @@ it("keeps out-of-scope comparisons quiet and preserves stale recovery instructio
   expect(row).toHaveAttribute("aria-expanded", "false");
   fireEvent.click(row);
   const details = within(document.getElementById(row.getAttribute("aria-controls")!)!);
-  expect(details.getByText("This repository is outside the model’s scope.")).toBeVisible();
+  expect(details.getByText(explanation)).toBeVisible();
+  expect(details.queryByText("docs/index.md")).toBeNull();
+  fireEvent.click(details.getByRole("button", { name: "Out of scope · 1" }));
+  expect(details.getByText("docs/index.md")).toBeVisible();
   expect(details.getByText("example.org/team/docs")).toBeVisible();
 });
 
@@ -264,7 +290,7 @@ it("groups only matching gaps in peek and keeps risks visible alongside excluded
   boundaryCheck.mockResolvedValue({
     ...report, status: "not_applicable", boundary_scope: { reason: "paths_out_of_scope", excluded_paths: [] },
     additional_reports: [{ ...report, pull_request_id: "pr2", pr_number: 2, status: "violated",
-      boundary_scope: { excluded_paths: ["notes.md"] }, forbidden_count: 1, unknown_count: 1, uncovered_count: 3,
+      changed_paths: ["entry.ts", "notes.md"], boundary_scope: { excluded_paths: ["notes.md"] }, forbidden_count: 1, unknown_count: 1, uncovered_count: 3,
       findings: [
         { ...gap, file: "one.ts", line: 3, column: 2 }, { ...gap, file: "two.ts" },
         { ...gap, file: "package.json", missing_basis: "Manifest", recovery_action: "Restore manifest" },
@@ -298,9 +324,25 @@ it("groups only matching gaps in peek and keeps risks visible alongside excluded
   expect(card.getByText("All changes are outside the model’s scope.")).toBeVisible();
 });
 
+it.each([
+  ["passed_with_unknowns", "Needs review"],
+  ["passed", "Passed"],
+  ["missing", null],
+])("separates a missing current patch from the original %s conclusion", async (status, prior) => {
+  boundaryCheck.mockResolvedValue({ ...report, status, missing_basis: "patch", stale_model: !!prior });
+  renderRefs("project");
+  const dialog = within(await openDetails());
+  const card = within(await dialog.findByRole("region", { name: "Architecture check" }));
+  expect(card.getByText(prior ? "Outdated architecture report" : "Missing input")).toBeVisible();
+  expect(card.queryByText("Original decision", { exact: false })).toBeNull();
+  fireEvent.click(card.getByText("Report and scope"));
+  if (prior) expect(card.getByText(`Original decision · ${prior}`)).toBeVisible();
+  else expect(card.queryByText("Original decision", { exact: false })).toBeNull();
+});
+
 it("keeps boundary evidence visible when the patch and model have changed", async () => {
   boundaryCheck.mockResolvedValue({
-    status: "violated", base_sha: "aabbccdd", head_sha: "11223344", stale_patch: true, stale_model: true,
+    status: "violated", base_sha: "aabbccdd", head_sha: "11223344", stale_patch: true, stale_model: true, missing_basis: "patch",
     c4_page_slug: "design", c4_revision_number: 3, allowed_count: 0, forbidden_count: 1, unknown_count: 0, uncovered_count: 1,
     findings: [
       { kind: "forbidden", rule: "missing_directed_relation", file: "api/main.go", line: 12, source: "api", target: "db" },
@@ -312,6 +354,7 @@ it("keeps boundary evidence visible when the patch and model have changed", asyn
   const card = within(await screen.findByRole("region", { name: "Architecture check" }));
   expect(card.queryByText("api/main.go:12")).toBeNull();
   fireEvent.click(card.getByText("Report and scope"));
+  expect(card.getByText("Original decision · Violation")).toBeVisible();
   fireEvent.click(card.getByText("View evidence"));
   fireEvent.click(card.getByText("Uncovered · 1"));
   expect(card.getByText("api/main.go:12")).toBeTruthy();
@@ -320,6 +363,22 @@ it("keeps boundary evidence visible when the patch and model have changed", asyn
   expect(card.getByText("design · v3")).toBeTruthy();
   expect(card.getByText("The PR comparison has changed. Recheck the patch.")).toBeTruthy();
   expect(card.getByText("This model differs from the applicable revision.")).toBeTruthy();
+});
+
+it.each([
+  { projectId: "disabled", status: 403, message: "You don’t have access to all linked clauses." },
+  { projectId: null, status: 500, message: "Couldn’t load verdicts." },
+])("keeps read-only verdict errors visible and retryable after $status", async ({ projectId, status, message }) => {
+  config.mockResolvedValue({ engineering: { enabled: false }, issueMilestones: {} });
+  client.setQueryDefaults(projectKeys.all("ws"), { retry: false });
+  verdicts.mockRejectedValueOnce(new ApiError("unavailable", status, "Error"));
+  renderRefs(projectId);
+  expect(await screen.findByText(message)).toBeVisible();
+  const dialog = within(await openDetails());
+  expect(dialog.getByText(message)).toBeVisible();
+  fireEvent.click(dialog.getByRole("button", { name: "Retry" }));
+  expect(await dialog.findByText("No verdicts recorded yet.")).toBeVisible();
+  expect(verdicts).toHaveBeenCalledTimes(2);
 });
 
 it.each([null, "project"])("omits empty history when engineering is unavailable for project %s", async (projectId) => {

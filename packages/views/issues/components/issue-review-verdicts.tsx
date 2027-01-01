@@ -26,9 +26,15 @@ export function useVerdicts(wsId: string, projectId: string, issueId: string) {
 
 type Verdicts = ReturnType<typeof useVerdicts>;
 
+function VerdictError({ error }: { error: Error }) {
+  const { t } = useT("engineering");
+  return error instanceof ApiError && [403, 404].includes(error.status)
+    ? t(($) => $.reviews.restricted) : t(($) => $.reviews.failed);
+}
+
 export function ReviewSummary({ query }: { query: Verdicts }) {
   const { t } = useT("engineering");
-  if (query.isError) return <p>{t(($) => $.reviews.failed)}</p>;
+  if (query.isError) return <p><VerdictError error={query.error} /></p>;
   if (!query.data || query.isFetching) return null;
   const { items, patches, restricted_cross_project_count } = query.data;
   const latest = items.filter(v => v.latest && !v.historical);
@@ -54,9 +60,8 @@ export function IssueReviewVerdicts({ wsId, query, issue }: { wsId: string; quer
   const title = t(($) => $.reviews.title);
   if (isPending || isFetching) return <Skeleton className="mx-2 h-6" aria-label={title} />;
   if (error) {
-    const denied = error instanceof ApiError && [403, 404].includes(error.status);
     return <div className="flex items-center justify-between gap-2 p-2 text-caption text-muted-foreground" role="status">
-      {denied ? t(($) => $.reviews.restricted) : t(($) => $.reviews.failed)}
+      <VerdictError error={error} />
       <Button size="xs" variant="outline" onClick={() => void refetch()}>{t(($) => $.actions.retry)}</Button>
     </div>;
   }

@@ -809,7 +809,7 @@
     "title": "Delivery details",
     "target": "Preview target",
     "previewHint": "Optional check only. It won’t change status, hand off or merge. The action checks again when you run it.",
-    "checking": "Checking…",
+    "checking": "Checking...",
     "missing": "Missing items and next steps",
     "conflicts": "Architecture conflicts · {{total}}",
     "uncertain": "Needs verification · {{total}}",

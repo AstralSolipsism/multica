@@ -809,7 +809,7 @@
     "title": "交付詳情",
     "target": "預覽目標",
     "previewHint": "可選擇只檢查條件，不會改變狀態、交接或合併。正式操作時會重新檢查。",
-    "checking": "檢查中…",
+    "checking": "檢查中...",
     "missing": "缺項與補齊方式",
     "conflicts": "發現 {{total}} 項架構衝突",
     "uncertain": "有 {{total}} 項待確認",

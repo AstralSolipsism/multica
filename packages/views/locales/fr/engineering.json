@@ -809,7 +809,7 @@
     "title": "Détails de livraison",
     "target": "Cible de l’aperçu",
     "previewHint": "Vérification facultative, sans changement de statut, transfert ni fusion. Les conditions seront revérifiées au moment de l’action.",
-    "checking": "Vérification…",
+    "checking": "Vérification...",
     "missing": "Éléments manquants et solutions",
     "conflicts": "Conflits d’architecture · {{total}}",
     "uncertain": "À vérifier · {{total}}",

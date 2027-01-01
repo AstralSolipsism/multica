@@ -809,7 +809,7 @@
     "title": "Detalles de entrega",
     "target": "Objetivo de la vista previa",
     "previewHint": "Comprobación opcional. No cambia el estado, transfiere la tarea ni fusiona. Las condiciones se vuelven a comprobar al ejecutar la acción.",
-    "checking": "Comprobando…",
+    "checking": "Comprobando...",
     "missing": "Requisitos pendientes y soluciones",
     "conflicts": "Conflictos de arquitectura · {{total}}",
     "uncertain": "Por verificar · {{total}}",

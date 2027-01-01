@@ -809,7 +809,7 @@
     "title": "전달 세부 정보",
     "target": "미리 볼 대상",
     "previewHint": "선택 사항입니다. 상태 변경, 인계, 병합 없이 조건만 확인합니다. 실행할 때 다시 확인합니다.",
-    "checking": "확인 중…",
+    "checking": "확인 중...",
     "missing": "누락 항목 및 해결 방법",
     "conflicts": "아키텍처 충돌 {{total}}건",
     "uncertain": "확인 필요 {{total}}건",

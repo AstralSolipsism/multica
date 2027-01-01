@@ -1,5 +1,6 @@
 "use client";
 
+import { createContext, useContext } from "react";
 import type { ReleaseCheck } from "@multica/core/api";
 import type { TraceBinding } from "@multica/core/projects/queries";
 import { useActorName } from "@multica/core/workspace/hooks";
@@ -12,9 +13,12 @@ type Reference = TraceBinding["verdicts"][number]["evidence_refs"][number];
 type Location = { wsId: string; issue: string };
 const link = "text-info hover:underline";
 
+export const EvidenceNavigation = createContext<(() => void) | undefined>(undefined);
+
 export function EvidenceLink({ wsId, issue, evidence: e, showRole }: Location & { evidence: Reference; showRole?: boolean }) {
   const { t } = useT("engineering");
   const download = useDownloadAttachment();
+  const onNavigateInPlace = useContext(EvidenceNavigation);
   const { kind } = e;
   if (kind === "unknown") return null;
   const label = <>
@@ -23,7 +27,7 @@ export function EvidenceLink({ wsId, issue, evidence: e, showRole }: Location & 
     {e.revision != null && ` · ${t(($) => $.wiki.versionPill, { number: e.revision })}`}
   </>;
   if (e.unavailable) return <span className="text-warning" title={e.id}>{label} · {t(($) => $.traceability.unavailable)}</span>;
-  if (kind === "comment") return <AppLink className={link} href={`${issue}#comment-${e.id}`}>{label}</AppLink>;
+  if (kind === "comment") return <AppLink className={link} href={`${issue}#comment-${e.id}`} onNavigateInPlace={onNavigateInPlace}>{label}</AppLink>;
   return <button type="button" className={link} onClick={() => void download(e.id, wsId)}>{label}</button>;
 }
 
