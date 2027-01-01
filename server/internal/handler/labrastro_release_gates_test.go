@@ -244,11 +244,21 @@ func TestReleaseProjectMovePinnedTests(t *testing.T) {
 
 			var before releasegate.Result
 			source.checkRelease(id, map[string]any{"target_status": "done"}).Want(tc.status).JSON(&before)
+			if len(before.Patches) != 1 {
+				t.Fatal("expected one source comparison", before.Patches)
+			}
+			want := before.Patches[0]
+			if want.Boundary != "passed" || want.CheckID == "" || want.BoundaryScope == nil || want.BoundaryScope.Repository != "github.com/acme/"+id {
+				t.Fatal("missing source boundary report", want)
+			}
+			// Keep the pinned contract and test evidence. Only the destination
+			// supplies the boundary model, and this destination has none.
+			want.CheckID, want.Boundary, want.BoundaryScope = "", "no_model", nil
 			move := updateIssueForTest(t, id, map[string]any{"project_id": dest.project, "status": "done"})
 			var audit []releasegate.TestReport
 			dbfx.QueryRow(t, "SELECT test_evidence FROM project_engineering_release_audit WHERE issue_id=$1 AND project_id=$2 AND operation='done'", id, dest.project).Scan(&audit)
-			if move.Code != tc.status || len(audit) != 1 || !reflect.DeepEqual(audit, before.Patches) {
-				t.Fatalf("before %d %+v, move %d %+v", tc.status, before.Patches, move.Code, audit)
+			if move.Code != tc.status || !reflect.DeepEqual(audit, []releasegate.TestReport{want}) {
+				t.Fatalf("want %d %+v, move %d %+v", tc.status, want, move.Code, audit)
 			}
 			if targets := audit[0].Targets; len(targets) != 1 || targets[0].Version != env.target {
 				t.Fatal("expected the pending version in the destination audit", targets)

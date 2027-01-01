@@ -32,7 +32,8 @@ func TestBoundaryScope(t *testing.T) {
 	if r := check("github.com/other/app", manifest); r.Status != "passed_with_unknowns" || r.Findings[0].Rule != "no_changed_files" {
 		t.Fatal(r)
 	}
-	if r := check("git.example/team/sub/app", out); r.Status != "not_applicable" || r.Reason != "paths_out_of_scope" {
+	client := File{Path: "src-tools/client.ts", Imports: []Import{{Line: 1, Specifier: "./cart.tsx"}}}
+	if r := check("git.example/team/sub/app", client, out); r.Status != "not_applicable" || r.Reason != "paths_out_of_scope" || len(r.Findings) != 0 {
 		t.Fatal(r)
 	}
 	if r := check("", out); r.Uncovered != 3 || r.Findings[0].Rule != "missing_repository" || r.Findings[0].RecoveryAction == "" {
