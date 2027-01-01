@@ -566,6 +566,7 @@ describe("InspirationReview", () => {
     expect(await screen.findAllByText("提案人 成员 · 补齐术语")).toHaveLength(2);
     await user.click(await screen.findByRole("button", { name: "概念提案2" }));
     const approveRow = screen.getByRole("heading", { name: "提议概念\"节奏\"" }).closest("article") as HTMLElement;
+    expect(approveRow.querySelector(".icon-book-open")).toBeInTheDocument();
     await user.click(within(approveRow).getByRole("button", { name: "同意概念" }));
     await waitFor(() => expect(api.decideInspirationReview).toHaveBeenCalledWith("ws-1", {
       review_id: "concept:rhythm",
@@ -682,10 +683,11 @@ describe("InspirationReview", () => {
       label: "申请片段 1.2–8.8 秒 · 音频切片",
     },
   ])("displays the requested video range as $label", async ({ sample, slice, label }) => {
-    const mount = contract.review_mount_ai.items.find((row) => row.sample.added_by_type === "ai")!;
+    const mount = contract.review_mount.items[0]!;
+    const baseSample = { ...mount.sample, start_seconds: undefined, end_seconds: undefined, preferred_media: undefined };
     vi.mocked(api.getInspirationReview).mockResolvedValue(InspirationReviewSchema.parse({
       total: 1,
-      items: [{ ...mount, sample: { ...mount.sample, ...sample }, item: { ...mount.item, slice } }],
+      items: [{ ...mount, sample: { ...baseSample, ...sample }, item: { ...mount.item, slice } }],
     }));
     renderWithQuery(<InspirationReview workspaceId="ws-1" />);
 
@@ -779,6 +781,7 @@ describe("InspirationReview", () => {
     }));
 
     const categoryRow = screen.getByRole("heading", { name: "新建分类\"美术 / 新分类\"" }).closest("article") as HTMLElement;
+    expect(categoryRow.querySelector(".icon-folder-plus")).toBeInTheDocument();
     await user.selectOptions(within(categoryRow).getByLabelText("也可以不新建，改入已有分类："), "美术 / 构图");
     expect(within(categoryRow).queryByText("同意后将这 1 条移入新分类")).not.toBeInTheDocument();
     expect(within(categoryRow).getByText("不会创建新分类，相关内容将改入所选的已有分类。")).toBeInTheDocument();
