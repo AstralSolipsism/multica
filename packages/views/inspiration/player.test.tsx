@@ -1,12 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { onlineManager, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { I18nProvider } from "@multica/core/i18n/react";
+import contract from "../../core/api/__fixtures__/inspiration-contract.v1.json";
 import zhHansInspiration from "../locales/zh-Hans/inspiration.json";
 import {
   api,
+  ApiError,
+  InspirationCommentRefreshSchema,
+  InspirationCommentJobSchema,
   InspirationCardSchema,
   InspirationItemDetailSchema,
   inspirationKeys,
@@ -23,6 +27,7 @@ import {
 } from "./player";
 import { InspirationChat } from "./inspiration-chat";
 
+vi.mock("../common/use-viewing-timezone", () => ({ useViewingTimezone: () => "Asia/Shanghai" }));
 vi.mock("../chat/components/chat-input", () => ({ ChatInput: () => null }));
 vi.mock("../chat/components/chat-window-messages", () => ({
   ChatWindowMessages: ({ renderContent }: {
@@ -37,6 +42,8 @@ vi.mock("@multica/core/api", async (importOriginal) => ({
   api: {
     getBaseUrl: vi.fn(() => "https://api.example.test"),
     getInspirationItem: vi.fn(),
+    refreshInspirationComments: vi.fn(),
+    getInspirationCommentJob: vi.fn(),
     updateInspirationItemCategories: vi.fn(),
     updateInspirationItemPurposes: vi.fn(),
     undoInspirationOperation: vi.fn(),
@@ -128,6 +135,304 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+});
+
+describe("Inspiration video comments", () => {
+  const ready = InspirationItemDetailSchema.parse(contract.comments_ready);
+  const snapshot = ready.comments!;
+  const pending = InspirationItemDetailSchema.parse(contract.comments_refresh_pending);
+  const failed = InspirationItemDetailSchema.parse(contract.comments_failed_snapshot_kept);
+  const initial = InspirationItemDetailSchema.parse(contract.comments_not_fetched);
+  const conflict = new ApiError("busy", 409, "", contract.comments_refresh_busy);
+
+  function open(item: InspirationItemDetail) {
+    vi.mocked(api.getInspirationItem).mockResolvedValue(item);
+    renderPlayer(item);
+    fireEvent.click(screen.getByText("open"));
+  }
+
+  async function tick(ms: number) {
+    await act(() => vi.advanceTimersByTimeAsync(ms));
+  }
+
+  afterEach(() => { vi.useRealTimers(); });
+
+  it.each([
+    { item: contract.comments_empty, role: "status", text: "暂无高价值评论", action: "重新检查" },
+    { item: contract.comments_disabled, role: "status", text: "评论采集尚未启用", action: null },
+    {
+      item: { ...initial, comments: { ...initial.comments, status: "failed", error: contract.comments_job_failed.error } },
+      role: "alert", text: "获取评论失败 · 评论服务额度不足", action: "重试",
+    },
+  ])("shows just the $item.comments.status strip without a snapshot", async ({ item, role, text, action }) => {
+    open(InspirationItemDetailSchema.parse(item));
+    const row = await screen.findByRole(role);
+    expect(row).toHaveTextContent(text);
+    expect(screen.queryByRole("tablist")).toBeNull();
+    if (action) expect(within(row).getByRole("button", { name: action })).toBeEnabled();
+    else expect(within(row).queryByRole("button")).toBeNull();
+  });
+
+  it("keeps keyboard focus on the same toggle as a long comment collapses", async ({ onTestFinished }) => {
+    const user = userEvent.setup();
+    const text = snapshot.floors[0]!.text;
+    let measure: () => void;
+    vi.stubGlobal("ResizeObserver", class extends ResizeObserver {
+      constructor(private notify: () => void) { super(notify); }
+      observe(el: Element) { if (el.textContent === text) measure = this.notify; }
+    });
+    onTestFinished(() => { vi.unstubAllGlobals(); });
+    open({ ...ready, timeline: [] });
+    const body = await screen.findByText(text);
+    // jsdom has no layout. Model eight lines in a six-line viewport, then the full height.
+    body.style.lineHeight = "20px";
+    body.style.overflowY = "hidden";
+    Object.defineProperty(body, "scrollHeight", { value: 160 });
+    const resize = (height: number) => act(() => {
+      Object.defineProperty(body, "clientHeight", { value: height, configurable: true });
+      measure();
+    });
+    resize(120);
+    const toggle = screen.getByRole("button", { name: "展开" });
+    toggle.focus();
+    await user.keyboard("{Enter}");
+    resize(160);
+    expect(toggle).toHaveAccessibleName("收起");
+    await user.keyboard("{Enter}");
+    expect(toggle).toHaveFocus();
+    expect(toggle).toHaveAccessibleName("展开");
+  });
+
+  it("uses the CLI note and import time without source or comment controls", async () => {
+    open(InspirationItemDetailSchema.parse(contract.item_local));
+    expect(await screen.findByText("口型参考")).toBeVisible();
+    expect(screen.getByText("本地")).toBeVisible();
+    expect(screen.getByText("命令行导入", { exact: false })).toHaveAttribute("dateTime", contract.item_local.imported_at);
+    expect(screen.queryByRole("link")).toBeNull();
+    expect(screen.queryByRole("tablist")).toBeNull();
+    expect(screen.queryByText("评论区")).toBeNull();
+  });
+
+  it("defaults to the timeline, switches by keyboard, and restores focus after preview", async () => {
+    const user = userEvent.setup();
+    open(ready);
+    const timeline = await screen.findByRole("tab", { name: "时间线 1" });
+    expect(timeline).toHaveAttribute("aria-selected", "true");
+    act(() => timeline.focus());
+    await user.keyboard("{ArrowRight}");
+    expect(screen.getByRole("tab", { name: "精选评论 2" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByText(snapshot.ai_points[0]!)).toBeVisible();
+    expect(within(screen.getByRole("tabpanel")).getByText("作者")).toBeVisible();
+    const thumb = screen.getByRole("button", { name: "评论配图 1/1" });
+    const variant = snapshot.floors[0]!.images[0]!;
+    expect(thumb.querySelector("img")?.src).toContain(variant.thumb);
+    await user.click(thumb);
+    const modal = await screen.findByRole("dialog", { name: "评论配图 1/1" });
+    expect(modal.querySelector("img")?.src).toContain(variant.display);
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(thumb).toHaveFocus());
+    expect(screen.getByRole("dialog", { name: "灵感详情" })).toBeVisible();
+  });
+
+  it("keeps the original floors visible and one retry when the refresh fails", async () => {
+    open({ ...ready, timeline: [] });
+    const update = await screen.findByRole("button", { name: "更新评论" });
+    vi.mocked(api.refreshInspirationComments).mockResolvedValue(InspirationCommentRefreshSchema.parse(contract.comments_refresh_202_failed));
+    vi.mocked(api.getInspirationCommentJob).mockResolvedValue(InspirationCommentJobSchema.parse(contract.comments_job_failed));
+    vi.mocked(api.getInspirationItem).mockResolvedValue({ ...failed, timeline: [] });
+    vi.useFakeTimers();
+    fireEvent.click(update);
+    await tick(20);
+    expect(screen.getByRole("button", { name: "更新中" })).toBeDisabled();
+    expect(screen.getByText(snapshot.floors[0]!.text)).toBeVisible();
+    await tick(3010);
+    expect(screen.getByRole("alert")).toHaveTextContent("评论服务额度不足");
+    expect(screen.getByRole("alert")).toHaveTextContent("已保留");
+    expect(screen.getByText(snapshot.floors[0]!.text)).toBeVisible();
+    expect(screen.getByRole("button", { name: "重试" })).toBeEnabled();
+    expect(screen.queryByText("更新评论")).toBeNull();
+    expect(screen.getByRole("img", { name: "评论更新失败" })).toBeVisible();
+  });
+
+  it.each([
+    {
+      floors: [snapshot.floors[0]!, { ...snapshot.floors[1]!, id: "new1" }, { ...snapshot.floors[1]!, id: "new2" }],
+      message: "已更新，新增 2 条精选",
+    },
+    { floors: snapshot.floors, message: "已是最新，未发现新的高价值评论" },
+  ])("reports $message for four seconds based on selected IDs", async ({ floors, message }) => {
+    open({ ...ready, timeline: [] });
+    const update = await screen.findByRole("button", { name: "更新评论" });
+    vi.mocked(api.refreshInspirationComments).mockResolvedValue(InspirationCommentRefreshSchema.parse(contract.comments_refresh_202_ready));
+    vi.mocked(api.getInspirationCommentJob).mockResolvedValue(InspirationCommentJobSchema.parse(contract.comments_job_ready));
+    vi.mocked(api.getInspirationItem).mockResolvedValue({
+      ...ready, timeline: [], comments: { ...snapshot, floors, total: floors.length },
+    });
+    vi.useFakeTimers();
+    fireEvent.click(update);
+    await tick(20);
+    await tick(3010);
+    expect(screen.getByText(message)).toBeVisible();
+    await tick(4000);
+    expect(screen.queryByText(message)).toBeNull();
+    expect(api.getInspirationCommentJob).toHaveBeenCalledTimes(1);
+    expect(api.refreshInspirationComments).toHaveBeenCalledTimes(1);
+  });
+
+  it("follows a 409 owner's job without replaying a write or claiming success", async () => {
+    open(initial);
+    const fetch = await screen.findByRole("button", { name: "获取评论" });
+    expect(screen.queryByRole("tablist")).toBeNull();
+    vi.mocked(api.refreshInspirationComments).mockRejectedValue(conflict);
+    vi.mocked(api.getInspirationItem).mockResolvedValueOnce(pending).mockResolvedValue(ready);
+    vi.mocked(api.getInspirationCommentJob).mockResolvedValue(InspirationCommentJobSchema.parse(contract.comments_job_ready));
+    vi.useFakeTimers();
+    fireEvent.click(fetch);
+    await tick(20);
+    await tick(3010);
+    expect(api.getInspirationCommentJob).toHaveBeenCalledWith("ws-1", ready.platform, ready.platform_item_id, pending.comments!.refresh_job_id, expect.any(AbortSignal));
+    expect(api.refreshInspirationComments).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("tablist")).toBeVisible();
+    expect(screen.queryByText("已更新", { exact: false })).toBeNull();
+  });
+
+  it("offers a manual retry on a conflict without a job to follow", async () => {
+    open(initial);
+    vi.mocked(api.refreshInspirationComments).mockRejectedValue(conflict);
+    fireEvent.click(await screen.findByRole("button", { name: "获取评论" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("其他成员正在更新，请稍后查看");
+    expect(screen.getByRole("button", { name: "重试" })).toBeEnabled();
+    expect(api.refreshInspirationComments).toHaveBeenCalledTimes(1);
+    expect(api.getInspirationCommentJob).not.toHaveBeenCalled();
+  });
+
+  it.each([ready, failed])("uses the $comments.status snapshot if polling fails after completion", async (item) => {
+    open({ ...ready, timeline: [] });
+    const update = await screen.findByRole("button", { name: "更新评论" });
+    vi.mocked(api.refreshInspirationComments).mockResolvedValue(InspirationCommentRefreshSchema.parse(contract.comments_refresh_202));
+    vi.mocked(api.getInspirationCommentJob).mockRejectedValue(new ApiError("Bad gateway", 502, ""));
+    vi.mocked(api.getInspirationItem).mockResolvedValue({ ...item, timeline: [] });
+    vi.useFakeTimers();
+    fireEvent.click(update);
+    await tick(3010);
+    expect(screen.getByText(snapshot.floors[0]!.text)).toBeVisible();
+    if (item === failed) expect(screen.getByRole("alert")).toHaveTextContent("评论服务额度不足");
+    else {
+      expect(screen.queryByRole("alert")).toBeNull();
+      expect(screen.getByText("已是最新，未发现新的高价值评论")).toBeVisible();
+    }
+    await tick(10_000);
+    expect(api.getInspirationCommentJob).toHaveBeenCalledTimes(1);
+    expect(api.refreshInspirationComments).toHaveBeenCalledTimes(1);
+  });
+
+  it("rechecks a pending job after a gateway error but stops on a job-only denial", async () => {
+    vi.useFakeTimers();
+    open(pending);
+    vi.mocked(api.getInspirationCommentJob)
+      .mockRejectedValueOnce(new ApiError("Bad gateway", 502, ""))
+      .mockRejectedValue(new ApiError("Forbidden", 403, ""));
+    await tick(3010);
+    expect(api.getInspirationItem).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole("button", { name: "更新中" })).toBeDisabled();
+    await tick(3010);
+    expect(screen.getByRole("button", { name: "重试" })).toBeEnabled();
+    await tick(10_000);
+    expect(api.getInspirationCommentJob).toHaveBeenCalledTimes(2);
+    expect(api.refreshInspirationComments).not.toHaveBeenCalled();
+  });
+
+  it.each(["unknown", "succeeded"])("waits for a fresh detail after reconnect when progress is %s", async (status) => {
+    open({ ...ready, timeline: [] });
+    const update = await screen.findByRole("button", { name: "更新评论" });
+    const job = InspirationCommentRefreshSchema.parse(contract.comments_refresh_202_ready);
+    vi.mocked(api.refreshInspirationComments).mockResolvedValue(job);
+    const progress = vi.mocked(api.getInspirationCommentJob);
+    if (status === "unknown") progress.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    progress.mockResolvedValue(InspirationCommentJobSchema.parse(contract.comments_job_ready));
+    vi.mocked(api.getInspirationItem).mockResolvedValue({ ...ready, timeline: [] });
+    if (status === "unknown") {
+      vi.mocked(api.getInspirationItem).mockResolvedValueOnce({
+        ...ready, timeline: [], comments: { ...snapshot, refresh_job_id: job.job_id },
+      });
+    }
+    vi.useFakeTimers();
+    fireEvent.click(update);
+    await tick(20);
+    const message = "已是最新，未发现新的高价值评论";
+    try {
+      onlineManager.setOnline(false);
+      await tick(3010);
+      expect(api.getInspirationItem).toHaveBeenCalledTimes(1);
+      expect(screen.queryByText(message)).toBeNull();
+    } finally {
+      onlineManager.setOnline(true);
+      await tick(20);
+    }
+    await tick(3010);
+    expect(screen.getByText(message)).toBeVisible();
+    expect(progress).toHaveBeenCalledTimes(status === "unknown" ? 2 : 1);
+    expect(api.refreshInspirationComments).toHaveBeenCalledTimes(1);
+  });
+
+  it("reports the current write conflict over a saved quota failure", async () => {
+    open({ ...failed, timeline: [] });
+    const retry = await screen.findByRole("button", { name: "重试" });
+    vi.mocked(api.refreshInspirationComments).mockResolvedValue(InspirationCommentRefreshSchema.parse(contract.comments_refresh_202_failed));
+    vi.mocked(api.getInspirationCommentJob).mockResolvedValue(InspirationCommentJobSchema.parse({
+      ...contract.comments_job_failed, error: { code: "original_changed", message: "原件已变更，请刷新后重试" },
+    }));
+    vi.useFakeTimers();
+    fireEvent.click(retry);
+    await tick(3010);
+    expect(screen.getByText(snapshot.floors[0]!.text)).toBeVisible();
+    expect(screen.getByRole("alert")).toHaveTextContent("原件已变更");
+  });
+
+  it("follows the same active job after an explicit retry gets a 409", async () => {
+    vi.useFakeTimers();
+    open(pending);
+    vi.mocked(api.getInspirationCommentJob).mockRejectedValueOnce(new ApiError("Forbidden", 403, ""))
+      .mockResolvedValue(InspirationCommentJobSchema.parse(contract.comments_job_queued));
+    vi.mocked(api.refreshInspirationComments).mockRejectedValue(conflict);
+    await tick(3010);
+    fireEvent.click(screen.getByRole("button", { name: "重试" }));
+    await tick(3010);
+    expect(api.refreshInspirationComments).toHaveBeenCalledTimes(1);
+    expect(api.getInspirationCommentJob).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole("button", { name: "更新中" })).toBeDisabled();
+  });
+
+  it("does not show a cached snapshot or poll again after losing access", async () => {
+    vi.useFakeTimers();
+    open({ ...ready, timeline: [], comments: { ...snapshot, refresh_job_id: "running" } });
+    await tick(20);
+    expect(screen.getByText(snapshot.floors[0]!.text)).toBeVisible();
+    const denied = new ApiError("Forbidden", 403, "Forbidden");
+    vi.mocked(api.getInspirationItem).mockRejectedValue(denied);
+    vi.mocked(api.getInspirationCommentJob).mockRejectedValue(denied);
+    await tick(3010);
+    expect(screen.queryByText(snapshot.floors[0]!.text)).toBeNull();
+    await tick(10_000);
+    expect(api.getInspirationCommentJob).toHaveBeenCalledTimes(1);
+  });
+
+  it("slows an existing job after 90 seconds and stops when the drawer closes", async () => {
+    vi.mocked(api.getInspirationCommentJob).mockResolvedValue(InspirationCommentJobSchema.parse(contract.comments_job_queued));
+    vi.useFakeTimers();
+    open(pending);
+    await tick(20);
+    await tick(90_000);
+    expect(screen.getByText("耗时较长", { exact: false })).toBeVisible();
+    await tick(9000);
+    expect(api.getInspirationCommentJob).toHaveBeenCalledTimes(30);
+    await tick(1000);
+    expect(api.getInspirationCommentJob).toHaveBeenCalledTimes(31);
+    fireEvent.click(screen.getByRole("button", { name: "关闭详情" }));
+    await tick(20_000);
+    expect(api.getInspirationCommentJob).toHaveBeenCalledTimes(31);
+    expect(api.refreshInspirationComments).not.toHaveBeenCalled();
+  });
 });
 
 describe("InspirationPlayerSurface", () => {

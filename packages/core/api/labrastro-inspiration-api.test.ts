@@ -4,6 +4,8 @@ import { ApiClient, ApiError, clientErrorMessage, errorCode } from "./client";
 import { inspirationKeys, inspirationMediaPath, inspirationMediaUrl } from "./labrastro-inspiration-api";
 import { parseRequiredResponse } from "./labrastro-api-helpers";
 import {
+  InspirationCommentJobSchema,
+  InspirationCommentRefreshSchema,
   InspirationConceptDetailSchema,
   InspirationConceptListSchema,
   InspirationIngestJobsSchema,
@@ -17,7 +19,7 @@ import {
   InspirationSubmissionListSchema,
   InspirationUndoSchema,
 } from "./labrastro-inspiration-schemas";
-// Byte-identical to kb/tests/fixtures at 7db890a690e3902517165c5fa745f4c195258aba.
+// Byte-identical to kb/tests/fixtures at 3291e8158f472afd1e4d7c9309b74f73c1e6f043.
 import contract from "./__fixtures__/inspiration-contract.v1.json";
 
 afterEach(() => vi.unstubAllGlobals());
@@ -69,6 +71,19 @@ describe("inspiration transport contracts", () => {
     categories_replace: InspirationOperationSchema,
     category_create: InspirationOperationSchema,
     category_recreate: InspirationOperationSchema,
+    comments_disabled: InspirationItemDetailSchema,
+    comments_empty: InspirationItemDetailSchema,
+    comments_failed_snapshot_kept: InspirationItemDetailSchema,
+    comments_job_empty: InspirationCommentJobSchema,
+    comments_job_failed: InspirationCommentJobSchema,
+    comments_job_queued: InspirationCommentJobSchema,
+    comments_job_ready: InspirationCommentJobSchema,
+    comments_not_fetched: InspirationItemDetailSchema,
+    comments_ready: InspirationItemDetailSchema,
+    comments_refresh_202: InspirationCommentRefreshSchema,
+    comments_refresh_202_failed: InspirationCommentRefreshSchema,
+    comments_refresh_202_ready: InspirationCommentRefreshSchema,
+    comments_refresh_pending: InspirationItemDetailSchema,
     concept: InspirationConceptDetailSchema,
     concept_ai: InspirationConceptDetailSchema,
     concept_ai_archive: InspirationOperationSchema,
@@ -80,6 +95,7 @@ describe("inspiration transport contracts", () => {
     ingest_failed: InspirationIngestResultSchema,
     ingest_paused: InspirationIngestResultSchema,
     ingest_queued: InspirationIngestResultSchema,
+    item_local: InspirationItemDetailSchema,
     item_post: InspirationItemDetailSchema,
     item_video: InspirationItemDetailSchema,
     item_video_slice: InspirationItemDetailSchema,
@@ -89,6 +105,7 @@ describe("inspiration transport contracts", () => {
     items_purpose_ai: InspirationItemListSchema,
     items_recategorized: InspirationItemListSchema,
     jobs: InspirationIngestJobsSchema,
+    media_comment_thumb_meta: InspirationMediaMetaSchema,
     media_meta: InspirationMediaMetaSchema,
     mount: InspirationOperationSchema,
     my_submissions: InspirationSubmissionListSchema,
@@ -117,6 +134,8 @@ describe("inspiration transport contracts", () => {
 
   it.each([
     ["categories_forbidden", 403],
+    ["comments_refresh_busy", 409],
+    ["comments_refresh_invalid", 400],
     ["concept_ai_hidden", 404],
     ["items_purpose_invalid", 400],
     ["purposes_forbidden", 403],
@@ -146,6 +165,21 @@ describe("inspiration transport contracts", () => {
     expect(error).toMatchObject({ message: "database stack trace", body: { code: "internal_error" } });
     expect(errorCode(error)).toBe("internal_error");
     expect(clientErrorMessage(error)).toBeUndefined();
+  });
+
+  it("enqueues once and reads the encoded comment job in the same workspace", async () => {
+    const fetcher = vi.fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify(contract.comments_refresh_202), { status: 202 }))
+      .mockResolvedValueOnce(jsonResponse(contract.comments_job_queued))
+      .mockResolvedValueOnce(jsonResponse({ status: "queued" }));
+    vi.stubGlobal("fetch", fetcher);
+    const api = client();
+    await expect(api.refreshInspirationComments("ws", "dou/yin", "a b")).resolves.toEqual(contract.comments_refresh_202);
+    await expect(api.getInspirationCommentJob("ws", "dou/yin", "a b", "job/id")).resolves.toEqual(contract.comments_job_queued);
+    const url = "https://example.test/api/inspiration/items/dou%2Fyin/a%20b/comments/refresh";
+    expect(fetcher.mock.calls.map(([path, init]) => [path, init.method ?? "GET", new Headers(init.headers).get("X-Workspace-ID")]))
+      .toEqual([[url, "POST", "ws"], [url + "/job%2Fid", "GET", "ws"]]);
+    await expect(api.refreshInspirationComments("ws", "douyin", "1")).rejects.toMatchObject({ body: { code: "response_unreadable" } });
   });
 
   it("replaces item categories through the encoded admin route", async () => {

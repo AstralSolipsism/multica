@@ -12,7 +12,8 @@
     "post": "Publicação com imagens",
     "my_submissions": "Meus envios",
     "no_cover": "Nenhuma capa disponível",
-    "admin_required": "Somente administradores do workspace podem executar esta ação."
+    "admin_required": "Somente administradores do workspace podem executar esta ação.",
+    "local": "Local"
   },
   "page": {
     "count_label": "{{count}} {{label}}",
@@ -202,7 +203,8 @@
     "unavailable_title": "Não é possível ver esta inspiração",
     "details_failed_title": "Falha ao carregar detalhes",
     "unavailable_description": "O conteúdo pode ter sido removido ou você pode não ter permissão para visualizá-lo.",
-    "details_failed_description": "Os detalhes estão temporariamente indisponíveis. Tente novamente mais tarde."
+    "details_failed_description": "Os detalhes estão temporariamente indisponíveis. Tente novamente mais tarde.",
+    "imported_at": "Importado em {{time}} · Linha de comando"
   },
   "review": {
     "filter_all": "Tudo",
@@ -418,5 +420,57 @@
     "request_mount_sample": "Solicitar vinculação de exemplo",
     "no_samples_title": "Este conceito ainda não tem exemplos",
     "no_samples_description": "Uma definição não basta; são os exemplos que tornam o conceito imediatamente compreensível. Escolha uma inspiração publicada e vincule-a."
+  },
+  "comments": {
+    "title": "Comentários em destaque",
+    "section": "Comentários",
+    "not_fetched": "Ainda não buscados",
+    "fetch": "Buscar",
+    "empty": "Sem destaques",
+    "checked": "Verificado em {{date}}. Predominam conversas informais.",
+    "recheck": "Verificar",
+    "disabled": "A coleta está desativada. Peça a um administrador para ativá-la.",
+    "fetching": "Buscando comentários. Costuma levar de 20 a 60 segundos.",
+    "updating_saved": "Atualizando. Os comentários salvos continuam disponíveis.",
+    "busy": "Atualizando",
+    "slow": "O processamento está demorando. A tela será atualizada ao terminar.",
+    "updated": "Destaques do Douyin · Atualizado",
+    "refresh": "Atualizar",
+    "added_one": "{{count}} novo destaque",
+    "added_other": "{{count}} novos destaques",
+    "latest": "Em dia. Nenhum destaque novo.",
+    "failed": "Falha ao atualizar comentários",
+    "failure": "Falha ao buscar comentários · {{reason}}",
+    "kept": "Falha ao atualizar · {{reason}}. A cópia de {{date}} foi mantida.",
+    "points": "Pontos da IA",
+    "based_on_one": "De {{count}} comentário em destaque",
+    "based_on_other": "De {{count}} comentários em destaque",
+    "author": "Autor",
+    "likes": "Curtidas",
+    "reply_to": "Resposta a @{{name}}: ",
+    "expand": "Expandir",
+    "collapse": "Recolher",
+    "replies_one": "Ver mais {{count}} resposta",
+    "replies_other": "Ver mais {{count}} respostas",
+    "showing": "Exibindo {{shown}} de {{total}} tópicos",
+    "more": "Ver mais",
+    "image": "Imagem do comentário {{index}}/{{total}}",
+    "close": "Fechar imagem",
+    "errors": {
+      "not_configured": "Coleta desativada",
+      "auth_failed": "Falha na autenticação do serviço",
+      "quota_exhausted": "Cota do serviço esgotada",
+      "rate_limited": "Muitas solicitações. Tente mais tarde",
+      "video_unavailable": "Vídeo indisponível",
+      "timeout": "Tempo de resposta esgotado",
+      "upstream_error": "Serviço indisponível no momento",
+      "invalid_response": "Resposta ilegível do serviço",
+      "selection_failed": "Falha na seleção de comentários",
+      "media_failed": "Falha ao salvar as imagens",
+      "processing_failed": "Falha ao atualizar o resumo ou as categorias",
+      "original_changed": "O original mudou. Recarregue e tente novamente",
+      "job_failed": "Processamento interrompido. Tente novamente",
+      "item_busy": "Outro membro está atualizando este item. Volte mais tarde"
+    }
   }
 }

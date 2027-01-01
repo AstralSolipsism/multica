@@ -12,7 +12,8 @@
     "post": "Publication illustrée",
     "my_submissions": "Mes envois",
     "no_cover": "Aucune couverture",
-    "admin_required": "Seuls les administrateurs de l'espace de travail peuvent effectuer cette action."
+    "admin_required": "Seuls les administrateurs de l'espace de travail peuvent effectuer cette action.",
+    "local": "Local"
   },
   "page": {
     "count_label": "{{count}} {{label}}",
@@ -202,7 +203,8 @@
     "unavailable_title": "Impossible de voir cette inspiration",
     "details_failed_title": "Échec du chargement des détails",
     "unavailable_description": "Le contenu a peut-être été retiré ou vous n'avez pas l'autorisation de le consulter.",
-    "details_failed_description": "Les détails sont temporairement indisponibles. Veuillez réessayer plus tard."
+    "details_failed_description": "Les détails sont temporairement indisponibles. Veuillez réessayer plus tard.",
+    "imported_at": "Importé le {{time}} · Ligne de commande"
   },
   "review": {
     "filter_all": "Tout",
@@ -418,5 +420,57 @@
     "request_mount_sample": "Demander l'association d'un exemple",
     "no_samples_title": "Ce concept n'a pas encore d'exemple",
     "no_samples_description": "Une définition ne suffit pas : les exemples rendent le concept immédiatement compréhensible. Choisissez une inspiration publiée et associez-la."
+  },
+  "comments": {
+    "title": "Commentaires choisis",
+    "section": "Commentaires",
+    "not_fetched": "Pas encore chargés",
+    "fetch": "Charger",
+    "empty": "Aucun commentaire retenu",
+    "checked": "Vérification le {{date}}. Surtout des échanges informels.",
+    "recheck": "Revérifier",
+    "disabled": "La collecte est désactivée. Demandez à un administrateur de l’activer.",
+    "fetching": "Collecte en cours. Comptez 20 à 60 secondes.",
+    "updating_saved": "Mise à jour en cours. Les commentaires restent lisibles.",
+    "busy": "En cours",
+    "slow": "Le traitement prend plus de temps. La vue s’actualisera une fois terminé.",
+    "updated": "Sélection Douyin · Mise à jour",
+    "refresh": "Actualiser",
+    "added_one": "{{count}} commentaire ajouté",
+    "added_other": "{{count}} commentaires ajoutés",
+    "latest": "À jour. Aucun nouveau commentaire à retenir.",
+    "failed": "Échec de la mise à jour",
+    "failure": "Échec de la collecte · {{reason}}",
+    "kept": "Échec de la mise à jour · {{reason}}. Copie du {{date}} conservée.",
+    "points": "Points clés de l’IA",
+    "based_on_one": "D’après {{count}} commentaire choisi",
+    "based_on_other": "D’après {{count}} commentaires choisis",
+    "author": "Auteur",
+    "likes": "J’aime",
+    "reply_to": "Réponse à @{{name}} : ",
+    "expand": "Développer",
+    "collapse": "Réduire",
+    "replies_one": "Voir {{count}} autre réponse",
+    "replies_other": "Voir {{count}} autres réponses",
+    "showing": "{{shown}} fils sur {{total}}",
+    "more": "Voir plus",
+    "image": "Image du commentaire {{index}}/{{total}}",
+    "close": "Fermer l’image",
+    "errors": {
+      "not_configured": "Collecte désactivée",
+      "auth_failed": "Échec de l’authentification du service",
+      "quota_exhausted": "Quota du service épuisé",
+      "rate_limited": "Trop de demandes. Réessayez plus tard",
+      "video_unavailable": "Vidéo indisponible",
+      "timeout": "Délai de réponse dépassé",
+      "upstream_error": "Service temporairement indisponible",
+      "invalid_response": "Réponse du service illisible",
+      "selection_failed": "Échec de la sélection",
+      "media_failed": "Impossible d’enregistrer les images",
+      "processing_failed": "Échec de la mise à jour du résumé ou des catégories",
+      "original_changed": "La source a changé. Rechargez et réessayez",
+      "job_failed": "Traitement interrompu. Réessayez",
+      "item_busy": "Un autre membre actualise ce contenu. Revenez plus tard"
+    }
   }
 }

@@ -180,6 +180,16 @@ describe("InspirationIngestControl", () => {
 });
 
 describe("InspirationGallery and covers", () => {
+  it("identifies a local video and opens it for playback", async () => {
+    const item = InspirationCardSchema.parse(contract.item_local);
+    vi.mocked(api.listInspirationItems).mockResolvedValue({ items: [item], total: 1 });
+    renderWithQuery(
+      <InspirationGallery workspaceId="ws-1" categories={[]} isAdmin={false} onOpenReview={vi.fn()} onFocusChange={vi.fn()} />,
+    );
+    fireEvent.click(await screen.findByText("本地"));
+    expect(openItem).toHaveBeenCalledWith(item, { autoplay: true });
+  });
+
   const galleryCategories = [
     { id: "design", path: "设计", parent: null, hue: 330, item_count: 5 },
     { id: "layout", path: "设计/构图", parent: "design", hue: 257, item_count: 3 },

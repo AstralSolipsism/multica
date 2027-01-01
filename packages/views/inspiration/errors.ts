@@ -5,6 +5,10 @@ const proxyFallbackCodes: Record<string, true> = {
   not_management_agent: true,
 };
 
+export function inspirationUnavailable(error: unknown) {
+  return error instanceof ApiError && [401, 403, 404].includes(error.status);
+}
+
 export function inspirationErrorMessage(
   error: unknown,
   fallback: string,

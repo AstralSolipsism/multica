@@ -12,7 +12,8 @@
     "post": "画像付き投稿",
     "my_submissions": "自分の申請",
     "no_cover": "カバー画像がありません",
-    "admin_required": "この操作を実行できるのはワークスペースの管理者のみです。"
+    "admin_required": "この操作を実行できるのはワークスペースの管理者のみです。",
+    "local": "ローカル"
   },
   "page": {
     "count_label": "{{label}} {{count}} 件",
@@ -202,7 +203,8 @@
     "unavailable_title": "このインスピレーションを表示できません",
     "details_failed_title": "詳細を読み込めませんでした",
     "unavailable_description": "コンテンツが削除されたか、表示権限がない可能性があります。",
-    "details_failed_description": "詳細を一時的に取得できません。しばらくしてから再試行してください。"
+    "details_failed_description": "詳細を一時的に取得できません。しばらくしてから再試行してください。",
+    "imported_at": "{{time}} にコマンドラインからインポート"
   },
   "review": {
     "filter_all": "すべて",
@@ -418,5 +420,54 @@
     "request_mount_sample": "例の関連付けを申請",
     "no_samples_title": "この概念にはまだ例がありません",
     "no_samples_description": "定義だけでは不十分で、すぐに理解できるのは例です。公開済みのインスピレーションから 1 件選んで関連付けましょう。"
+  },
+  "comments": {
+    "title": "注目のコメント",
+    "section": "コメント",
+    "not_fetched": "未取得",
+    "fetch": "コメントを取得",
+    "empty": "注目のコメントはありません",
+    "checked": "{{date}} に確認。主に雑談でした",
+    "recheck": "再確認",
+    "disabled": "コメント収集は無効です。管理者に設定を依頼してください",
+    "fetching": "コメントを取得中。通常は 20～60 秒かかります",
+    "updating_saved": "更新中も保存済みのコメントを閲覧できます",
+    "busy": "更新中",
+    "slow": "処理に時間がかかっています。完了後に自動で再読み込みします",
+    "updated": "Douyin の注目コメント · 更新",
+    "refresh": "コメントを更新",
+    "added_other": "更新しました。新たに {{count}} 件を選出",
+    "latest": "最新です。新しい注目コメントはありません",
+    "failed": "コメントを更新できませんでした",
+    "failure": "取得失敗 · {{reason}}",
+    "kept": "更新失敗 · {{reason}}。{{date}} のスナップショットを保持しました。",
+    "points": "AI の要点",
+    "based_on_other": "注目のコメント {{count}} 件から抽出",
+    "author": "投稿者",
+    "likes": "いいね",
+    "reply_to": "@{{name}} への返信：",
+    "expand": "展開",
+    "collapse": "折りたたむ",
+    "replies_other": "残り {{count}} 件の返信を表示",
+    "showing": "{{shown}} / {{total}} 件を表示中",
+    "more": "もっと見る",
+    "image": "コメント画像 {{index}}/{{total}}",
+    "close": "画像を閉じる",
+    "errors": {
+      "not_configured": "コメント収集が無効です",
+      "auth_failed": "コメントサービスの認証に失敗しました",
+      "quota_exhausted": "コメントサービスの利用枠が不足しています",
+      "rate_limited": "リクエストが多すぎます。後でお試しください",
+      "video_unavailable": "動画を利用できません",
+      "timeout": "コメントサービスがタイムアウトしました",
+      "upstream_error": "コメントサービスを一時的に利用できません",
+      "invalid_response": "コメントサービスの応答を読み取れません",
+      "selection_failed": "コメントを選別できません",
+      "media_failed": "コメント画像を保存できません",
+      "processing_failed": "要約または分類を更新できません",
+      "original_changed": "元データが変更されました。再読み込みしてお試しください",
+      "job_failed": "処理が中断されました。再試行してください",
+      "item_busy": "他のメンバーが更新中です。後でご確認ください"
+    }
   }
 }

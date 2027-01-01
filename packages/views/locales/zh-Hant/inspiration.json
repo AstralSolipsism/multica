@@ -12,7 +12,8 @@
     "post": "圖文貼文",
     "my_submissions": "我的提交",
     "no_cover": "暫無封面",
-    "admin_required": "僅工作區管理員可以執行此操作。"
+    "admin_required": "僅工作區管理員可以執行此操作。",
+    "local": "本機"
   },
   "page": {
     "count_label": "{{count}} 條{{label}}",
@@ -202,7 +203,8 @@
     "unavailable_title": "無法檢視這條靈感",
     "details_failed_title": "詳情載入失敗",
     "unavailable_description": "內容可能已下架，或你沒有檢視權限。",
-    "details_failed_description": "暫時無法取得詳情，請稍後重試。"
+    "details_failed_description": "暫時無法取得詳情，請稍後重試。",
+    "imported_at": "匯入於 {{time}} · 命令列匯入"
   },
   "review": {
     "filter_all": "全部",
@@ -418,5 +420,54 @@
     "request_mount_sample": "申請掛載範例",
     "no_samples_title": "這個概念還沒有範例",
     "no_samples_description": "只有定義不夠，讓人一聽就懂的是例子。從已上架靈感裡挑一條掛上來。"
+  },
+  "comments": {
+    "title": "精選留言",
+    "section": "留言區",
+    "not_fetched": "尚未取得",
+    "fetch": "取得留言",
+    "empty": "暫無高價值留言",
+    "checked": "已於 {{date}} 檢查，留言以閒聊為主",
+    "recheck": "重新檢查",
+    "disabled": "尚未啟用留言擷取，請聯絡管理員設定後再取得",
+    "fetching": "正在取得留言，通常需要 20–60 秒",
+    "updating_saved": "正在更新，現有內容保持不變...",
+    "busy": "更新中",
+    "slow": "處理時間較長，伺服器仍在處理，稍後會自動重新整理",
+    "updated": "抖音精選留言 · 更新於",
+    "refresh": "更新留言",
+    "added_other": "已更新，新增 {{count}} 則精選",
+    "latest": "已是最新，未發現新的高價值留言",
+    "failed": "留言更新失敗",
+    "failure": "取得留言失敗 · {{reason}}",
+    "kept": "本次更新失敗 · {{reason}}。已保留 {{date}} 的快照。",
+    "points": "AI 要點",
+    "based_on_other": "根據 {{count}} 則精選留言整理",
+    "author": "作者",
+    "likes": "讚",
+    "reply_to": "回覆 @{{name}}：",
+    "expand": "展開",
+    "collapse": "收合",
+    "replies_other": "展開其餘 {{count}} 則回覆",
+    "showing": "已顯示 {{shown}} / {{total}} 則精選留言",
+    "more": "查看更多",
+    "image": "留言附圖 {{index}}/{{total}}",
+    "close": "關閉大圖",
+    "errors": {
+      "not_configured": "尚未啟用留言擷取",
+      "auth_failed": "留言服務驗證失敗",
+      "quota_exhausted": "留言服務額度不足",
+      "rate_limited": "留言服務流量受限，請稍後再試",
+      "video_unavailable": "影片已無法觀看",
+      "timeout": "留言服務回應逾時",
+      "upstream_error": "留言服務暫時異常",
+      "invalid_response": "留言服務傳回無法辨識的資料",
+      "selection_failed": "留言篩選失敗",
+      "media_failed": "留言附圖封存失敗",
+      "processing_failed": "摘要或分類更新失敗",
+      "original_changed": "原始檔已變更，請重新整理後再試",
+      "job_failed": "留言工作中斷，請重試",
+      "item_busy": "其他成員正在更新，請稍後查看"
+    }
   }
 }

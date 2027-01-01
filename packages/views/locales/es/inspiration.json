@@ -12,7 +12,8 @@
     "post": "Publicación con imágenes",
     "my_submissions": "Mis envíos",
     "no_cover": "No hay portada",
-    "admin_required": "Solo los administradores del espacio de trabajo pueden realizar esta acción."
+    "admin_required": "Solo los administradores del espacio de trabajo pueden realizar esta acción.",
+    "local": "Local"
   },
   "page": {
     "count_label": "{{count}} {{label}}",
@@ -202,7 +203,8 @@
     "unavailable_title": "No se puede ver esta inspiración",
     "details_failed_title": "No se pudieron cargar los detalles",
     "unavailable_description": "Es posible que el contenido se haya retirado o que no tengas permiso para verlo.",
-    "details_failed_description": "Los detalles no están disponibles temporalmente. Inténtalo de nuevo más tarde."
+    "details_failed_description": "Los detalles no están disponibles temporalmente. Inténtalo de nuevo más tarde.",
+    "imported_at": "Importado el {{time}} · Línea de comandos"
   },
   "review": {
     "filter_all": "Todo",
@@ -418,5 +420,57 @@
     "request_mount_sample": "Solicitar vinculación de ejemplo",
     "no_samples_title": "Este concepto todavía no tiene ejemplos",
     "no_samples_description": "Una definición no basta; los ejemplos hacen que se entienda de inmediato. Elige una inspiración publicada y vincúlala."
+  },
+  "comments": {
+    "title": "Comentarios destacados",
+    "section": "Comentarios",
+    "not_fetched": "Sin consultar",
+    "fetch": "Obtener",
+    "empty": "Sin destacados",
+    "checked": "Comprobado el {{date}}. Predominan las charlas informales.",
+    "recheck": "Comprobar",
+    "disabled": "La recopilación está desactivada. Pide a un administrador que la active.",
+    "fetching": "Obteniendo comentarios. Suele tardar de 20 a 60 segundos.",
+    "updating_saved": "Actualizando. Puedes seguir leyendo los comentarios guardados.",
+    "busy": "Actualizando",
+    "slow": "El proceso tarda más de lo habitual. La vista se actualizará al terminar.",
+    "updated": "Destacados de Douyin · Actualizado",
+    "refresh": "Actualizar",
+    "added_one": "Se añadió {{count}} destacado",
+    "added_other": "Se añadieron {{count}} destacados",
+    "latest": "Al día. No hay nuevos destacados.",
+    "failed": "Error al actualizar comentarios",
+    "failure": "No se pudieron obtener los comentarios · {{reason}}",
+    "kept": "Error al actualizar · {{reason}}. Se conserva la copia del {{date}}.",
+    "points": "Puntos clave de IA",
+    "based_on_one": "De {{count}} comentario destacado",
+    "based_on_other": "De {{count}} comentarios destacados",
+    "author": "Autor",
+    "likes": "Me gusta",
+    "reply_to": "Respuesta a @{{name}}: ",
+    "expand": "Expandir",
+    "collapse": "Contraer",
+    "replies_one": "Ver {{count}} respuesta más",
+    "replies_other": "Ver {{count}} respuestas más",
+    "showing": "{{shown}} de {{total}} hilos",
+    "more": "Ver más",
+    "image": "Imagen del comentario {{index}}/{{total}}",
+    "close": "Cerrar imagen",
+    "errors": {
+      "not_configured": "Recopilación desactivada",
+      "auth_failed": "Falló la autenticación del servicio",
+      "quota_exhausted": "Cuota del servicio agotada",
+      "rate_limited": "Demasiadas solicitudes. Inténtalo más tarde",
+      "video_unavailable": "Vídeo no disponible",
+      "timeout": "El servicio no respondió a tiempo",
+      "upstream_error": "Servicio de comentarios no disponible temporalmente",
+      "invalid_response": "Respuesta del servicio ilegible",
+      "selection_failed": "Error al seleccionar comentarios",
+      "media_failed": "No se guardaron las imágenes",
+      "processing_failed": "No se actualizaron el resumen o las categorías",
+      "original_changed": "El original ha cambiado. Recarga e inténtalo de nuevo",
+      "job_failed": "El proceso se interrumpió. Inténtalo de nuevo",
+      "item_busy": "Otro miembro está actualizando el contenido. Vuelve más tarde"
+    }
   }
 }

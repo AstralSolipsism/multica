@@ -97,6 +97,30 @@ func (f *inspirationMediaFixture) rangeRequest(t *testing.T, query string) *test
 	return f.call(t, req)
 }
 
+func TestInspirationMedia_CommentVariantsUseEdgeAndStreamFallback(t *testing.T) {
+	f := newInspirationMediaFixture(t)
+	for _, size := range []string{"thumb", "display"} {
+		variant := "comment-" + strings.Repeat("a", 64) + "-" + size
+		path := "/items/douyin/abc/media/" + variant
+		key := "kb/items/douyin/abc/" + variant + ".webp"
+		f.kb.setAnswer(func(call inspirationKBCall) (int, http.Header, string) {
+			switch call.Path {
+			case "/v1/inspiration" + path + "/meta":
+				return http.StatusOK, nil, `{"available":true,"s3_synced":true,"object_key":"` + key + `","content_type":"image/webp"}`
+			case "/v1/inspiration" + path:
+				return http.StatusOK, http.Header{"Content-Type": {"image/webp"}}, size
+			}
+			return http.StatusNotFound, nil, ""
+		})
+		resp := f.human(t, f.member, http.MethodGet, "/api/inspiration"+path, nil).Want(http.StatusFound)
+		requireEdgeSignedURL(t, resp.Header().Get("Location"), edgeTestDefaultHost, "/kb-media/"+key)
+		res := f.human(t, f.member, http.MethodGet, "/api/inspiration"+path+"?fallback=1", nil).Want(http.StatusOK)
+		if res.Text() != size || res.Header().Get("Content-Type") != "image/webp" {
+			t.Fatalf("wrong %s stream: %s %v", size, res.Text(), res.Header())
+		}
+	}
+}
+
 func TestInspirationMedia_EdgeUpRedirectsToSignedURL(t *testing.T) {
 	f := newInspirationMediaFixture(t)
 	resp := f.human(t, f.member, http.MethodGet, inspirationMediaPath, nil).Want(http.StatusFound)

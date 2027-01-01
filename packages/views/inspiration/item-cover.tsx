@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { api, inspirationMediaUrl, type InspirationCard } from "@multica/core/api";
 import { useCurrentWorkspace } from "@multica/core/paths";
-import { ImageIcon } from "@multica/ui/icons";
+import { HardDrive, ImageIcon } from "@multica/ui/icons";
 import { cn } from "@multica/ui/lib/utils";
 import { useT } from "../i18n";
 
@@ -85,5 +85,49 @@ export function InspirationCover({
         </div>
       )}
     </div>
+  );
+}
+
+export function PlatformBadge({ platform, className }: { platform: string; className: string }) {
+  const { t } = useT("inspiration");
+  return (
+    <span className={cn("inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-caption", className)}>
+      {platform === "local" ? <><HardDrive className="size-3.5" aria-hidden />{t(($) => $.common.local)}</> : platform}
+    </span>
+  );
+}
+
+export function PostImage({
+  workspaceId,
+  item,
+  variant,
+  alt,
+  className,
+}: {
+  workspaceId: string;
+  item: InspirationCard;
+  variant: string;
+  alt: string;
+  className?: string;
+}) {
+  const image = useInspirationImageSource(item, variant, workspaceId);
+  const { t } = useT("inspiration");
+  if (image.failed) {
+    return (
+      <span className={cn("grid aspect-video w-full place-content-center justify-items-center gap-2 rounded-lg border border-border bg-muted p-4 text-muted-foreground", className)}>
+        <ImageIcon className="size-7 stroke-[1.4]" aria-hidden="true" />
+        <span className="text-caption">{t(($) => $.common.no_cover)}</span>
+      </span>
+    );
+  }
+  return (
+    <img
+      className={cn("w-full rounded-lg border border-border bg-muted", className)}
+      src={image.src}
+      alt={alt}
+      loading="lazy"
+      decoding="async"
+      onError={image.onError}
+    />
   );
 }

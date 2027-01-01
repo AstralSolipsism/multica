@@ -12,7 +12,8 @@
     "post": "图文帖子",
     "my_submissions": "我的提交",
     "no_cover": "暂无封面",
-    "admin_required": "仅工作区管理员可以执行此操作。"
+    "admin_required": "仅工作区管理员可以执行此操作。",
+    "local": "本地"
   },
   "page": {
     "count_label": "{{count}} 条{{label}}",
@@ -202,7 +203,8 @@
     "unavailable_title": "无法查看这条灵感",
     "details_failed_title": "详情加载失败",
     "unavailable_description": "内容可能已下架，或你没有查看权限。",
-    "details_failed_description": "详情暂时无法获取，请稍后重试。"
+    "details_failed_description": "详情暂时无法获取，请稍后重试。",
+    "imported_at": "导入于 {{time}} · 命令行导入"
   },
   "review": {
     "filter_all": "全部",
@@ -418,5 +420,54 @@
     "request_mount_sample": "申请挂载样例",
     "no_samples_title": "这个概念还没有样例",
     "no_samples_description": "光有定义不够，让人一听就懂的是例子。从已上架灵感里挑一条挂上来。"
+  },
+  "comments": {
+    "title": "精选评论",
+    "section": "评论区",
+    "not_fetched": "尚未获取",
+    "fetch": "获取评论",
+    "empty": "暂无高价值评论",
+    "checked": "已于 {{date}} 检查，评论以闲聊为主",
+    "recheck": "重新检查",
+    "disabled": "评论采集尚未启用，请联系管理员配置后再获取",
+    "fetching": "正在获取评论，通常需要 20–60 秒",
+    "updating_saved": "正在更新，已有内容保持不变...",
+    "busy": "更新中",
+    "slow": "耗时较长，服务端仍在处理，稍后会自动刷新",
+    "updated": "抖音精选评论 · 更新于",
+    "refresh": "更新评论",
+    "added_other": "已更新，新增 {{count}} 条精选",
+    "latest": "已是最新，未发现新的高价值评论",
+    "failed": "评论更新失败",
+    "failure": "获取评论失败 · {{reason}}",
+    "kept": "本次更新失败 · {{reason}}。已保留 {{date}} 的快照。",
+    "points": "AI 要点",
+    "based_on_other": "基于 {{count}} 条精选评论提炼",
+    "author": "作者",
+    "likes": "赞",
+    "reply_to": "回复 @{{name}}：",
+    "expand": "展开",
+    "collapse": "收起",
+    "replies_other": "展开其余 {{count}} 条回复",
+    "showing": "已显示 {{shown}} / {{total}} 个精选楼层",
+    "more": "查看更多",
+    "image": "评论配图 {{index}}/{{total}}",
+    "close": "关闭大图",
+    "errors": {
+      "not_configured": "评论采集尚未启用",
+      "auth_failed": "评论服务鉴权失败",
+      "quota_exhausted": "评论服务额度不足",
+      "rate_limited": "评论服务限流，请稍后重试",
+      "video_unavailable": "视频已不可用",
+      "timeout": "评论服务响应超时",
+      "upstream_error": "评论服务暂时异常",
+      "invalid_response": "评论服务返回了无法识别的数据",
+      "selection_failed": "评论筛选失败",
+      "media_failed": "评论配图归档失败",
+      "processing_failed": "摘要或归类更新失败",
+      "original_changed": "原件已变更，请刷新后重试",
+      "job_failed": "评论任务中断，请重试",
+      "item_busy": "其他成员正在更新，请稍后查看"
+    }
   }
 }
