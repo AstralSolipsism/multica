@@ -186,7 +186,7 @@ test.describe("OL-74 Lark target pickers", () => {
 
   test("team subscription editor: group then anchor, approve-and-save state", async ({ page }) => {
     await mockDiscovery(page, "ok");
-    await authedGoto(page, token, `/${slug}/settings?tab=integrations&integration=lark`);
+    await authedGoto(page, token, `/${slug}/settings?tab=notifications`);
     await waitForPageText(page, "Team event subscriptions", 60000);
 
     await page.getByRole("button", { name: "Add subscription" }).click();
@@ -213,7 +213,7 @@ test.describe("OL-74 Lark target pickers", () => {
 
   test("discovery error states: permission denial and pre-discovery server", async ({ page }) => {
     await mockDiscovery(page, "permission_denied");
-    await authedGoto(page, token, `/${slug}/settings?tab=integrations&integration=lark`);
+    await authedGoto(page, token, `/${slug}/settings?tab=notifications`);
     await waitForPageText(page, "Team event subscriptions", 60000);
     await page.getByRole("button", { name: "Add subscription" }).click();
     await waitForPageText(page, "Add subscription", 60000);

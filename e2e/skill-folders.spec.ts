@@ -98,7 +98,8 @@ test("skills page folder explorer: nested in-place expansion and persistence", a
     await page.getByRole("button", { name: "Expand all" }).click();
     await expect(page.locator('[role="row"]', { hasText: nestedName })).toBeVisible();
 
-    const search = page.getByRole("textbox", { name: "Search skills…" });
+    await page.getByRole("button", { name: "Search skills" }).click();
+    const search = page.getByRole("textbox", { name: "Search skills" });
     await search.fill(nestedName);
     await expect(page.getByText(`${rootName} / ${childName}`, { exact: true })).toBeVisible();
     await expect(page.getByRole("button", { name: `Collapse ${rootName}` })).toHaveCount(0);
