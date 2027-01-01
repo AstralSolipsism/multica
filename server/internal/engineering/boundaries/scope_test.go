@@ -37,6 +37,9 @@ func TestBoundaryScope(t *testing.T) {
 	if r := check("git.example/team/sub/app", client, out); r.Status != "not_applicable" || r.Reason != "paths_out_of_scope" || len(r.Findings) != 0 {
 		t.Fatal(r)
 	}
+	if r := check(repo, File{Path: "tools/app.csproj", Content: "<Project>"}, out); r.Status != "passed_with_unknowns" || !slices.Equal(r.ExcludedPaths, []string{out.Path}) {
+		t.Fatal(r)
+	}
 	if r := check("", out); r.Uncovered != 3 || r.Findings[0].Rule != "missing_repository" || r.Findings[0].RecoveryAction == "" {
 		t.Fatal(r)
 	}
@@ -104,8 +107,48 @@ rename to archive/cart_test.go
 	// The patch's deletion takes precedence over evidence from the old path.
 	old := File{Path: "src/api/cart_test.go", ContextOnly: true, Tests: []string{"TestCart"}}
 	r, err := Check(model, "github.com/org/app", patch, []File{old})
+	if err != nil || r.Status != "passed_with_unknowns" || len(r.ExcludedPaths) != 0 || r.Findings[0].Rule != "unverified_test" {
+		t.Fatal(r, err)
+	}
+	r, err = Check(model, "github.com/org/app", patch, []File{old,
+		{Path: "go.mod", ContextOnly: true, Content: "module example.org/app\n"},
+		{Path: "archive/cart_test.go", Content: "package api\nfunc TestCart() {}\n"}})
 	if err != nil || r.Status != "passed_with_unknowns" || !slices.Equal(r.ChangedPaths, []string{"src/api/cart_test.go", "archive/cart_test.go"}) ||
 		!slices.Equal(r.ExcludedPaths, []string{"archive/cart_test.go"}) || r.Uncovered != 1 || r.Findings[0].Rule != "unverified_test" {
+		t.Fatal(r, err)
+	}
+}
+
+func TestIncompleteImportsOutsideRoot(t *testing.T) {
+	model := &c4.C4CanvasModel{Elements: []c4.Element{
+		{Kind: "system", ID: "app", Metadata: map[string]any{"boundaryRoots": "src"}},
+		{ID: "api", Metadata: map[string]any{"path": "src/api"}},
+		{ID: "tools", Metadata: map[string]any{"path": "pkg:example.org/app/tools"}},
+	}}
+	mod := File{Path: "go.mod", ContextOnly: true, Content: "module example.org/app\n"}
+	src := File{Path: "tools/run.go", Content: "package tools\n\nimport (\n\t_ \"fmt\"\n\t_ \"example.org/app/src/api\"\n)\n"}
+	const group = "--- a/tools/run.go\n+++ b/tools/run.go\n@@ -4,2 +4,3 @@ import (\n \t_ \"fmt\"\n+\t_ \"example.org/app/src/api\"\n )\n"
+	move := func(from, to string) string {
+		return "diff --git a/" + from + " b/" + to + "\nsimilarity index 100%\nrename from " + from + "\nrename to " + to + "\n"
+	}
+	for _, patch := range []string{group, move("src/api/tools/run.go", src.Path)} {
+		for _, files := range [][]File{nil, {mod}} {
+			r, err := Check(model, "github.com/org/app", patch, files)
+			if err != nil || r.Status != "passed_with_unknowns" || !slices.ContainsFunc(r.Findings, func(f Finding) bool {
+				return f.File == src.Path && f.Rule == "incomplete_analysis" && f.RecoveryAction != ""
+			}) {
+				t.Fatal(r, err)
+			}
+		}
+		r, err := Check(model, "github.com/org/app", patch, []File{mod, src})
+		if err != nil || r.Status != "violated" || r.Forbidden != 1 || r.Uncovered != 0 {
+			t.Fatal(r, err)
+		}
+	}
+	// Without a built-in parser, only the move from a controlled source needs evidence.
+	patch := move("src/api/view.ts", "archive/view.ts") + move("docs/a.mdx", "docs/b.mdx")
+	r, err := Check(model, "github.com/org/app", patch, nil)
+	if err != nil || r.Status != "passed_with_unknowns" || !slices.Equal(r.ExcludedPaths, []string{"docs/a.mdx", "docs/b.mdx"}) {
 		t.Fatal(r, err)
 	}
 }

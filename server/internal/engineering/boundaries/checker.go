@@ -174,9 +174,10 @@ func checkImports(file File, source string, mods modules, mod manifest, idx c4.O
 	}
 	imports, complete := file.imports()
 	if !complete {
-		// A partial edit to a moved, controlled source cannot establish that
-		// the destination has no dependencies back into the model.
-		if from := file.renamedFrom; from != "" && len(file.hunks) > 0 && (scope.contains(from) || scope.required[from]) {
+		// An incomplete parse or a move from a controlled path can hide
+		// dependencies even when the diff contains no visible imports.
+		from := file.renamedFrom
+		if file.importParser() != nil || from != "" && (scope.contains(from) || scope.required[from]) {
 			scope.touch(file.Path)
 		}
 		findings = append(findings, Finding{Kind: "uncovered", Source: source, File: file.Path, Rule: "incomplete_analysis",
