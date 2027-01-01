@@ -184,6 +184,12 @@ func printReleaseEvidence(w io.Writer, decision map[string]any) {
 	for _, raw := range patches {
 		p, _ := raw.(map[string]any)
 		fmt.Fprintf(w, "    PR #%v %v..%v\n", p["number"], p["base_sha"], p["head_sha"])
+		if status, _ := p["boundary_status"].(string); status != "" {
+			fmt.Fprintln(w, "    boundary", status)
+			check, _ := p["check_id"].(string)
+			scope, _ := p["boundary_scope"].(map[string]any)
+			printBoundaryScope(w, check, scope)
+		}
 		printTestEvidence(w, p["test_evidence"])
 	}
 }

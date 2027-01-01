@@ -98,6 +98,15 @@ func TestTraceabilityAndZeroRepoImpact(t *testing.T) {
 	check(Unverified, patch)
 	qa.Evidence[0].TestPassed = true
 	check(Verified, patch)
+	outside := patch
+	outside.Boundary, outside.CheckID = "not_applicable", "check"
+	outside.BoundaryScope = &clauses.BoundaryScope{Repository: "github.com/org/tools", Reason: "repository_out_of_scope"}
+	if got := m.Assess("issue", true, []clauses.Patch{outside}, nil); got.Current == Verified || got.Cells.Implementation == Verified {
+		t.Fatal(got)
+	}
+	check(Verified, outside)
+	outside.BoundaryScope = nil
+	check(Unverified, outside)
 	qa.Evidence[0].Unavailable = true
 	check(NeedsConfirmation, patch)
 	qa.Evidence = append(qa.Evidence, clauses.Evidence{Kind: "comment", ID: "result", TestPassed: true})

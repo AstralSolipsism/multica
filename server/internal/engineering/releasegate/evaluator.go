@@ -27,13 +27,16 @@ type MissingItem struct {
 const BoundaryNotice = "Merges outside the managed proxy, including GitHub web merges, can only be audited after the event (external_merge_unverified)."
 
 type TestReport struct {
-	PR           string                 `json:"pull_request_id"`
-	Number       int32                  `json:"number"`
-	Head         string                 `json:"head_sha"`
-	Base         string                 `json:"base_sha"`
-	Digest       string                 `json:"contract_snapshot_sha256"`
-	Targets      clauses.TestScope      `json:"clause_versions"`
-	TestEvidence []clauses.TestEvidence `json:"test_evidence"`
+	CheckID       string                 `json:"check_id,omitempty"`
+	Boundary      string                 `json:"boundary_status,omitempty"`
+	BoundaryScope *clauses.BoundaryScope `json:"boundary_scope,omitempty"`
+	PR            string                 `json:"pull_request_id"`
+	Number        int32                  `json:"number"`
+	Head          string                 `json:"head_sha"`
+	Base          string                 `json:"base_sha"`
+	Digest        string                 `json:"contract_snapshot_sha256"`
+	Targets       clauses.TestScope      `json:"clause_versions"`
+	TestEvidence  []clauses.TestEvidence `json:"test_evidence"`
 }
 
 type Result struct {
@@ -173,6 +176,7 @@ func (p Policy) Evaluate(in Input) Result {
 		}
 		passed, evidence := reviews.TestsPassed(patch, !in.IncompleteContract)
 		r.Patches = append(r.Patches, TestReport{
+			CheckID: patch.CheckID, Boundary: patch.Boundary, BoundaryScope: patch.BoundaryScope,
 			PR: patch.ID, Number: patch.Number, Head: patch.Head, Base: patch.Base,
 			Digest: patch.Digest, Targets: patch.Tests, TestEvidence: evidence,
 		})
@@ -194,7 +198,7 @@ func (p Policy) Evaluate(in Input) Result {
 				r.miss("boundary_violated", prefix+"A forbidden dependency was found.", "Resolve the reported dependency and rerun the boundary check.")
 			case patch.Boundary == "passed_with_unknowns":
 				r.uncertainBoundary(prefix, patch, in.BoundaryGaps[patch.CheckID], recover)
-			case patch.Boundary != "passed" && patch.Boundary != "no_model":
+			case !patch.BoundarySatisfied():
 				r.miss("boundary_missing", prefix+"No report matches this comparison.", recover)
 			}
 		}

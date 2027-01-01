@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/url"
 	"os"
 	"os/exec"
@@ -39,7 +40,8 @@ func newBoundaryCheckCmd() *cobra.Command {
 --worktree sends changed paths, Go and .csproj sources and diffs, supporting go.mod
 files, the repository's go.work, and declared tests in affected Go packages.
 Use --base-sha to include committed changes. With --pr it compares the merge base
-to the committed HEAD and excludes local edits.
+to the committed HEAD and excludes local edits. Only a linked PR supplies a
+verified target repository for a scoped Wiki model.
 --changed-files accepts [{ "path":"ui/cart.ts", "imports":[{"line":4,"specifier":"./api"},
 {"line":5,"dynamic":true}] }]. Supply repository-relative "resolved" paths or "pkg:" names
 when the analyzer resolves aliases. Omitted imports mean missing coverage, [] means none.
@@ -154,6 +156,8 @@ func printBoundaryCheck(cmd *cobra.Command, raw json.RawMessage) error {
 		return cli.PrintJSON(cmd.OutOrStdout(), raw)
 	}
 	type boundaryOutput struct {
+		ID             string           `json:"id"`
+		Scope          map[string]any   `json:"boundary_scope"`
 		Number         int              `json:"pr_number"`
 		MissingBasis   string           `json:"missing_basis"`
 		RecoveryAction string           `json:"recovery_action"`
@@ -211,6 +215,7 @@ func printBoundaryCheck(cmd *cobra.Command, raw json.RawMessage) error {
 			fmt.Fprint(out, "  stale_model")
 		}
 		fmt.Fprintln(out)
+		printBoundaryScope(out, report.ID, report.Scope)
 		for _, f := range report.Findings {
 			location := f.File
 			if f.Line > 0 {
@@ -232,6 +237,22 @@ func printBoundaryCheck(cmd *cobra.Command, raw json.RawMessage) error {
 		}
 	}
 	return nil
+}
+
+func printBoundaryScope(w io.Writer, check string, scope map[string]any) {
+	if check != "" {
+		fmt.Fprintln(w, "    check", check)
+	}
+	if repo, _ := scope["repository"].(string); repo != "" {
+		fmt.Fprint(w, "    repository ", repo)
+		if reason, _ := scope["reason"].(string); reason != "" {
+			fmt.Fprint(w, "  ", reason)
+		}
+		fmt.Fprintln(w)
+	}
+	if paths, _ := scope["excluded_paths"].([]any); len(paths) > 0 {
+		fmt.Fprintln(w, "    excluded", paths)
+	}
 }
 
 func boundaryGit(ctx context.Context, dir string, args ...string) (string, error) {

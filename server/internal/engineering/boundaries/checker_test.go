@@ -31,7 +31,7 @@ import (
 		{Path: "api/orders/script.sh"},
 		{Path: "api/orders/orders_test.go", ContextOnly: true, Content: "package orders\n// func TestBoundary() {}"},
 	}
-	r, err := Check(model, "", files)
+	r, err := Check(model, "", "", files)
 	if err != nil || r.Status != "violated" || r.Allowed != 2 || r.Forbidden != 2 || r.Unknown != 1 || r.Uncovered != 2 {
 		t.Fatalf("%+v %v", r, err)
 	}
@@ -41,7 +41,7 @@ import (
 	}
 	files[4].Content = "package orders\nfunc TestBoundary(t *testing.T) {}"
 	files[1].AddedLines = []int{5}
-	r, err = Check(model, "", []File{files[0], files[1], files[4]})
+	r, err = Check(model, "", "", []File{files[0], files[1], files[4]})
 	if err != nil || r.Status != "passed" || r.Allowed != 1 {
 		t.Fatal(r, err)
 	}
@@ -66,7 +66,7 @@ func TestUnifiedPatchPositions(t *testing.T) {
 @@ -40,0 +41 @@
 +<ProjectReference Include="$(Project)"/>
 `
-	r, err := Check(model, patch, nil)
+	r, err := Check(model, "", patch, nil)
 	if err != nil || r.Status != "violated" || r.Forbidden != 1 || r.Unknown != 1 {
 		t.Fatal(r, err)
 	}
@@ -79,10 +79,10 @@ func TestUnifiedPatchPositions(t *testing.T) {
 	if len(lines) != 2 || lines[0] != 6 || lines[1] != 41 {
 		t.Fatal(r)
 	}
-	if _, err = Check(model, patch, []File{{Path: "api/order.csproj", Content: "different snapshot"}}); err != ErrInvalidPatch {
+	if _, err = Check(model, "", patch, []File{{Path: "api/order.csproj", Content: "different snapshot"}}); err != ErrInvalidPatch {
 		t.Fatal(err)
 	}
-	if _, err = Check(model, "--- a/file\n+++ b/file\n@@ -0,0 +1,2 @@\n+partial\n", nil); err != ErrInvalidPatch {
+	if _, err = Check(model, "", "--- a/file\n+++ b/file\n@@ -0,0 +1,2 @@\n+partial\n", nil); err != ErrInvalidPatch {
 		t.Fatal(err)
 	}
 }
@@ -102,30 +102,30 @@ func TestPatchAndSnapshotCheckOnlyMatchingAddedLines(t *testing.T) {
 		{Path: "api/main.go", Content: "package api\nimport \"shop/old\"\nimport \"shop/db\"\n", AddedLines: []int{2}},
 		{Path: "go.mod", Content: "module shop\n"},
 	}
-	r, err := Check(model, patch, files)
+	r, err := Check(model, "", patch, files)
 	if err != nil || len(r.Findings) != 1 || r.Forbidden != 1 || r.Findings[0].Line != 3 || r.Findings[0].Target != "db" {
 		t.Fatal(r, err)
 	}
 	files[0].Content = "package api\nimport \"shop/old\"\nimport \"shop/other\"\n"
-	if _, err := Check(model, patch, files); err != ErrInvalidPatch {
+	if _, err := Check(model, "", patch, files); err != ErrInvalidPatch {
 		t.Fatalf("mismatched snapshot accepted: %v", err)
 	}
 }
 
 func TestCoverageRequiresModelAndEvidence(t *testing.T) {
 	files := []File{{Path: "src/main.go", Content: "package main"}}
-	if r, err := Check(nil, "", files); err != nil || r.Status != "no_model" {
+	if r, err := Check(nil, "", "", files); err != nil || r.Status != "no_model" {
 		t.Fatal(r, err)
 	}
 	model := &c4.C4CanvasModel{Elements: []c4.Element{{ID: "src"}}}
-	r, err := Check(model, "", []File{
+	r, err := Check(model, "", "", []File{
 		{Path: "src/main.ts", Imports: []Import{}}, {Path: "README.md", Imports: []Import{}}, {Path: "locales/en.json", Imports: []Import{}},
 	})
 	if err != nil || r.Status != "passed_with_unknowns" || r.Uncovered != 3 || r.Findings[0].Rule != "missing_path" {
 		t.Fatal(r, err)
 	}
 	model.Elements[0].Metadata = map[string]any{"path": "src"}
-	r, err = Check(model, "", files)
+	r, err = Check(model, "", "", files)
 	if err != nil || r.Status != "passed_with_unknowns" || r.Uncovered != 1 || r.Findings[0].Rule != "missing_module" {
 		t.Fatal(r, err)
 	}
@@ -177,7 +177,7 @@ import (
 	}
 	for _, allowed := range []string{"core", "remote"} {
 		model.Edges = []c4.Edge{{Source: "api", Target: allowed}}
-		r, err := Check(model, "", files)
+		r, err := Check(model, "", "", files)
 		if err != nil || r.Status != "violated" || r.Allowed != 4 || r.Forbidden != 3 || r.Unknown != 6 || r.Uncovered != 1 {
 			t.Fatal(r, err)
 		}
@@ -200,7 +200,7 @@ func TestResourceOwnership(t *testing.T) {
 			{ID: "wiki", Tags: []string{"contract"}, Metadata: map[string]any{"path": mapping}},
 			{ID: "issues", Metadata: map[string]any{"path": []string{"views/issues", "pkg:@multica/views"}}},
 		}}
-		r, err := Check(model, "", []File{
+		r, err := Check(model, "", "", []File{
 			{Path: "views/package.json", Content: `{"name":"@multica/views"}`, ContextOnly: true},
 			{Path: css, Imports: []Import{{Line: 1, Specifier: "../../../issues/theme.css"}}},
 			{Path: "views/issues/copy.ts", Imports: []Import{
@@ -228,15 +228,15 @@ func TestLocaleResources(t *testing.T) {
 	}, Edges: []c4.Edge{{Source: "issues", Target: "resources"}}}
 	source := File{Path: "views/issues/copy.ts", Imports: []Import{{Line: 5, Specifier: "../locales/en/issues.json"}}}
 	manifest := File{Path: "views/package.json", Content: `{"name":"@multica/views"}`, ContextOnly: true}
-	r, err := Check(model, patch, []File{manifest})
+	r, err := Check(model, "", patch, []File{manifest})
 	if err != nil || r.Status != "passed_with_unknowns" || r.Uncovered != 1 || r.Findings[0].Rule != "incomplete_analysis" {
 		t.Fatal(r, err)
 	}
-	r, err = Check(model, patch, []File{manifest, {Path: locale, Imports: []Import{}}})
+	r, err = Check(model, "", patch, []File{manifest, {Path: locale, Imports: []Import{}}})
 	if err != nil || r.Status != "passed" || len(r.ChangedPaths) != 1 || r.ChangedPaths[0] != locale {
 		t.Fatal(r, err)
 	}
-	r, err = Check(model, "", []File{source, manifest})
+	r, err = Check(model, "", "", []File{source, manifest})
 	if err != nil || r.Status != "passed" || r.Allowed != 1 || r.Findings[0].Target != "resources" {
 		t.Fatal(r, err)
 	}
@@ -244,11 +244,11 @@ func TestLocaleResources(t *testing.T) {
 		{Line: 1, Specifier: "../locales/fr/issues.json"},
 		{Line: 2, Specifier: "../../../locales/en/issues.json"},
 	}
-	r, err = Check(model, "", []File{source})
+	r, err = Check(model, "", "", []File{source})
 	if err != nil || r.Forbidden != 1 || r.Unknown != 1 || r.Findings[0].Target != "shared" {
 		t.Fatal(r, err)
 	}
-	r, err = Check(model, "", []File{{Path: "views/locales/fr/package.json", Content: "{"}})
+	r, err = Check(model, "", "", []File{{Path: "views/locales/fr/package.json", Content: "{"}})
 	if err != nil || r.Status != "passed_with_unknowns" || r.Uncovered != 1 || r.Findings[0].Rule != "incomplete_analysis" {
 		t.Fatal(r, err)
 	}
@@ -261,7 +261,7 @@ func TestLocaleResources(t *testing.T) {
 		"locales/en/npm-shrinkwrap.json", "locales/en/.json", "locales/tools/issues.json",
 	} {
 		source.Imports = []Import{{Line: 5, Specifier: "../" + name}}
-		r, err = Check(model, "", []File{{Path: "views/" + name, Content: "{}", Imports: []Import{}}, source})
+		r, err = Check(model, "", "", []File{{Path: "views/" + name, Content: "{}", Imports: []Import{}}, source})
 		if err != nil || r.Status != "passed_with_unknowns" || r.Uncovered != 1 || r.Unknown != 1 ||
 			r.Findings[0].Rule != "missing_path" || r.Findings[1].Rule != "unresolved_dependency" {
 			t.Errorf("%s: %+v %v", name, r, err)
@@ -274,7 +274,7 @@ func TestDirectoryImports(t *testing.T) {
 		{ID: "api", Metadata: map[string]any{"path": "src/api"}},
 		{ID: "core", Metadata: map[string]any{"path": "src"}},
 	}}
-	r, err := Check(model, "", []File{{Path: "src/api/index.ts", Imports: []Import{
+	r, err := Check(model, "", "", []File{{Path: "src/api/index.ts", Imports: []Import{
 		{Line: 1, Specifier: "."}, {Line: 2, Specifier: ".."},
 	}}})
 	if err != nil || r.Allowed != 1 || r.Forbidden != 1 || r.Findings[0].Target != "api" || r.Findings[1].Target != "core" {
@@ -288,7 +288,7 @@ func TestModuleRootImports(t *testing.T) {
 		{ID: "views", Metadata: map[string]any{"path": "pkg:@multica/views"}},
 		{ID: "web", Metadata: map[string]any{"path": []string{"web", "pkg:@multica/views/views"}}},
 	}}
-	r, err := Check(model, "", []File{
+	r, err := Check(model, "", "", []File{
 		{Path: "package.json", Content: `{"name":"monorepo"}`, ContextOnly: true},
 		{Path: "views/package.json", Content: `{"name":"@multica/views"}`, ContextOnly: true},
 		{Path: "broken/package.json", Content: "{", ContextOnly: true},
@@ -311,7 +311,7 @@ func TestGoReplacementModuleRoot(t *testing.T) {
 		{ID: "api", Metadata: map[string]any{"path": "pkg:shop"}},
 		{ID: "db", Metadata: map[string]any{"path": "pkg:example.org/data"}},
 	}}
-	r, err := Check(model, "", []File{
+	r, err := Check(model, "", "", []File{
 		{Path: "api/go.mod", Content: "module shop\nreplace example.net/alias => ../storage\n", ContextOnly: true},
 		{Path: "storage/go.mod", Content: "module example.org/data\n", ContextOnly: true},
 		{Path: "api/main.go", Content: "package api\nimport \"example.net/alias\""},
@@ -332,7 +332,7 @@ func TestAncestorPackageDependencies(t *testing.T) {
 		{`{`, 0, 1},
 		{`null`, 0, 1},
 	} {
-		r, err := Check(model, "", []File{
+		r, err := Check(model, "", "", []File{
 			{Path: "package.json", Content: `{"devDependencies":{"vitest":"4"}}`, ContextOnly: true},
 			{Path: "server/package.json", Content: tc.child, ContextOnly: true},
 			{Path: "server/tests/app.test.ts", Imports: []Import{{Line: 1, Specifier: "vitest"}}},
@@ -349,7 +349,7 @@ func TestMissingResolutionBasis(t *testing.T) {
 		{Path: "api/orders.go", Content: "package api\nimport \"shop/db\""},
 		{Path: "api/view.ts", Imports: []Import{{Line: 2, Specifier: "@multica/core"}}},
 	} {
-		r, err := Check(model, "", []File{file})
+		r, err := Check(model, "", "", []File{file})
 		if err != nil || r.Status != "passed_with_unknowns" || r.Uncovered != 1 || r.Unknown != 0 {
 			t.Fatal(r, err)
 		}
@@ -389,7 +389,7 @@ func TestGoWorkspaceSibling(t *testing.T) {
 		{"", workspace, "storage/go.mod"},
 	} {
 		files[2].Content = tc.content
-		r, err := Check(model, tc.patch, files)
+		r, err := Check(model, "", tc.patch, files)
 		if err != nil || r.Status != "passed_with_unknowns" || r.Uncovered == 0 {
 			t.Errorf("workspace %+v: %+v %v", tc, r, err)
 			continue
@@ -401,7 +401,7 @@ func TestGoWorkspaceSibling(t *testing.T) {
 	}
 	check := func(input []File, status, target string) {
 		t.Helper()
-		r, err := Check(model, "", input)
+		r, err := Check(model, "", "", input)
 		if err != nil || r.Status != status || len(r.Findings) != 1 || r.Findings[0].Target != target {
 			t.Fatal(r, err)
 		}
@@ -459,7 +459,7 @@ func TestGoReplacementEvidence(t *testing.T) {
 			if tc.workspace != "" {
 				files = append(files, File{Path: "go.work", Content: tc.workspace}, File{Path: "tools/go.mod", Content: "module tools\n" + tc.tools})
 			}
-			r, err := Check(model, tc.patch, files)
+			r, err := Check(model, "", tc.patch, files)
 			if err != nil || r.Status != tc.status || len(r.Findings) == 0 {
 				t.Fatal(r, err)
 			}

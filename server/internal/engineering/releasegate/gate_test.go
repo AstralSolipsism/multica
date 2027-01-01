@@ -12,6 +12,7 @@ func TestEnforceRequiresConfiguredEvidence(t *testing.T) {
 	for _, tc := range []struct{ boundary, code string }{
 		{"passed", "tests_missing"},
 		{"violated", "boundary_violated"},
+		{"not_applicable", "boundary_missing"},
 		{"passed_with_unknowns", "boundary_uncertain"},
 	} {
 		in := Input{Target: "done", Patches: []clauses.Patch{{ID: "1", Head: "head", Base: "base", Boundary: tc.boundary}}}

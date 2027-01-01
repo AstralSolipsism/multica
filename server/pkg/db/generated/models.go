@@ -1525,6 +1525,7 @@ type IssuePrBoundaryCheck struct {
 	CreatedAt        pgtype.Timestamptz `json:"created_at"`
 	InputSha256      string             `json:"input_sha256"`
 	ChangedPaths     []string           `json:"changed_paths"`
+	BoundaryScope    []byte             `json:"boundary_scope"`
 }
 
 type IssueProperty struct {

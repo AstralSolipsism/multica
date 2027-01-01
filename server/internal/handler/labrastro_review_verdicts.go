@@ -606,8 +606,13 @@ func (view verdictContext) assessVerdicts(ctx context.Context, q *db.Queries, hi
 			p.Validity[stage] = "missing"
 		}
 		var findings []boundaries.Finding
-		if err = json.Unmarshal(row.Findings, &findings); err != nil {
-			return result, err
+		// A retarget can preserve both SHAs. The previous repository's
+		// findings cannot supply recheck paths for the new target.
+		scope := savedBoundaryScope(row.BoundaryScope)
+		if scope == nil || c4.RepositoryKey(scope.Repository) == c4.RepositoryKey(boundaryRepository(row.InstanceUrl, row.RepoOwner, row.RepoName)) {
+			if err = json.Unmarshal(row.Findings, &findings); err != nil {
+				return result, err
+			}
 		}
 		// Carry one actionable example per report into the release audit.
 		// The full set stays on the original boundary check.
