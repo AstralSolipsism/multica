@@ -1,5 +1,6 @@
 import { test, expect } from "@playwright/test";
 import { TestApiClient } from "./fixtures";
+import { signIn } from "./helpers";
 
 test("Wiki selection comments, realtime replies, lifecycle and narrow deep links", async ({ page, context }, testInfo) => {
   test.setTimeout(180000);
@@ -19,10 +20,7 @@ test("Wiki selection comments, realtime replies, lifecycle and narrow deep links
   try {
     await request("/engineering", "PATCH", { enabled: true });
     await request("/baseline/pages", "POST", { slug: "discussion", title: "Architecture decisions", content_markdown: "## Rules\n\nA stable passage for collaborative review.\n\n### Child\n\nIndependent child text.\n\n## Operations\n\nKeep this section unchanged." });
-    await context.addInitScript((token) => {
-      localStorage.setItem("multica_token", token!);
-      localStorage.setItem("multica:chat:isOpen", "false");
-    }, api.getToken());
+    await signIn(context, api.getToken());
     await page.setViewportSize({ width: 1600, height: 1000 });
     const url = `/${workspace.slug}/projects/${project.id}/engineering?page=discussion`;
     await page.goto(url);

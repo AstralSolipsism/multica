@@ -8,7 +8,7 @@
 
 import { expect, test, type Page } from "@playwright/test";
 import pg from "pg";
-import { loginAsDefault, waitForPageText } from "./helpers";
+import { loginAsDefault, signIn, waitForPageText } from "./helpers";
 
 const DATABASE_URL =
   process.env.DATABASE_URL ??
@@ -263,10 +263,7 @@ async function cleanup(refs: SeedRefs | null) {
 }
 
 async function authedGoto(page: Page, token: string, url: string) {
-  await page.addInitScript((t) => {
-    localStorage.setItem("multica_token", t);
-    localStorage.setItem("multica:chat:isOpen", "false");
-  }, token);
+  await signIn(page, token);
   await page.goto(url, { waitUntil: "domcontentloaded" });
 }
 
