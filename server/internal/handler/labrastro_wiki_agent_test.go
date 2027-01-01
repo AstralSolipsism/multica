@@ -134,6 +134,19 @@ func TestWikiAgentLeadContext(t *testing.T) {
 		t.Fatal("unbinding did not restore the directory")
 	}
 	a.call("session", "PATCH", "", map[string]any{"wiki_agent_id": a.agent}).Want(200)
+	dbfx.Exec(t, "UPDATE agent SET archived_at=now() WHERE id=$1", a.agent)
+	if claim(chat) != plain {
+		t.Fatal("archived maintainer disclosed")
+	}
+	wantBaselineWikiCode(t, a.call("session", "POST", "/sessions", map[string]any{"question": "Check the rule"}), 403, "wiki_agent_invoke_denied")
+
+	// Transferring the agent to the runtime owner restores runtime access
+	// but removes the caller's permission to invoke the private agent.
+	memberRuntime := dbfx.Runtime(t, "Member runtime", testutil.Cols{"owner_id": f.memberUser})
+	dbfx.Exec(t, "UPDATE agent SET archived_at=NULL, runtime_id=$1 WHERE id=$2", memberRuntime, a.agent)
+	if claim(chat) != plain {
+		t.Fatal("maintainer disclosed despite losing access to its private runtime")
+	}
 	dbfx.Exec(t, "UPDATE agent SET owner_id=$1 WHERE id=$2", f.memberUser, a.agent)
 	if claim(chat) != plain {
 		t.Fatal("private maintainer disclosed after invocation access was lost")
