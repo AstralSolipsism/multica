@@ -142,6 +142,8 @@ describe("Inspiration video comments", () => {
   const snapshot = ready.comments!;
   const pending = InspirationItemDetailSchema.parse(contract.comments_refresh_pending);
   const failed = InspirationItemDetailSchema.parse(contract.comments_failed_snapshot_kept);
+  const initial = InspirationItemDetailSchema.parse(contract.comments_not_fetched);
+  const conflict = new ApiError("busy", 409, "", contract.comments_refresh_busy);
 
   function open(item: InspirationItemDetail) {
     vi.mocked(api.getInspirationItem).mockResolvedValue(item);
@@ -154,6 +156,52 @@ describe("Inspiration video comments", () => {
   }
 
   afterEach(() => { vi.useRealTimers(); });
+
+  it.each([
+    { item: contract.comments_empty, role: "status", text: "暂无高价值评论", action: "重新检查" },
+    { item: contract.comments_disabled, role: "status", text: "评论采集尚未启用", action: null },
+    {
+      item: { ...initial, comments: { ...initial.comments, status: "failed", error: contract.comments_job_failed.error } },
+      role: "alert", text: "获取评论失败 · 评论服务额度不足", action: "重试",
+    },
+  ])("shows just the $item.comments.status strip without a snapshot", async ({ item, role, text, action }) => {
+    open(InspirationItemDetailSchema.parse(item));
+    const row = await screen.findByRole(role);
+    expect(row).toHaveTextContent(text);
+    expect(screen.queryByRole("tablist")).toBeNull();
+    if (action) expect(within(row).getByRole("button", { name: action })).toBeEnabled();
+    else expect(within(row).queryByRole("button")).toBeNull();
+  });
+
+  it("keeps keyboard focus on the same toggle as a long comment collapses", async ({ onTestFinished }) => {
+    const user = userEvent.setup();
+    const text = snapshot.floors[0]!.text;
+    let measure: () => void;
+    vi.stubGlobal("ResizeObserver", class extends ResizeObserver {
+      constructor(private notify: () => void) { super(notify); }
+      observe(el: Element) { if (el.textContent === text) measure = this.notify; }
+    });
+    onTestFinished(() => { vi.unstubAllGlobals(); });
+    open({ ...ready, timeline: [] });
+    const body = await screen.findByText(text);
+    // jsdom has no layout. Model eight lines in a six-line viewport, then the full height.
+    body.style.lineHeight = "20px";
+    body.style.overflowY = "hidden";
+    Object.defineProperty(body, "scrollHeight", { value: 160 });
+    const resize = (height: number) => act(() => {
+      Object.defineProperty(body, "clientHeight", { value: height, configurable: true });
+      measure();
+    });
+    resize(120);
+    const toggle = screen.getByRole("button", { name: "展开" });
+    toggle.focus();
+    await user.keyboard("{Enter}");
+    resize(160);
+    expect(toggle).toHaveAccessibleName("收起");
+    await user.keyboard("{Enter}");
+    expect(toggle).toHaveFocus();
+    expect(toggle).toHaveAccessibleName("展开");
+  });
 
   it("uses the CLI note and import time without source or comment controls", async () => {
     open(InspirationItemDetailSchema.parse(contract.item_local));
@@ -206,30 +254,36 @@ describe("Inspiration video comments", () => {
     expect(screen.getByRole("img", { name: "评论更新失败" })).toBeVisible();
   });
 
-  it("counts newly selected IDs even when the number of floors stays the same, for four seconds", async () => {
+  it.each([
+    {
+      floors: [snapshot.floors[0]!, { ...snapshot.floors[1]!, id: "new1" }, { ...snapshot.floors[1]!, id: "new2" }],
+      message: "已更新，新增 2 条精选",
+    },
+    { floors: snapshot.floors, message: "已是最新，未发现新的高价值评论" },
+  ])("reports $message for four seconds based on selected IDs", async ({ floors, message }) => {
     open({ ...ready, timeline: [] });
     const update = await screen.findByRole("button", { name: "更新评论" });
     vi.mocked(api.refreshInspirationComments).mockResolvedValue(InspirationCommentRefreshSchema.parse(contract.comments_refresh_202_ready));
     vi.mocked(api.getInspirationCommentJob).mockResolvedValue(InspirationCommentJobSchema.parse(contract.comments_job_ready));
     vi.mocked(api.getInspirationItem).mockResolvedValue({
-      ...ready, timeline: [], comments: { ...snapshot, floors: [snapshot.floors[0]!, { ...snapshot.floors[1]!, id: "new" }] },
+      ...ready, timeline: [], comments: { ...snapshot, floors, total: floors.length },
     });
     vi.useFakeTimers();
     fireEvent.click(update);
     await tick(20);
     await tick(3010);
-    expect(screen.getByText("已更新，新增 1 条精选")).toBeVisible();
+    expect(screen.getByText(message)).toBeVisible();
     await tick(4000);
-    expect(screen.queryByText("已更新，新增 1 条精选")).toBeNull();
+    expect(screen.queryByText(message)).toBeNull();
     expect(api.getInspirationCommentJob).toHaveBeenCalledTimes(1);
     expect(api.refreshInspirationComments).toHaveBeenCalledTimes(1);
   });
 
   it("follows a 409 owner's job without replaying a write or claiming success", async () => {
-    open(InspirationItemDetailSchema.parse(contract.comments_not_fetched));
+    open(initial);
     const fetch = await screen.findByRole("button", { name: "获取评论" });
     expect(screen.queryByRole("tablist")).toBeNull();
-    vi.mocked(api.refreshInspirationComments).mockRejectedValue(new ApiError("busy", 409, "", contract.comments_refresh_busy));
+    vi.mocked(api.refreshInspirationComments).mockRejectedValue(conflict);
     vi.mocked(api.getInspirationItem).mockResolvedValueOnce(pending).mockResolvedValue(ready);
     vi.mocked(api.getInspirationCommentJob).mockResolvedValue(InspirationCommentJobSchema.parse(contract.comments_job_ready));
     vi.useFakeTimers();
@@ -240,6 +294,52 @@ describe("Inspiration video comments", () => {
     expect(api.refreshInspirationComments).toHaveBeenCalledTimes(1);
     expect(screen.getByRole("tablist")).toBeVisible();
     expect(screen.queryByText("已更新", { exact: false })).toBeNull();
+  });
+
+  it("offers a manual retry on a conflict without a job to follow", async () => {
+    open(initial);
+    vi.mocked(api.refreshInspirationComments).mockRejectedValue(conflict);
+    fireEvent.click(await screen.findByRole("button", { name: "获取评论" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("其他成员正在更新，请稍后查看");
+    expect(screen.getByRole("button", { name: "重试" })).toBeEnabled();
+    expect(api.refreshInspirationComments).toHaveBeenCalledTimes(1);
+    expect(api.getInspirationCommentJob).not.toHaveBeenCalled();
+  });
+
+  it.each([ready, failed])("uses the $comments.status snapshot if polling fails after completion", async (item) => {
+    open({ ...ready, timeline: [] });
+    const update = await screen.findByRole("button", { name: "更新评论" });
+    vi.mocked(api.refreshInspirationComments).mockResolvedValue(InspirationCommentRefreshSchema.parse(contract.comments_refresh_202));
+    vi.mocked(api.getInspirationCommentJob).mockRejectedValue(new ApiError("Bad gateway", 502, ""));
+    vi.mocked(api.getInspirationItem).mockResolvedValue({ ...item, timeline: [] });
+    vi.useFakeTimers();
+    fireEvent.click(update);
+    await tick(3010);
+    expect(screen.getByText(snapshot.floors[0]!.text)).toBeVisible();
+    if (item === failed) expect(screen.getByRole("alert")).toHaveTextContent("评论服务额度不足");
+    else {
+      expect(screen.queryByRole("alert")).toBeNull();
+      expect(screen.getByText("已是最新，未发现新的高价值评论")).toBeVisible();
+    }
+    await tick(10_000);
+    expect(api.getInspirationCommentJob).toHaveBeenCalledTimes(1);
+    expect(api.refreshInspirationComments).toHaveBeenCalledTimes(1);
+  });
+
+  it("rechecks a pending job after a gateway error but stops on a job-only denial", async () => {
+    vi.useFakeTimers();
+    open(pending);
+    vi.mocked(api.getInspirationCommentJob)
+      .mockRejectedValueOnce(new ApiError("Bad gateway", 502, ""))
+      .mockRejectedValue(new ApiError("Forbidden", 403, ""));
+    await tick(3010);
+    expect(api.getInspirationItem).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole("button", { name: "更新中" })).toBeDisabled();
+    await tick(3010);
+    expect(screen.getByRole("button", { name: "重试" })).toBeEnabled();
+    await tick(10_000);
+    expect(api.getInspirationCommentJob).toHaveBeenCalledTimes(2);
+    expect(api.refreshInspirationComments).not.toHaveBeenCalled();
   });
 
   it("does not show a cached snapshot or poll again after losing access", async () => {

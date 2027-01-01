@@ -22,6 +22,7 @@ type Floor = InspirationComments["floors"][number];
 type Reply = Floor["replies"][number];
 type ItemProps = { workspaceId: string; detail: InspirationItemDetail };
 type Refresh = ReturnType<typeof useCommentRefresh>;
+const COLLAPSED_LINES = 6;
 
 export function FeaturedComments({
   workspaceId, detail, comments, lineCount, children,
@@ -123,6 +124,7 @@ function CommentStatus({ comments, refresh }: { comments: InspirationComments; r
     message = <><strong className="text-foreground">{t(($) => $.comments.section)}</strong>{" "}{t(($) => $.comments.not_fetched)}</>;
   }
   const strip = !saved || !!warning || disabled;
+  const success = feedback && "added" in feedback;
   return (
     <div aria-busy={busy}>
       {saved && (warning || disabled) ? <div className="mb-2">{updated}</div> : null}
@@ -135,9 +137,9 @@ function CommentStatus({ comments, refresh }: { comments: InspirationComments; r
         role={warning ? "alert" : "status"}
       >
         {warning ? <AlertCircle className="size-4 shrink-0 text-warning" aria-hidden />
-          : strip ? <MessageSquare className="size-4 shrink-0" aria-hidden /> : null}
+          : strip && !success ? <MessageSquare className="size-4 shrink-0" aria-hidden /> : null}
         <div className={cn("min-w-0 flex-1 wrap-anywhere", strip && "py-1", warning && "text-balance")}>
-          {feedback && "added" in feedback ? <Success added={feedback.added} /> : message}
+          {success ? <Success added={feedback.added} /> : message}
         </div>
         {!disabled ? (
           <Button
@@ -212,7 +214,7 @@ function Comment({ comment, likes, reply, ...item }: ItemProps & {
   const target = typeof comment.reply_to_name === "string" && comment.reply_to_name;
   const body = useRef<HTMLParagraphElement>(null);
   const [expanded, setExpanded] = useState(false);
-  const truncated = useIsTruncated(body, text);
+  const truncated = useIsTruncated(body, text, COLLAPSED_LINES);
   return (
     <div className={cn("flex gap-2", reply && "-ml-0.5 border-l-2 border-transparent py-1 pl-2", reply && author.is_video_author && "border-brand")}>
       <ActorAvatar name={name} initials={Array.from(name)[0] ?? ""} size="md" className={author.is_video_author ? "bg-brand/15 text-brand" : undefined} />
@@ -227,10 +229,8 @@ function Comment({ comment, likes, reply, ...item }: ItemProps & {
         </div>
         <p
           ref={body}
-          className={cn(
-            "mt-0.5 overflow-hidden text-body leading-relaxed whitespace-pre-line wrap-anywhere [interpolate-size:allow-keywords] transition-[max-height] duration-200 ease-ui-out motion-reduce:transition-none",
-            expanded ? "max-h-max" : "max-h-[6lh]",
-          )}
+          className="mt-0.5 overflow-hidden text-body leading-relaxed whitespace-pre-line wrap-anywhere [interpolate-size:allow-keywords] transition-[max-height] duration-200 ease-ui-out motion-reduce:transition-none"
+          style={{ maxHeight: expanded ? "max-content" : `${COLLAPSED_LINES}lh` }}
         >
           {target ? <span className="text-muted-foreground">{t(($) => $.comments.reply_to, { name: target })}</span> : null}
           {text}

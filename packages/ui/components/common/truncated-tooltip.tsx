@@ -47,16 +47,20 @@ export function isContentTruncated(el: HTMLElement | null): boolean {
  * its size, then whenever it resizes or loading web fonts arrive. The first
  * report comes once the page is laid out; measuring as the effect runs, or as
  * soon as already-loaded fonts resolve, would lay out whatever mounted with it,
- * such as a whole document.
+ * such as a whole document. For expandable text with an explicit line height,
+ * compare against the collapsed line limit even while its box is animating.
  */
-export function useIsTruncated(ref: RefObject<HTMLElement | null>, content: ReactNode) {
+export function useIsTruncated(ref: RefObject<HTMLElement | null>, content: ReactNode, lineLimit?: number) {
   const [truncated, setTruncated] = useState(false);
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
     let active = true;
     const check = () => {
-      if (active) setTruncated(isContentTruncated(el));
+      if (!active) return;
+      setTruncated(lineLimit === undefined
+        ? isContentTruncated(el)
+        : el.scrollHeight > Math.round(lineLimit * parseFloat(getComputedStyle(el).lineHeight)));
     };
     const fonts = document.fonts;
     if (fonts && fonts.status !== "loaded") void fonts.ready.then(check);
@@ -66,7 +70,7 @@ export function useIsTruncated(ref: RefObject<HTMLElement | null>, content: Reac
       active = false;
       observer.disconnect();
     };
-  }, [ref, content]);
+  }, [ref, content, lineLimit]);
   return truncated;
 }
 

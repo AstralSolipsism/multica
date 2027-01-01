@@ -52,23 +52,43 @@ export function useCommentRefresh(
       timer = setTimeout(poll, Date.now() - started >= 90_000 ? 10_000 : 3_000);
     }
 
+    function finish(latest: InspirationComments | undefined, failure?: string) {
+      setStopped(activeJob);
+      if (!own) return;
+      if (failure) {
+        if (latest?.status !== "failed") setFeedback({ error: failure });
+      } else if (latest && !latest.refresh_job_id && (latest.status === "ready" || latest.status === "empty")) {
+        setFeedback({ added: latest.floors.filter((floor) => !own.previous.has(floor.id)).length });
+      }
+      reset();
+    }
+
+    async function recover(error: unknown) {
+      await client.invalidateQueries({ queryKey });
+      if (signal.aborted) return;
+      const item = client.getQueryCache().find<InspirationItemDetail>({ queryKey });
+      const current = item?.state;
+      const latest = current?.data?.comments;
+      if (current?.status === "success" && latest && latest.refresh_job_id !== activeJob) {
+        // The item has already advanced. Refresh the other views without fetching it twice.
+        void client.invalidateQueries({ queryKey: inspirationKeys.all(workspaceId), predicate: (query) => query !== item });
+        finish(latest);
+      } else if (!inspirationUnavailable(error) && !inspirationUnavailable(current?.error)
+        && (latest?.refresh_job_id === activeJob || current?.status === "error")) {
+        schedule();
+      } else {
+        setStopped(activeJob);
+        setFeedback({ error: errorCode(error) ?? "upstream_error" });
+        reset();
+      }
+    }
+
     async function poll() {
       let job;
       try {
         job = await api.getInspirationCommentJob(workspaceId, platform, itemId, activeJob, signal);
       } catch (error) {
-        if (signal.aborted) return;
-        await client.invalidateQueries({ queryKey });
-        if (signal.aborted) return;
-        const current = client.getQueryState<InspirationItemDetail>(queryKey);
-        if (!inspirationUnavailable(error) && !inspirationUnavailable(current?.error)
-          && (current?.data?.comments?.refresh_job_id === activeJob || current?.status === "error")) {
-          schedule();
-          return;
-        }
-        setStopped(activeJob);
-        setFeedback({ error: errorCode(error) ?? "upstream_error" });
-        reset();
+        if (!signal.aborted) await recover(error);
         return;
       }
       if (signal.aborted) return;
@@ -81,17 +101,10 @@ export function useCommentRefresh(
       await client.invalidateQueries({ queryKey: inspirationKeys.all(workspaceId) });
       if (signal.aborted) return;
       const state = client.getQueryState<InspirationItemDetail>(queryKey);
-      const latest = state?.data?.comments;
-      setStopped(activeJob);
-      if (own) {
-        if (job.status === "succeeded" && state?.status === "success" && latest && !latest.refresh_job_id
-          && (latest.status === "ready" || latest.status === "empty")) {
-          setFeedback({ added: latest.floors.filter((floor) => !own.previous.has(floor.id)).length });
-        } else if (job.status !== "succeeded" && latest?.status !== "failed") {
-          setFeedback({ error: job.error?.code ?? "job_failed" });
-        }
-        reset();
-      }
+      finish(
+        state?.status === "success" ? state.data?.comments : undefined,
+        job.status === "succeeded" ? undefined : job.error?.code ?? "job_failed",
+      );
     }
 
     setSlow(false);
