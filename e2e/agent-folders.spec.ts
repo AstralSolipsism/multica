@@ -3,7 +3,7 @@ import "./env";
 import { expect, test } from "@playwright/test";
 import pg from "pg";
 
-import { createTestApi } from "./helpers";
+import { createTestApi, signIn } from "./helpers";
 import type { TestApiClient } from "./fixtures";
 
 // OL-1170: in-place multi-level folders, aggregate presence, composite keys,
@@ -69,12 +69,7 @@ test("agents page folder explorer: in-place tree, presence, and placements", asy
     );
     await api.postJson("/api/agent-folders", { name: "Research", parent_id: "" });
 
-    const token = api.getToken();
-    if (!token) throw new Error("E2E token missing");
-    await page.addInitScript((authToken) => {
-      localStorage.setItem("multica_token", authToken);
-      localStorage.setItem("multica:chat:isOpen", "false");
-    }, token);
+    await signIn(page, api.getToken());
     await page.setViewportSize({ width: 1600, height: 1000 });
     await page.goto(`/${workspace.slug}/agents`, { waitUntil: "domcontentloaded" });
 

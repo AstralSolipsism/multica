@@ -16,6 +16,9 @@
     "detail": {
       "review_billing_web": "在网页端打开 Labrastro 查看账单选项。",
       "buy_runs_web": "在网页端打开 Labrastro 加购执行次数。"
+    },
+    "body": {
+      "instruction_change": "有智能体想修改你管理的一个智能体的指令。你确认之前，仍使用当前指令。请在 24 小时内到 Labrastro 网页端或桌面端确认。"
     }
   }
 }

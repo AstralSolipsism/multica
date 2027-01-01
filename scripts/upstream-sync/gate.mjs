@@ -11,8 +11,8 @@
 //           and capture_issue_wakeup / foreign-key / permission signals.
 //
 // Baselines are resolved at run time: the previous upstream baseline is
-// `git merge-base` of the fork's base branch and the upstream ref, so no commit
-// SHA is recorded anywhere. Rules that already have a gate are invoked, not
+// `git merge-base` of the fork's base branch and the upstream ref, independent of
+// the ledger's measurement tag. Rules that already have a gate are invoked, not
 // copied: the rehearsal chains scripts/brand/sync.mjs, check-branding.mjs,
 // check-gofmt.sh, check-migration-numbers.mjs and the wakeup-capture Go test.
 //

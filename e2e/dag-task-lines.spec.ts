@@ -1,5 +1,6 @@
 import { test, expect, type Locator, type Page } from "@playwright/test";
 import { TestApiClient } from "./fixtures";
+import { signIn } from "./helpers";
 
 test.use({ viewport: { width: 1600, height: 1050 } });
 
@@ -9,9 +10,8 @@ const API_BASE =
 // Real application + real isolated backend. No agents/runtimes are created or
 // assigned. TestApiClient owns the ephemeral issue setup and cleanup.
 async function bootGraph(page: Page, api: TestApiClient, workspace: { id: string; slug: string }, baseURL: string) {
-  const token = api.getToken()!;
   await page.context().addCookies([{ name: "multica-locale", value: "en", url: baseURL }]);
-  await page.addInitScript((value) => localStorage.setItem("multica_token", value), token);
+  await signIn(page, api.getToken());
   await page.goto(`/${workspace.slug}/issues`, { waitUntil: "domcontentloaded" });
   const display = page.getByRole("button", { name: "Display", exact: true });
   await expect(display).toBeVisible({ timeout: 30_000 });

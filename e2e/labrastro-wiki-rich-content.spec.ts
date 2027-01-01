@@ -1,5 +1,6 @@
 import { test, expect } from "@playwright/test";
 import { TestApiClient } from "./fixtures";
+import { signIn } from "./helpers";
 
 test("Wiki comments start at visible KaTeX glyphs and survive a text revision", async ({ page, context }, testInfo) => {
   test.setTimeout(180000);
@@ -21,10 +22,7 @@ test("Wiki comments start at visible KaTeX glyphs and survive a text revision", 
   try {
     await request("/engineering", "PATCH", { enabled: true });
     await request("/baseline/pages", "POST", { slug: "math", title: "Formula review", content_markdown: markdown });
-    await context.addInitScript((token) => {
-      localStorage.setItem("multica_token", token!);
-      localStorage.setItem("multica:chat:isOpen", "false");
-    }, api.getToken());
+    await signIn(context, api.getToken());
     await page.setViewportSize({ width: 1600, height: 1000 });
     await page.goto(`/${workspace.slug}/projects/${project.id}/engineering?page=math`);
     const visual = page.locator('.katex-html[aria-hidden="true"]');
@@ -108,10 +106,7 @@ test("Wiki rich text, source issue saves and nested issue navigation", async ({ 
     await request("/engineering", "PATCH", { enabled: true });
     await request("/baseline/pages", "POST", { slug: "deployment", title: "Deployment guide", content_markdown: "> __重点__ 和 _强调_，字段 some_field_name" });
     await request("/baseline/pages", "POST", { slug: "handbook", title: "Network architecture", content_markdown: markdown, source_issue_id: original.id });
-    await context.addInitScript((token) => {
-      localStorage.setItem("multica_token", token!);
-      localStorage.setItem("multica:chat:isOpen", "false");
-    }, api.getToken());
+    await signIn(context, api.getToken());
     await page.setViewportSize({ width: 1600, height: 1000 });
     await page.goto(url);
     await expect(page.getByRole("heading", { name: "Rules", exact: true })).toBeVisible({ timeout: 60000 });

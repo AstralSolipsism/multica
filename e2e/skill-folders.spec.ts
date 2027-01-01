@@ -3,7 +3,7 @@ import "./env";
 import { expect, test } from "@playwright/test";
 import pg from "pg";
 
-import { createTestApi } from "./helpers";
+import { createTestApi, signIn } from "./helpers";
 import type { TestApiClient } from "./fixtures";
 
 const DATABASE_URL =
@@ -51,12 +51,7 @@ test("skills page folder explorer: nested in-place expansion and persistence", a
       [workspace.id, alphaId, root.id],
     );
 
-    const token = api.getToken();
-    if (!token) throw new Error("E2E token missing");
-    await page.addInitScript((authToken) => {
-      localStorage.setItem("multica_token", authToken);
-      localStorage.setItem("multica:chat:isOpen", "false");
-    }, token);
+    await signIn(page, api.getToken());
     await page.setViewportSize({ width: 1600, height: 1000 });
     await page.goto(`/${workspace.slug}/skills`, { waitUntil: "domcontentloaded" });
 
@@ -103,7 +98,8 @@ test("skills page folder explorer: nested in-place expansion and persistence", a
     await page.getByRole("button", { name: "Expand all" }).click();
     await expect(page.locator('[role="row"]', { hasText: nestedName })).toBeVisible();
 
-    const search = page.getByRole("textbox", { name: "Search skills…" });
+    await page.getByRole("button", { name: "Search skills" }).click();
+    const search = page.getByRole("textbox", { name: "Search skills" });
     await search.fill(nestedName);
     await expect(page.getByText(`${rootName} / ${childName}`, { exact: true })).toBeVisible();
     await expect(page.getByRole("button", { name: `Collapse ${rootName}` })).toHaveCount(0);
