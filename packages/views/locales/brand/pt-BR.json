@@ -213,9 +213,6 @@
       "art": {
         "connected": "{{name}} conectado ao Labrastro"
       }
-    },
-    "run_verification": {
-      "scope": "Cada pessoa verifica as próprias execuções, em todos os workspaces desta máquina. Outro usuário do sistema, outra conta Labrastro ou um MULTICA_DAEMON_ID personalizado neste computador conta como outra máquina, sem proteção."
     }
   },
   "settings": {

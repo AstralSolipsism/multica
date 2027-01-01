@@ -11,7 +11,6 @@ vi.mock("./preference-save-failure-toast", () => ({ PreferenceSaveFailureToast: 
 vi.mock("./dashboard-guard", () => ({
   DashboardGuard: ({ children }: { children: React.ReactNode }) => <>{children}</>,
 }));
-vi.mock("../run-verification", () => ({ HeldRunsNotice: () => null }));
 vi.mock("./bottom-bar", () => ({ AppBottomBar: () => null }));
 vi.mock("@multica/ui/components/ui/sidebar", () => ({
   SidebarProvider: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,

@@ -1,14 +1,10 @@
-// OL-28 e2e: personal "Push to my Feishu" (notifications settings) and team
-// event subscriptions (workspace Lark integration settings), against the real
-// server of this checkout. Seeded rows (bot installation, member binding,
-// routes, approvals, deliveries) go straight into Postgres because the Lark
-// transport is intentionally unconfigured in the dev environment; every UI
-// interaction (toggle, edit-save, test-send, records, retry) then exercises
-// the REAL OL-27 API.
+// OL-28: exercise personal Feishu push and team subscriptions in notification
+// settings. The isolated server needs a disposable MULTICA_LARK_SECRET_KEY
+// to list the seeded bot. Route changes, records and retries use the real API.
 
 import { expect, test, type Page } from "@playwright/test";
 import pg from "pg";
-import { loginAsDefault, waitForPageText } from "./helpers";
+import { loginAsDefault, signIn, waitForPageText } from "./helpers";
 
 const DATABASE_URL =
   process.env.DATABASE_URL ??
@@ -263,10 +259,7 @@ async function cleanup(refs: SeedRefs | null) {
 }
 
 async function authedGoto(page: Page, token: string, url: string) {
-  await page.addInitScript((t) => {
-    localStorage.setItem("multica_token", t);
-    localStorage.setItem("multica:chat:isOpen", "false");
-  }, token);
+  await signIn(page, token);
   await page.goto(url, { waitUntil: "domcontentloaded" });
 }
 
@@ -322,7 +315,8 @@ test.describe("OL-28 personal Feishu push + team subscriptions", () => {
 
     // Records: seeded sent/failed rows from the real records API. Done
     // BEFORE the test-send below so the only "Failed" row is the seeded one.
-    await page.getByRole("button", { name: "Records" }).first().click();
+    const personal = page.getByRole("region", { name: "Push to my Feishu" });
+    await personal.getByRole("button", { name: "Records" }).click();
     await waitForPageText(page, "Deliveries for this rule", 60000);
     await waitForPageText(page, "Failed", 60000);
 
@@ -335,11 +329,11 @@ test.describe("OL-28 personal Feishu push + team subscriptions", () => {
 
     // Test-send runs the REAL path; with an unreachable seeded bot the
     // outcome is a real failure status, never a simulated success.
-    await page.getByRole("button", { name: "Send test" }).click();
+    await personal.getByRole("button", { name: "Send test" }).click();
     await waitForPageText(page, "Test message", 60000);
 
     // Edit dialog: self-target is fixed, event filter comes from the catalog.
-    await page.getByRole("button", { name: "Edit" }).first().click();
+    await personal.getByRole("button", { name: "Edit" }).click();
     await waitForPageText(page, "Edit Feishu push", 60000);
     await waitForPageText(
       page,
@@ -350,14 +344,10 @@ test.describe("OL-28 personal Feishu push + team subscriptions", () => {
     await waitForPageText(page, "Push target saved", 60000);
   });
 
-  test("integrations settings: team subscriptions, approvals and editor approval hint", async ({
+  test("notifications settings: team subscriptions, approvals and editor approval hint", async ({
     page,
   }) => {
-    await authedGoto(
-      page,
-      token,
-      `/${slug}/settings?tab=integrations&integration=lark`,
-    );
+    await authedGoto(page, token, `/${slug}/settings?tab=notifications`);
     await waitForPageText(page, "Team event subscriptions", 60000);
     await waitForPageText(page, "oc_e2e_team", 60000);
     await waitForPageText(page, "Whole workspace", 60000);
@@ -365,7 +355,10 @@ test.describe("OL-28 personal Feishu push + team subscriptions", () => {
     await waitForPageText(page, "APPROVED TEAM TARGETS", 60000);
 
     // The team records dialog shows the seeded uncertain delivery.
-    await page.getByRole("button", { name: "Records" }).first().click();
+    const team = page.locator("section").filter({
+      has: page.getByRole("heading", { name: "Team event subscriptions" }),
+    });
+    await team.getByRole("button", { name: "Records" }).click();
     await waitForPageText(page, "Deliveries for this rule", 60000);
     await waitForPageText(page, "Uncertain", 60000);
 
@@ -379,11 +372,12 @@ test.describe("OL-28 personal Feishu push + team subscriptions", () => {
     await page.keyboard.press("Escape");
     await page.keyboard.press("Escape");
 
-    // Add-subscription editor: group target without a matching approval shows
-    // the approve-then-save state (this user is the workspace owner).
+    // Exercise manual group entry with discovery offline. The approval check
+    // still uses the workspace's actual approved targets.
+    await page.route("**/lark/installations/*/target-capabilities", (route) => route.abort());
     await page.getByRole("button", { name: "Add subscription" }).click();
     await waitForPageText(page, "Add subscription", 60000);
-    await page.locator("input.font-mono").first().fill("oc_new_chat");
+    await page.getByRole("textbox", { name: "Group chat ID" }).fill("oc_new_chat");
     await waitForPageText(page, "isn't approved for this source and scope yet", 60000);
     await waitForPageText(page, "Approve and save", 60000);
   });

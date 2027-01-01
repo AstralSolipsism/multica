@@ -16,6 +16,9 @@
     "detail": {
       "review_billing_web": "在網頁端開啟 Labrastro 檢視帳單選項。",
       "buy_runs_web": "在網頁端開啟 Labrastro 加購執行次數。"
+    },
+    "body": {
+      "instruction_change": "有 AI 代理想修改你管理的一個 AI 代理的指令。你確認之前，仍使用目前的指令。請在 24 小時內到 Labrastro 網頁端或桌面端確認。"
     }
   }
 }
