@@ -72,11 +72,11 @@ const labrastroEngineeringApi = {
     return parseWithFallback<z.infer<typeof EngineeringUpdatedSchema> | null>(raw, EngineeringUpdatedSchema, null, { endpoint });
   },
   async updateProjectEngineering(this: ApiClient, workspaceId: string, projectId: string, data: {
-    enabled?: boolean; currentStage?: number; modeSummary?: string; deciderMemberIds?: string[]; stages?: { stage: number; title: string; goal?: string }[];
+    enabled?: boolean; currentStage?: number; modeSummary?: string; stages?: { stage: number; title: string; goal?: string }[];
   }) {
     const endpoint = `${projectPath(projectId)}/engineering`;
     const raw = await clientFetch<unknown>(this, endpoint, { method: "PATCH", headers: headers(workspaceId), body: JSON.stringify({
-      enabled: data.enabled, current_stage: data.currentStage, mode_summary: data.modeSummary, decider_member_ids: data.deciderMemberIds,
+      enabled: data.enabled, current_stage: data.currentStage, mode_summary: data.modeSummary,
       stages: data.stages?.map((stage) => ({ stage: stage.stage, title: stage.title, goal: stage.goal ?? "" })),
     }) });
     return parseWithFallback<z.infer<typeof EngineeringUpdatedSchema> | null>(raw, EngineeringUpdatedSchema, null, { endpoint });

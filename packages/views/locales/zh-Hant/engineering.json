@@ -223,18 +223,12 @@
     "title": "工程設定",
     "enabledLabel": "啟用工程總覽",
     "enabledHint": "停用後，專案將停止工程檢查與放行限制，結束未完成的 Wiki 調查和對話回合。保留現有議題、設定與歷史記錄。",
-    "decidersLabel": "決定人",
-    "decidersHint": "工作區 owner 和 admin 始終是決定人。未選擇任何人時，由人類專案負責人拍板。",
-    "searchMembers": "搜尋成員",
-    "noMembers": "沒有符合搜尋條件的成員。",
     "disableTitle": "停用工程管理",
     "disableHint": "停用後，專案將停止工程檢查與放行限制，結束未完成的 Wiki 調查和對話回合。保留現有議題、設定與歷史記錄。",
     "disableAction": "停用工程管理"
   },
   "disabled": {
-    "title": "尚未啟用工程總覽",
-    "description": "專案仍保持原有介面。請聯絡工作區 owner 或 admin 啟用。",
-    "adminDescription": "啟用 Strixnova 後，可在這裡查看交付里程碑、待拍板事項、進展和受管基線。"
+    "title": "尚未啟用工程總覽"
   },
   "errors": {
     "title": "暫時無法讀取工程資料",
