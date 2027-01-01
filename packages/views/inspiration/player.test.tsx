@@ -297,12 +297,19 @@ describe("InspirationPlayerSurface", () => {
     const user = userEvent.setup();
     render(playerTree(categorizedDetail, undefined, "ws-1", false, { categories: manyCategories, isAdmin: true }));
     await user.click(screen.getByRole("button", { name: "open" }));
-    await user.click(await screen.findByRole("button", { name: "修改" }));
+    // Move focus before the first frame, then type without clicking the input again.
+    fireEvent.click(await screen.findByRole("button", { name: "修改" }));
+    const remove = screen.getByRole("button", { name: "移除分类 设计/构图" });
+    expect(remove).toHaveFocus();
     const search = screen.getByRole("textbox", { name: "搜索分类" });
-    await user.type(search, "旅行");
+    search.focus();
+    await new Promise(requestAnimationFrame);
+    await user.keyboard("旅行");
+    expect(search).toHaveFocus();
+    expect(search).toHaveValue("旅行");
     expect(screen.getByRole("checkbox", { name: "旅行" })).toBeInTheDocument();
     expect(screen.getAllByRole("checkbox")).toHaveLength(1);
-    await user.click(screen.getByRole("button", { name: "移除分类 设计/构图" }));
+    await user.click(remove);
     expect(screen.getByText("至少选择一个分类")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "保存" })).toBeDisabled();
     await user.click(screen.getByRole("checkbox", { name: "旅行" }));
