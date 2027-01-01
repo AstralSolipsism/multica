@@ -17,7 +17,7 @@ import (
 
 // The task token authenticates the executor. Only a live member message in
 // its own conversation can identify the person deciding this setting.
-func (a *wikiAgentRequest) settingsChat(ctx context.Context) (db.WikiSettingsChatInputRow, bool, error) {
+func (a *wikiAgentRequest) settingsChat(ctx context.Context, write *wikiAgentSettings) (db.WikiSettingsChatInputRow, bool, error) {
 	var input db.WikiSettingsChatInputRow
 	run, ok := middleware.TaskRunFromContext(ctx)
 	if !ok || run.IsolatedWikiTurn || !run.OriginatorID.Valid || a.project.ArchivedAt.Valid {
@@ -25,10 +25,14 @@ func (a *wikiAgentRequest) settingsChat(ctx context.Context) (db.WikiSettingsCha
 	}
 	var member db.Member
 	var err error
-	if a.tx != nil {
+	if write != nil {
 		member, err = a.q.LabrastroLockEngineeringMember(ctx, db.LabrastroLockEngineeringMemberParams{WorkspaceID: a.project.WorkspaceID, UserID: run.OriginatorID})
 		if err == nil {
-			_, err = a.q.LockChatSessionForTask(ctx, a.actor.task)
+			locks := db.LockWikiSettingsSessionsParams{TaskID: a.actor.task}
+			if write.Agent != nil {
+				locks.WikiSessionID = a.binding.ChatSessionID
+			}
+			err = a.q.LockWikiSettingsSessions(ctx, locks)
 		}
 	} else {
 		member, err = a.q.GetMemberByUserAndWorkspace(ctx, db.GetMemberByUserAndWorkspaceParams{WorkspaceID: a.project.WorkspaceID, UserID: run.OriginatorID})
@@ -58,7 +62,7 @@ func (a *wikiAgentRequest) settingsChat(ctx context.Context) (db.WikiSettingsCha
 }
 
 func (a *wikiAgentRequest) authorizeChatSettings(ctx context.Context, req wikiAgentSettings) (db.WikiSettingsChatInputRow, *wikiSettingsReceipt, error) {
-	chat, manage, err := a.settingsChat(ctx)
+	chat, manage, err := a.settingsChat(ctx, &req)
 	if err != nil {
 		return chat, nil, err
 	}
@@ -137,7 +141,7 @@ func (h *Handler) getWikiSettingsReceipt(w http.ResponseWriter, r *http.Request,
 			return nil
 		}
 	} else {
-		chat, _, err := a.settingsChat(r.Context())
+		chat, _, err := a.settingsChat(r.Context(), nil)
 		if err != nil {
 			return err
 		}

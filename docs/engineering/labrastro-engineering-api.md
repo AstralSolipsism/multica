@@ -105,7 +105,9 @@ A project decider can ask an agent in a direct chat or the project's Lead
 chat, including before the first binding. The agent checks the conversation
 for delegation and corrections. In a live member turn, `GET /wiki-agent`
 reports `can_manage` for the speaker and `current_input_id` for the chat
-message. Read the project and message before calling `PATCH /wiki-agent`.
+message. While any guidance for that task is awaiting delivery or
+acknowledgement, the server withholds the input ID and rejects writes.
+Read the project and latest message before calling `PATCH /wiki-agent`.
 For example, to fill a vacancy with checks off, use the following command.
 
 ```bash

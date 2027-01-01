@@ -161,7 +161,7 @@ func (h *Handler) getWikiAgent(w http.ResponseWriter, r *http.Request, a *wikiAg
 			out["can_execute"] = current && p.Execute
 		}
 	} else if !run.IsolatedWikiTurn {
-		chat, manage, err := a.settingsChat(r.Context())
+		chat, manage, err := a.settingsChat(r.Context(), nil)
 		if err != nil {
 			return err
 		}
@@ -368,8 +368,11 @@ func (a *wikiAgentRequest) swapWikiAgent(ctx context.Context, agent db.Agent, ma
 		chat, err := a.q.CreateChatSession(ctx, db.CreateChatSessionParams{WorkspaceID: c.WorkspaceID, ProjectID: c.ProjectID, AgentID: agent.ID, CreatorID: manager, Title: "Wiki Agent"})
 		return chat.ID, nil, err
 	}
-	if _, err := a.q.LockChatSessionForRuntimeBind(ctx, id); err != nil {
-		return id, nil, err
+	// Chat writes already locked this row together with their source session.
+	if a.actor.kind == "member" {
+		if _, err := a.q.LockChatSessionForRuntimeBind(ctx, id); err != nil {
+			return id, nil, err
+		}
 	}
 	old, err := a.q.GetChatSession(ctx, id)
 	if err != nil {

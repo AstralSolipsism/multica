@@ -6,6 +6,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/multica-ai/multica/server/internal/testutil"
 )
 
@@ -62,9 +63,9 @@ func TestWikiSettingsConversation(t *testing.T) {
 				}
 				if first == "" {
 					first = sent.MessageID
-					if replay := a.call("agent", "PATCH", "", patch).Want(200).Map(); replay["result"] != "replayed" {
-						t.Fatal(replay)
-					}
+				}
+				if replay := a.call("agent", "PATCH", "", patch).Want(200).Map(); replay["result"] != "replayed" || replay["binding_epoch"] != got["binding_epoch"] {
+					t.Fatal(replay)
 				}
 				evidence := a.call("agent", "GET", "?decision_input_id="+sent.MessageID, nil).Want(200)
 				if strings.Contains(evidence.Text(), text) {
@@ -145,6 +146,9 @@ func TestWikiSettingsOnlyUnbound(t *testing.T) {
 	if got := b.call("agent", "PATCH", "", patch).Want(200).Map(); got["result"] != "skipped" || got["wiki_agent_id"] != b.agent || got["checkin_enabled"] != true {
 		t.Fatal(got)
 	}
+	if got := b.call("agent", "PATCH", "", patch).Want(200).Map(); got["result"] != "replayed" || got["receipt"].(map[string]any)["result"] != "skipped" {
+		t.Fatal(got)
+	}
 	c.call("agent", "PATCH", "", patch).Want(403)
 	dbfx.Exec(t, "UPDATE project SET lead_id=$1,lead_type='member' WHERE id=$2", speaker, c.project)
 	if c.call("agent", "GET", "", nil).Want(200).Map()["can_manage"] != true {
@@ -164,18 +168,24 @@ func TestWikiSettingsOnlyUnbound(t *testing.T) {
 	}
 }
 
-func TestWikiSettingsRequiresLiveInputAndBinding(t *testing.T) {
+func newWikiSettingsInput(t *testing.T) (*wikiAgentFixture, string, SendChatMessageResponse) {
+	t.Helper()
 	a := newWikiSettingsProject(t)
 	session := dbfx.ChatSession(t, a.agent, testutil.Cols{"explicitly_created_at": testutil.Raw("now()")})
 	dbfx.Cleanup(t, testutil.DeleteTasksWhere("chat_session_id=$1"), session)
-	dbfx.Cleanup(t, "DELETE FROM chat_message WHERE chat_session_id=$1", session)
 	sent := sendChatGuidance(t, session, map[string]any{"content": "Assign the maintainer."})
+	return a, session, sent
+}
+
+func TestWikiSettingsRequiresLiveInputAndBinding(t *testing.T) {
+	a, session, sent := newWikiSettingsInput(t)
 	markTaskRunning(t, t.Context(), sent.TaskID)
 	patch := map[string]any{"wiki_agent_id": a.agent, "decision_input_id": sent.MessageID, "binding_epoch": 0}
 	dbfx.Exec(t, "UPDATE agent_task_queue SET status='running',initiator_user_id=$1,originator_user_id=$1,accountable_user_id=$1 WHERE id=$2", testUserID, a.task)
 	a.token = inboxTaskCredential(t, a.task, a.agent, testWorkspaceID, testUserID)
 	a.call("agent", "PATCH", "", patch).Want(403)
 	a.token = inboxTaskCredential(t, sent.TaskID, a.agent, testWorkspaceID, testUserID)
+	a.call("session", "PATCH", "", patch).Want(400)
 	a.call("agent", "PATCH", "", map[string]any{"wiki_agent_id": a.agent}).Want(403)
 	a.call("agent", "PATCH", "", map[string]any{"wiki_agent_id": a.agent, "decision_input_id": sent.MessageID}).Want(422)
 	dbfx.Exec(t, `UPDATE agent_task_queue SET context='{"chat_input_actor_type":"agent"}' WHERE id=$1`, sent.TaskID)
@@ -192,6 +202,11 @@ func TestWikiSettingsRequiresLiveInputAndBinding(t *testing.T) {
 	if a.call("agent", "GET", "", nil).Want(200).Map()["can_manage"] != true {
 		t.Fatal("current Lead was denied")
 	}
+	other := newWikiSettingsProject(t)
+	other.token = a.token
+	otherChat := dbfx.ChatSession(t, a.agent, testutil.Cols{"project_id": other.project, "is_project_main": true})
+	dbfx.Exec(t, "UPDATE project SET lead_agent_id=$1,chat_session_id=$2 WHERE id=$3", a.agent, otherChat, other.project)
+	other.call("agent", "PATCH", "", map[string]any{"wiki_agent_id": a.agent, "decision_input_id": sent.MessageID, "binding_epoch": 0}).Want(403)
 	sendChatGuidance(t, session, map[string]any{"content": "Cancel that."})
 	a.call("agent", "PATCH", "", patch).Want(403)
 	if got := a.call("session", "GET", "", nil).Want(200).Map(); got["wiki_agent_id"] != replacement {
@@ -199,4 +214,129 @@ func TestWikiSettingsRequiresLiveInputAndBinding(t *testing.T) {
 	}
 	a.disable()
 	wantBaselineWikiCode(t, a.call("agent", "PATCH", "", patch), 409, "engineering_disabled")
+}
+
+func TestWikiSettingsRejectsIneligibleSources(t *testing.T) {
+	for _, source := range []string{"queued", "completed", "cancelled", "archived-project", "archived-chat", "project-channel", "external-channel", "tip"} {
+		t.Run(source, func(t *testing.T) {
+			a, session, sent := newWikiSettingsInput(t)
+			a.token = inboxTaskCredential(t, sent.TaskID, a.agent, testWorkspaceID, testUserID)
+			patch := map[string]any{"wiki_agent_id": a.agent, "decision_input_id": sent.MessageID, "binding_epoch": 0}
+			if source == "queued" {
+				// A queued task can authenticate, but cannot act.
+				a.call("agent", "PATCH", "", patch).Want(403)
+				return
+			}
+			markTaskRunning(t, t.Context(), sent.TaskID)
+			if a.call("agent", "GET", "", nil).Want(200).Map()["can_manage"] != true {
+				t.Fatal("active direct chat was denied")
+			}
+			switch source {
+			case "completed", "cancelled":
+				dbfx.Exec(t, "UPDATE agent_task_queue SET status=$1 WHERE id=$2", source, sent.TaskID)
+				a.call("agent", "PATCH", "", patch).Want(401)
+				return
+			case "archived-project":
+				dbfx.Exec(t, "UPDATE project SET archived_at=now() WHERE id=$1", a.project)
+			case "archived-chat":
+				dbfx.Exec(t, "UPDATE chat_session SET status='archived' WHERE id=$1", session)
+			case "project-channel":
+				dbfx.Exec(t, "UPDATE chat_session SET is_project_channel=true,project_id=$1 WHERE id=$2", a.project, session)
+			case "external-channel":
+				seedChatSourceBinding(t, a.agent, session)
+			case "tip":
+				dbfx.InsertNoID(t, "labrastro_tip_chat", testutil.Cols{
+					"workspace_id": testWorkspaceID, "user_id": testUserID, "chat_session_id": session, "source_task_id": sent.TaskID,
+					"issue_id": uuid.NewString(), "tip_id": uuid.NewString(), "issue_identifier": "TEST-1", "tip_snapshot": "{}",
+				}, "chat_session_id=$1", session)
+			}
+			wantBaselineWikiCode(t, a.call("agent", "PATCH", "", patch), 403, "invalid_decision_source")
+		})
+	}
+}
+
+func TestWikiSettingsWaitsForChatSupplements(t *testing.T) {
+	a := newWikiSettingsProject(t)
+	session, task, agent := newChatSupplementFixture(t, true)
+	dbfx.Exec(t, `UPDATE agent_task_queue SET originator_user_id=$1,initiator_user_id=$1,accountable_user_id=$1,context='{"chat_input_actor_type":"member"}' WHERE id=$2`, testUserID, task)
+	a.token = inboxTaskCredential(t, task, agent, testWorkspaceID, testUserID)
+	apply := func(id string) *testutil.Response {
+		return a.call("agent", "PATCH", "", map[string]any{"wiki_agent_id": a.agent, "decision_input_id": id, "binding_epoch": 0, "if_unbound": true})
+	}
+	pending := func(id string) {
+		t.Helper()
+		if got := a.call("agent", "GET", "", nil).Want(200).Map(); got["current_input_id"] != nil || got["can_manage"] != false {
+			t.Fatal(got)
+		}
+		apply(id).Want(403)
+	}
+	steer := func(text string) string {
+		t.Helper()
+		sent := sendChatGuidance(t, session, map[string]any{"steer": true, "content": text})
+		if !sent.Steered || sent.TaskID != task {
+			t.Fatal(sent)
+		}
+		pending(sent.MessageID)
+		req := withURLParam(newOwnerDaemonRequest("POST", "/claim", nil), "taskId", task)
+		testutil.Call(t, testHandler.ClaimTaskSupplement, req).Want(200)
+		return sent.MessageID
+	}
+	ack := func(id string) {
+		t.Helper()
+		req := withURLParams(newOwnerDaemonRequest("POST", "/ack", map[string]any{"delivered": true}), "taskId", task, "commentId", id)
+		testutil.Call(t, testHandler.AckTaskSupplement, req).Want(200)
+	}
+	first := steer("Only fill vacancies.")
+	pending(first)
+	last := steer("Keep checks off.")
+	ack(last)
+	pending(last)
+	ack(first)
+	apply(first).Want(403)
+	if got := a.call("agent", "GET", "", nil).Want(200).Map(); got["current_input_id"] != last || got["can_manage"] != true {
+		t.Fatal(got)
+	}
+	apply(last).Want(200)
+}
+
+func TestWikiSettingsSessionLockOrder(t *testing.T) {
+	for _, order := range []string{"wiki-first", "source-first"} {
+		t.Run(order, func(t *testing.T) {
+			ctx := t.Context()
+			a := newWikiSettingsProject(t)
+			cols := testutil.Cols{"runtime_id": testRuntimeID, "explicitly_created_at": testutil.Raw("now()")}
+			wiki, source := dbfx.ChatSession(t, a.agent, cols), dbfx.ChatSession(t, a.agent, cols)
+			if (wiki < source) != (order == "wiki-first") {
+				wiki, source = source, wiki
+			}
+			dbfx.Exec(t, "UPDATE chat_session SET project_id=$1 WHERE id=$2", a.project, wiki)
+			dbfx.InsertNoID(t, "project_wiki_agent_config", testutil.Cols{
+				"workspace_id": testWorkspaceID, "project_id": a.project, "wiki_agent_id": a.agent, "chat_session_id": wiki, "binding_epoch": 1,
+			}, "project_id=$1", a.project)
+			dbfx.Cleanup(t, testutil.DeleteTasksWhere("chat_session_id=$1"), source)
+			sent := sendChatGuidance(t, source, map[string]any{"content": "Remove the maintainer."})
+			markTaskRunning(t, ctx, sent.TaskID)
+			a.token = inboxTaskCredential(t, sent.TaskID, a.agent, testWorkspaceID, testUserID)
+			patch := map[string]any{"wiki_agent_id": nil, "decision_input_id": sent.MessageID, "binding_epoch": 1}
+
+			// Pause teardown after its first row. A writer waiting for that row
+			// must leave the second free for teardown to finish its ordered scan.
+			tx, pid := beginLockHolder(t)
+			if _, err := tx.Exec(ctx, "SELECT id FROM chat_session WHERE id=$1 FOR NO KEY UPDATE", min(wiki, source)); err != nil {
+				t.Fatal(err)
+			}
+			done := make(chan *testutil.Response, 1)
+			go func() { done <- a.call("agent", "PATCH", "", patch) }()
+			defer func() {
+				tx.Rollback(ctx)
+				if got := (<-done).Want(200).Map(); got["wiki_agent_id"] != nil || got["binding_epoch"] != 2.0 {
+					t.Fatal(got)
+				}
+			}()
+			waitForBackendBlockedBy(t, ctx, int32(pid))
+			if err := testHandler.Queries.WithTx(tx).LockRuntimeTeardownChatSessions(ctx, []pgtype.UUID{parseUUID(testRuntimeID)}); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
 }

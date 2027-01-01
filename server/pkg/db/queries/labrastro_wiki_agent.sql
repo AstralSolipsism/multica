@@ -193,10 +193,20 @@ SELECT NOT EXISTS (
       AND t.chat_input_task_id > $3
 );
 
+-- name: LockWikiSettingsSessions :exec
+-- Lock the source chat and any existing Wiki session in the same order as
+-- LockRuntimeTeardownChatSessions. Read the latest input in a fresh statement
+-- after any concurrent send has released its lock.
+SELECT s.id FROM agent_task_queue t
+JOIN chat_session s ON s.id IN (t.chat_session_id, sqlc.narg(wiki_session_id)::uuid)
+WHERE t.id = @task_id AND t.chat_session_id IS NOT NULL
+ORDER BY s.id
+FOR UPDATE OF s;
+
 -- name: WikiSettingsChatInput :one
 -- A direct send records its authenticated sender separately from the run's
--- human attribution. The latest message also fences queued corrections and
--- supplements to the same input batch. Writers hold LockChatSessionForTask.
+-- human attribution. A later acknowledgement can overtake an earlier one,
+-- so the whole run must be clear of outstanding guidance.
 SELECT s.id AS session_id, s.creator_id, s.is_project_main, latest.id AS input_id
 FROM agent_task_queue t
 JOIN chat_session s ON s.id=t.chat_session_id AND s.agent_id=t.agent_id
@@ -211,4 +221,4 @@ WHERE t.id=$1 AND t.agent_id=$2 AND t.status='running'
   AND s.workspace_id=$3 AND s.status='active' AND NOT s.is_project_channel
   AND NOT EXISTS (SELECT FROM channel_chat_session_binding b WHERE b.chat_session_id=s.id)
   AND NOT EXISTS (SELECT FROM labrastro_tip_chat tip WHERE tip.chat_session_id=s.id)
-  AND NOT EXISTS (SELECT FROM chat_task_supplement g WHERE g.message_id=latest.id AND g.status IN ('pending','delivering'));
+  AND NOT EXISTS (SELECT FROM chat_task_supplement g WHERE g.task_id=t.id AND g.status IN ('pending','delivering'));
