@@ -767,7 +767,7 @@
     "status": {
       "missing": "缺少输入",
       "passed": "通过",
-      "passed_with_unknowns": "待核实",
+      "passed_with_unknowns": "覆盖不完整",
       "violated": "存在违规",
       "unknown": "未知",
       "not_applicable": "无需架构检查"
@@ -817,7 +817,7 @@
     "checking": "正在核对...",
     "missing": "缺项与补齐方式",
     "conflicts": "发现 {{total}} 项架构冲突",
-    "uncertain": "{{total}} 项待核实",
+    "uncertain": "覆盖缺口 · {{total}}",
     "impact": "这处跨模块引用违反了设计约定，修改一处可能影响另一处。建议调整引用后复查。",
     "outdated": "架构报告已过期",
     "unverified": "暂无当前架构检查结论",
@@ -825,7 +825,20 @@
     "evidence": "查看证据",
     "report": "报告与检查范围",
     "versions": "版本与关联",
-    "assignee": "当前由 {{name}} 处理",
-    "question": "待决定"
+    "question": "待决定",
+    "unmapped": "{{total}} 个文件缺少组件归属",
+    "partial": "检查范围内未发现违规，模型覆盖不完整。",
+    "original": "交付时报告",
+    "latest": "最新报告",
+    "atMerge": "合并时",
+    "atCompletion": "结项时",
+    "allowed": "未拦截",
+    "restricted": "无权查看放行记录。",
+    "failed": "无法加载放行记录。",
+    "unconfirmed": "缺少本次操作采信的审阅或 QA 证据。",
+    "noRecord": "未找到与此版本匹配的放行记录。",
+    "audit": "放行依据",
+    "attested": "测试确认已采信",
+    "history": "历史意见"
   }
 }

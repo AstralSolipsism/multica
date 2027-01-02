@@ -767,7 +767,7 @@
     "status": {
       "missing": "입력 누락",
       "passed": "통과",
-      "passed_with_unknowns": "확인 필요",
+      "passed_with_unknowns": "불완전한 검사 범위",
       "violated": "위반",
       "unknown": "알 수 없음",
       "not_applicable": "아키텍처 검사 불필요"
@@ -817,7 +817,7 @@
     "checking": "확인 중...",
     "missing": "누락 항목 및 해결 방법",
     "conflicts": "아키텍처 충돌 {{total}}건",
-    "uncertain": "확인 필요 {{total}}건",
+    "uncertain": "검사 범위 누락 · {{total}}",
     "impact": "설계에서 허용하지 않는 의존 관계로 인해 한쪽 변경이 다른 쪽에 영향을 줄 수 있습니다. 참조를 확인하고 다시 검사하세요.",
     "outdated": "오래된 아키텍처 보고서",
     "unverified": "현재 아키텍처 검사 결과 없음",
@@ -825,7 +825,20 @@
     "evidence": "근거 보기",
     "report": "보고서 및 검사 범위",
     "versions": "버전 및 연결",
-    "assignee": "현재 담당자 {{name}}",
-    "question": "결정 대기 중"
+    "question": "결정 대기 중",
+    "unmapped": "구성 요소가 지정되지 않은 파일 · {{total}}",
+    "partial": "검사 범위에서 위반이 발견되지 않았습니다. 일부는 검사하지 못했습니다.",
+    "original": "납품 당시 보고서",
+    "latest": "최신 보고서",
+    "atMerge": "병합 시",
+    "atCompletion": "완료 시",
+    "allowed": "허용됨",
+    "restricted": "릴리스 기록을 볼 권한이 없습니다.",
+    "failed": "릴리스 기록을 불러올 수 없습니다.",
+    "unconfirmed": "이 작업에 채택된 검토 또는 QA 근거가 없습니다.",
+    "noRecord": "이 버전에 해당하는 릴리스 기록이 없습니다.",
+    "audit": "릴리스 근거",
+    "attested": "테스트 확인 채택됨",
+    "history": "이전 판정"
   }
 }

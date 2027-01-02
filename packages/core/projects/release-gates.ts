@@ -1,6 +1,18 @@
 import { queryOptions, useMutation, useQueryClient } from "@tanstack/react-query";
 import { api, type ReleasePolicy, type ReleaseTarget } from "../api";
 import { engineeringProjectKeys } from "./engineering-query-keys";
+import { clauseBindingKeys } from "./clause-binding-queries";
+
+export function issueReleaseHistoryOptions(wsId: string, projectId: string, issueId: string) {
+  return queryOptions({
+    queryKey: [...clauseBindingKeys.issue(wsId, issueId), "release-history", projectId],
+    queryFn: () => api.getIssueReleaseHistory(wsId, issueId),
+    staleTime: 0,
+    gcTime: 0,
+    refetchOnWindowFocus: true,
+    retry: false,
+  });
+}
 
 export function releasePolicyOptions(wsId: string, projectId: string) {
   return queryOptions({

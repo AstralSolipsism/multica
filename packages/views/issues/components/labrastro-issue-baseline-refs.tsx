@@ -6,7 +6,7 @@ import { toast } from "sonner";
 import { errorCode, type IssueClauseBinding, type IssueClauseBindingVersion, type WikiClause, type WikiIssueRef } from "@multica/core/api";
 import { useIssueRouteRef } from "@multica/core/issues/canonical-id";
 import { useWorkspaceId } from "@multica/core/hooks";
-import type { TimelineEntry } from "@multica/core/types";
+import type { Issue, IssueStatusCategory, TimelineEntry } from "@multica/core/types";
 import { useWorkspacePaths } from "@multica/core/paths";
 import { useIsGuest } from "@multica/core/permissions";
 import { isImeComposing } from "@multica/core/utils";
@@ -62,15 +62,28 @@ export function BaselineRefs({ projectId, items, className }: {
   </section>;
 }
 
+export function currentHandoff(issue: Pick<Issue, "status" | "assignee_type" | "assignee_id">, timeline: TimelineEntry[]) {
+  const { assignee_type: type, assignee_id: id } = issue;
+  if (!type || !id) return;
+  const last = timeline.findLast(e => e.type === "activity" &&
+    (e.action === "status_changed" || e.action === "project_changed" || e.action === "assignee_changed"));
+  return last?.action === "status_changed" && last.details?.to === issue.status &&
+    last.details.handoff_to_id === id && last.details.handoff_to_type === type ? { type, id } : undefined;
+}
+
 type IssueContext = {
-  projectId: string | null; issueId: string; closed?: boolean; status?: string;
-  assignee?: string; question?: TimelineEntry; onQuestion?: (commentId: string) => void;
+  issue: Pick<Issue, "id" | "project_id" | "status" | "assignee_type" | "assignee_id">;
+  category: IssueStatusCategory;
+  timeline?: TimelineEntry[];
+  resolveStatusLabel: (status: string) => string;
+  getActorName: (type: string, id: string) => string;
+  question?: TimelineEntry; onQuestion?: (commentId: string) => void;
 };
 
 export function IssueBaselineRefsSection({ variant, ...context }: IssueContext & { variant?: "page" | "peek" }) {
   const { t } = useT("engineering");
   const wsId = useWorkspaceId();
-  const { projectId, issueId } = context;
+  const { project_id: projectId, id: issueId } = context.issue;
   const guest = useIsGuest(wsId);
   const [sectionOpen, setSectionOpen] = useState(true);
   const project = projectId ?? "";
@@ -263,8 +276,8 @@ function DeliveryDesign({ bindings, refs }: { bindings: IssueClauseBinding[]; re
   );
 }
 
-function DeliveryDialog({ open, setOpen, children }: {
-  open: boolean; setOpen: (open: boolean) => void; children: ReactNode;
+function DeliveryDialog({ open, setOpen, children, wide }: {
+  open: boolean; setOpen: (open: boolean) => void; children: ReactNode; wide: boolean;
 }) {
   const { t } = useT("engineering");
   const title = t(($) => $.delivery.title);
@@ -279,7 +292,7 @@ function DeliveryDialog({ open, setOpen, children }: {
       <DialogTrigger render={<Button variant="ghost" size="xs" className="mt-1 w-full justify-between text-info" />}>
         {title}<ArrowRight aria-hidden="true" />
       </DialogTrigger>
-      <DialogContent className="min-w-0 grid-cols-1 gap-3 sm:max-w-4xl" finalFocus={finalFocus}>
+      <DialogContent className={cn("min-w-0 grid-cols-1 gap-3", wide ? "sm:max-w-4xl" : "sm:max-w-2xl")} finalFocus={finalFocus}>
         <DialogTitle className="px-2 pr-8">{title}</DialogTitle>
         <EvidenceNavigation.Provider value={followEvidence}>{children}</EvidenceNavigation.Provider>
       </DialogContent>
@@ -287,9 +300,10 @@ function DeliveryDialog({ open, setOpen, children }: {
   );
 }
 
-function IssueDelivery({ projectId, issueId, closed, status, assignee, question, onQuestion, refs, readOnly }: IssueContext & {
+function IssueDelivery({ issue: task, category, timeline, resolveStatusLabel, getActorName, question: openQuestion, onQuestion, refs, readOnly }: IssueContext & {
   refs?: WikiIssueRef[]; readOnly?: boolean;
 }) {
+  const { project_id: projectId, id: issueId, status } = task;
   const { t } = useT("engineering");
   const wsId = useWorkspaceId();
   const paths = useWorkspacePaths();
@@ -297,47 +311,55 @@ function IssueDelivery({ projectId, issueId, closed, status, assignee, question,
   const [open, setOpen] = useState(false);
   const project = projectId ?? "";
   const query = useQuery(issueClauseBindingsOptions(wsId, issueId));
-  const verdicts = useVerdicts(wsId, project, issueId);
+  const closed = category === "done" || category === "closed";
+  const verdicts = useVerdicts(wsId, project, issueId, category === "done", status);
+  const { t: issues } = useT("issues");
   const boundary = useBoundaryReports(wsId, project, issueId, !readOnly);
   const verifying = query.isPending || query.isFetching;
   const items = query.isSuccess && !verifying ? query.data.items : [];
   const bindings = readOnly ? items.filter(binding => binding.historical) : items;
   const restrictedCount = query.isSuccess && !verifying ? query.data.restrictedCount : 0;
-  const reviews = verdicts.isSuccess && !verdicts.isFetching ? verdicts.data : undefined;
+  const reviews = verdicts.data;
   const hasBindings = bindings.length || restrictedCount || query.isError;
-  const hasReviews = reviews?.items.length || reviews?.restricted_cross_project_count || verdicts.isError;
+  const hasReviews = reviews?.items.length || reviews?.restricted_cross_project_count || verdicts.deliveries.length || verdicts.query.isError;
   if (readOnly && !open && !hasBindings && !hasReviews) return null;
-  const assignment = assignee && <p>{t(($) => $.delivery.assignee, { name: assignee })}</p>;
-  const pending = question?.question?.questions.map(q => q.title).join(" · ");
-  const showOverview = !readOnly || !!assignee || !!pending;
+  const recipient = !closed && timeline && currentHandoff(task, timeline);
+  const handoff = recipient && `${resolveStatusLabel(status)} · ${issues(($) => $.workflows.timeline.handed_to)} ${getActorName(recipient.type, recipient.id)}`;
+  const question = timeline && openQuestion;
+  const pending = !closed && question?.question?.questions.map(q => q.title).join(" · ");
+  const showOverview = !closed && (!readOnly || !!pending || !!handoff);
+  const cancelled = category === "closed" && <p className="text-muted-foreground">
+    {status === "cancelled" ? issues(($) => $.status.cancelled) : issues(($) => $.status_category.closed)}
+  </p>;
   return <div className="mx-2 my-2 min-w-0 space-y-1 rounded-lg border bg-card p-3 text-caption wrap-anywhere">
     <DeliveryDesign bindings={bindings} refs={refs} />
     {query.isError && <p>{t(($) => $.errors.title)}</p>}
     {restrictedCount > 0 && <p>{t(($) => $.reviews.hidden, { count: restrictedCount })}</p>}
-    {!readOnly && <BoundarySummary result={boundary} />}
-    <div className="text-muted-foreground">
-      <ReviewSummary query={verdicts} />
-      {assignment}
-    </div>
+    {cancelled}
+    {!closed && handoff && <p className="font-medium">{handoff}</p>}
+    <ReviewSummary result={verdicts} boundary={boundary} closed={closed} />
+    {!readOnly && !closed && <BoundarySummary result={boundary} />}
     {question && pending && <button type="button" onClick={() => onQuestion?.(question.id)} className="line-clamp-2 text-left text-info hover:underline">
       {t(($) => $.delivery.question)} · {pending}
     </button>}
-    <DeliveryDialog open={open} setOpen={setOpen}>
+    <DeliveryDialog open={open} setOpen={setOpen} wide={showOverview}>
       <div className={cn("grid min-w-0 grid-cols-1 gap-4 wrap-anywhere", showOverview && "md:grid-cols-[minmax(0,1fr)_17rem]")}>
         <div className="min-w-0 divide-y">
-          {!readOnly && <IssueBoundaryCheckCard wsId={wsId} projectId={project} result={boundary} />}
-          <IssueReviewVerdicts wsId={wsId} query={verdicts} issue={issue} />
+          {cancelled}
+          <IssueReviewVerdicts wsId={wsId} result={verdicts} issue={issue} boundary={boundary} closed={closed} />
+          {!readOnly && <IssueBoundaryCheckCard wsId={wsId} projectId={project} result={boundary}
+            snapshots={verdicts.completed ? verdicts.deliveries.flatMap(d => d.results.map(r => r.snapshot)) : undefined} />}
           <IssueClauseBindings issueId={issueId} projectId={projectId} query={query}
             bindings={bindings} restrictedCount={restrictedCount} verifying={verifying} readOnly={readOnly} />
           {refs && <BaselineRefs projectId={project} items={refs} />}
         </div>
         {showOverview && <aside className="min-w-0 space-y-3 self-start rounded-lg bg-muted/40 p-3 text-caption">
           <h3 className="font-medium">{t(($) => $.title)}</h3>
+          {handoff && <p>{handoff}</p>}
           {!readOnly && <BoundarySummary result={boundary} />}
-          {assignment}
           {pending && <p>{t(($) => $.delivery.question)} · {pending}</p>}
-          {!readOnly && !closed && reviews && <IssueReleaseCheck
-            key={[status, question?.id, query.dataUpdatedAt, verdicts.dataUpdatedAt, boundary.query.dataUpdatedAt].join(":")}
+          {!readOnly && reviews && <IssueReleaseCheck
+            key={[status, question?.id, query.dataUpdatedAt, verdicts.query.dataUpdatedAt, boundary.query.dataUpdatedAt].join(":")}
             wsId={wsId} projectId={project} issueId={issueId} issue={issue} patches={reviews.patches} status={status} />}
         </aside>}
       </div>

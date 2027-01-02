@@ -1,5 +1,6 @@
 "use client";
 
+import type { ApiClient } from "@multica/core/api";
 import { useQuery } from "@tanstack/react-query";
 import { type BoundaryComparison, issueBoundaryCheckOptions } from "@multica/core/projects/queries";
 import { useWorkspacePaths } from "@multica/core/paths";
@@ -27,16 +28,48 @@ export function useBoundaryReports(wsId: string, projectId: string, issueId: str
   ) : [];
   const current = reports.filter(r => !outdated(r) && !r.missing_basis && r.status !== "missing" && r.status !== "unknown");
   const conflicts = current.reduce((n, r) => n + r.forbidden_count, 0);
-  const uncertain = current.reduce((n, r) => n + r.unknown_count + r.uncovered_count, 0);
-  return { query, reports, candidates: data?.binding_candidates, conflicts, uncertain, current };
+  return { query, reports, candidates: data?.binding_candidates, conflicts, current };
 }
 
-type Reports = ReturnType<typeof useBoundaryReports>;
+export type Reports = ReturnType<typeof useBoundaryReports>;
+type Snapshot = Awaited<ReturnType<ApiClient["getIssueReleaseHistory"]>>[number]["patches"][number];
+
+function isOriginal(report: BoundaryComparison, snapshot: Snapshot) {
+  return !!snapshot.check_id && report.id === snapshot.check_id && report.pull_request_id === snapshot.pull_request_id &&
+    report.head_sha === snapshot.head_sha && report.base_sha === snapshot.base_sha && report.status === snapshot.boundary_status;
+}
+
+function Coverage({ report }: { report: BoundaryComparison }) {
+  const { t } = useT("engineering");
+  const gaps = report.unknown_count + report.uncovered_count;
+  if (!gaps) return null;
+  const paths = report.findings.filter(f => f.kind === "uncovered" && f.rule === "missing_path");
+  return <div className="text-warning">
+    {gaps > paths.length && <p>{t(($) => $.delivery.uncertain, { total: gaps })}</p>}
+    {paths.length > 0 && <p>{t(($) => $.delivery.unmapped, { total: new Set(paths.map(f => f.file)).size })}</p>}
+  </div>;
+}
+
+export function ReleaseBoundary({ snapshot, result, compact }: { snapshot: Snapshot; result: Reports; compact: boolean }) {
+  const { t } = useT("engineering");
+  const status = snapshot.boundary_status;
+  if (!status || status === "no_model") return null;
+  const report = result.reports.find(r => isOriginal(r, snapshot));
+  if (!compact && report) return null;
+  return <>
+    <p className={status === "violated" ? "font-medium text-destructive" : undefined}>
+      {status === "passed_with_unknowns" ? t(($) => $.delivery.partial)
+        : status === "stale_patch" ? t(($) => $.delivery.outdated)
+        : <>{t(($) => $.boundary.title)} · {t(($) => $.boundary.status[status])}</>}
+    </p>
+    {report && <Coverage report={report} />}
+  </>;
+}
 
 export function BoundarySummary({ result }: { result: Reports }) {
   const { t } = useT("engineering");
   const { t: common } = useT("common");
-  const { query, reports, conflicts, uncertain, current } = result;
+  const { query, reports, conflicts, current } = result;
   if (query.isFetching) return <span aria-busy="true">{common(($) => $.loading)}</span>;
   if (query.isError) return <p>{t(($) => $.boundary.failed)}</p>;
   return <>
@@ -44,7 +77,10 @@ export function BoundarySummary({ result }: { result: Reports }) {
       <p className="font-medium text-destructive">{t(($) => $.delivery.conflicts, { total: conflicts })}</p>
       <p>{t(($) => $.delivery.impact)}</p>
     </>}
-    {uncertain > 0 && <p className="text-warning">{t(($) => $.delivery.uncertain, { total: uncertain })}</p>}
+    {current.map(r => <div className="empty:hidden" key={r.pull_request_id ?? "worktree"}>
+      {current.length > 1 && !!r.pr_number && r.unknown_count + r.uncovered_count > 0 && <span>#{r.pr_number}</span>}
+      <Coverage report={r} />
+    </div>)}
     {reports.some(outdated) && <p>{t(($) => $.delivery.outdated)}</p>}
     {(!reports.length || reports.some(r => r.missing_basis || r.status === "missing" || r.status === "unknown")) &&
       <p>{t(($) => $.delivery.unverified)}</p>}
@@ -55,7 +91,7 @@ export function BoundarySummary({ result }: { result: Reports }) {
   </>;
 }
 
-export function IssueBoundaryCheckCard({ result, ...location }: Location & { result: Reports }) {
+export function IssueBoundaryCheckCard({ result, snapshots, ...location }: Location & { result: Reports; snapshots?: Snapshot[] }) {
   const { t } = useT("engineering");
   const { reports, candidates, query } = result;
   if (query.isError) return <button className="p-2 text-caption" onClick={() => void query.refetch()}>
@@ -67,7 +103,7 @@ export function IssueBoundaryCheckCard({ result, ...location }: Location & { res
     <section aria-label={t(($) => $.boundary.title)} className="min-w-0 divide-y px-2 text-caption wrap-anywhere">
       {reports.toSorted((a, b) => priority(a) - priority(b)).map(report => (
         <div className="py-2" key={report.pull_request_id ?? "worktree"}>
-          <Comparison data={report} {...location} />
+          <Comparison data={report} {...location} original={snapshots?.some(p => isOriginal(report, p))} />
         </div>
       ))}
       {!!candidates?.length && (
@@ -119,13 +155,14 @@ function ReportDetails({ data, projectId }: { data: BoundaryComparison; projectI
   );
 }
 
-function Comparison({ data, wsId, projectId }: Location & { data: BoundaryComparison }) {
+function Comparison({ data, wsId, projectId, original }: Location & { data: BoundaryComparison; original?: boolean }) {
   const { t } = useT("engineering");
-  const stale = outdated(data);
+  const stale = !original && outdated(data);
   const status = data.status === "no_model" ? "missing" : data.status;
-  const current = data.missing_basis ? "missing" : status;
+  const current = data.missing_basis && !original ? "missing" : status;
   const details = <ReportDetails data={data} projectId={projectId} />;
   const comparison = <>
+    {original !== undefined && <>{original ? t(($) => $.delivery.original) : t(($) => $.delivery.latest)} · </>}
     {data.pull_request_id || data.missing_basis === "comparison" ? t(($) => $.boundary.pr) : t(($) => $.boundary.worktree)}
     {data.pr_number && <> <span>#{data.pr_number}</span></>}
   </>;
@@ -148,11 +185,12 @@ function Comparison({ data, wsId, projectId }: Location & { data: BoundaryCompar
           {stale ? t(($) => $.delivery.outdated) : t(($) => $.boundary.status[current])}
         </Badge>
       </div>
-      {data.stale_patch && <p>{t(($) => $.boundary.stalePatch)}</p>}
+      {original && status === "passed_with_unknowns" && <p>{t(($) => $.delivery.partial)}</p>}
+      {data.stale_patch && !original && <p>{t(($) => $.boundary.stalePatch)}</p>}
       {data.stale_model && <p>{t(($) => $.boundary.staleModel)}</p>}
-      {data.missing_basis && <p>{data.missing_basis === "comparison" ? t(($) => $.boundary.comparison)
+      {!original && data.missing_basis && <p>{data.missing_basis === "comparison" ? t(($) => $.boundary.comparison)
         : data.missing_basis === "patch" ? t(($) => $.boundary.patch) : t(($) => $.boundary.selectModel)}</p>}
-      {!stale && !data.missing_basis && findings}
+      {(original || !stale && !data.missing_basis) && findings}
       <DeliveryDisclosure label={t(($) => $.delivery.report)}>
         {details}
         {stale && <>
@@ -187,7 +225,13 @@ function FindingGroup({ items, ...location }: Location & { data: BoundaryCompari
   const { t } = useT("engineering");
   const first = items[0]!;
   const { kind, rule, missing_basis, recovery_action } = first;
-  const summary = <>
+  const files = rule === "missing_path" ? [...new Set(items.map(f => f.file))] : [];
+  const directory = files[0]?.split("/").slice(0, -1) ?? [];
+  while (directory.length && !files.every(file => file.startsWith(directory.join("/") + "/"))) directory.pop();
+  const summary = files.length ? <>
+    <span className="text-warning">{t(($) => $.delivery.unmapped, { total: files.length })}</span>
+    {!!directory.length && <code className="block text-micro text-muted-foreground">{directory.join("/")}/</code>}
+  </> : <>
     <Badge size="sm" variant={kind === "forbidden" ? "destructive" : "warning"}>
       {t(($) => $.boundary.kind[kind])} · {items.length}
     </Badge>{" "}
@@ -201,6 +245,7 @@ function FindingGroup({ items, ...location }: Location & { data: BoundaryCompari
         <p>{summary}</p>
       </>}
       <DeliveryDisclosure label={conflict ? t(($) => $.delivery.evidence) : summary}>
+        {files.length > 0 && <p>{t(($) => $.boundary.rule.missing_path)}</p>}
         {missing_basis && <p className="font-medium">{missing_basis}</p>}
         {recovery_action && <p className="text-muted-foreground">{recovery_action}</p>}
         <FindingLocations items={items} />

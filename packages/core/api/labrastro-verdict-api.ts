@@ -72,6 +72,7 @@ const verdicts = z.object({
   })),
   restricted_cross_project_count: z.number().default(0),
   items: z.array(reviewVerdictSchema.extend({
+    contract_snapshot_sha256: z.string().optional(),
     clause_versions: z.array(clause),
     affected_clauses: z.array(clause),
     qa_record: z.object({ request_recheck: z.boolean().optional(), recheck_of: z.string().optional() }).nullish(),

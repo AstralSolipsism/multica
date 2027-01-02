@@ -146,7 +146,7 @@ export {
 export * from "./wiki-agent-queries";
 export * from "./intent-queries";
 
-export { releasePolicyOptions } from "./release-gates";
+export { issueReleaseHistoryOptions, releasePolicyOptions } from "./release-gates";
 
 export function wikiAnchorTarget(page: string, section?: string, thread?: string) {
   return { tab: "wiki", page, ...(section && { section }), ...(thread && { thread }) } as const;

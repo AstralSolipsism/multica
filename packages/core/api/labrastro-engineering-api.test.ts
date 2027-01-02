@@ -16,6 +16,25 @@ const workspaceHeaders = { "X-Workspace-ID": "ws-1", "X-Workspace-Slug": "" };
 afterEach(() => vi.unstubAllGlobals());
 
 describe("release gates", () => {
+  it("reads filtered audit snapshots by GET without treating unreadable history as an empty result", async () => {
+    const patch = { pull_request_id: "p", number: 9, head_sha: "abc", base_sha: "def",
+      check_id: "comparison", boundary_status: "passed_with_unknowns", test_evidence: [{
+        source: "review_attested", stage_kind: "re_review", actor_type: "agent", actor_id: "a",
+        id: "file", kind: "attachment", verdict_id: "r", accepted: true, test_passed: true,
+      }] };
+    const entry = { operation: "managed_merge", release_gate_mode: "observe", allowed: true,
+      pull_request_id: "p", head_sha: "abc", base_sha: "def", created_at: "2026-01-04T10:00:00Z", missing_items: [] };
+    const transport = vi.fn().mockResolvedValueOnce(new Response(JSON.stringify([{ ...entry, patches: [patch] }, entry])))
+      .mockResolvedValueOnce(new Response(JSON.stringify([{ ...entry, patches: [{}] }])));
+    vi.stubGlobal("fetch", transport);
+    const api = new ApiClient("https://example.test");
+    await expect(api.getIssueReleaseHistory("ws-1", "i")).resolves.toMatchObject([{ patches: [patch] }, { patches: [] }]);
+    expect(transport).toHaveBeenCalledExactlyOnceWith("https://example.test/api/issues/i/release-check?history=true",
+      expect.objectContaining({ cache: "no-store", headers: expect.objectContaining(workspaceHeaders) }));
+    expect(transport.mock.lastCall?.[1]?.method ?? "GET").toBe("GET");
+    await expect(api.getIssueReleaseHistory("ws-1", "i")).rejects.toMatchObject({ body: { code: "response_unreadable" } });
+  });
+
   it("preserves actionable conflicts and recognizes warnings on partial batches", async () => {
     const item = { code: "tests_missing", detail: "No result", recovery_action: "Run tests" };
     const ci = { source: "ci", clause_id: "c", component_fqn: "api", test: "orders", name: "orders", ordinal: 1,

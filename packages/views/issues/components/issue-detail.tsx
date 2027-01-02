@@ -4415,12 +4415,12 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
   const baselineRefs = (
     <IssueBaselineRefsSection
       key={`${id}:${issue.project_id}:${issueClosed}`}
-      projectId={issue.project_id}
-      issueId={id}
+      issue={issue}
       variant={variant}
-      closed={issueClosed}
-      status={issue.status}
-      assignee={issue.assignee_type && issue.assignee_id ? getActorName(issue.assignee_type, issue.assignee_id) : undefined}
+      category={resolveStatusCategory(issue.status)}
+      timeline={timelineLoading || timelineFetching || timelineError ? undefined : normalizedTimeline}
+      resolveStatusLabel={resolveStatusLabel}
+      getActorName={getActorName}
       question={openQuestions[0]}
       onQuestion={handleJumpToOpenQuestion}
     />

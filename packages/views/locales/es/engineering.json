@@ -767,7 +767,7 @@
     "status": {
       "missing": "Faltan datos",
       "passed": "Correcto",
-      "passed_with_unknowns": "Por revisar",
+      "passed_with_unknowns": "Cobertura parcial",
       "violated": "Infracción",
       "unknown": "Desconocido",
       "not_applicable": "Sin revisión de arquitectura"
@@ -817,7 +817,7 @@
     "checking": "Comprobando...",
     "missing": "Requisitos pendientes y soluciones",
     "conflicts": "Conflictos de arquitectura · {{total}}",
-    "uncertain": "Por verificar · {{total}}",
+    "uncertain": "Lagunas de cobertura · {{total}}",
     "impact": "Una dependencia no permitida puede propagar un cambio a otro componente. Revisa las referencias y repite el análisis.",
     "outdated": "Informe de arquitectura obsoleto",
     "unverified": "Sin resultado de arquitectura actual",
@@ -825,7 +825,20 @@
     "evidence": "Ver evidencias",
     "report": "Informe y alcance",
     "versions": "Versiones y vínculo",
-    "assignee": "Asignada a {{name}}",
-    "question": "Decisión pendiente"
+    "question": "Decisión pendiente",
+    "unmapped": "Archivos sin componente asignado · {{total}}",
+    "partial": "Sin infracciones en el ámbito verificado. La cobertura es parcial.",
+    "original": "Informe de entrega",
+    "latest": "Último informe",
+    "atMerge": "Al fusionar",
+    "atCompletion": "Al completar",
+    "allowed": "Permitido",
+    "restricted": "Sin acceso al historial de entregas.",
+    "failed": "No se pudo cargar el historial de entregas.",
+    "unconfirmed": "No hay pruebas de revisión o QA aceptadas para esta acción.",
+    "noRecord": "No hay registro de entrega para esta versión.",
+    "audit": "Pruebas de entrega",
+    "attested": "Confirmación de prueba aceptada",
+    "history": "Decisiones anteriores"
   }
 }

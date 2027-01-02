@@ -767,7 +767,7 @@
     "status": {
       "missing": "Données manquantes",
       "passed": "Validé",
-      "passed_with_unknowns": "À vérifier",
+      "passed_with_unknowns": "Couverture partielle",
       "violated": "Violation",
       "unknown": "Inconnu",
       "not_applicable": "Contrôle non requis"
@@ -817,7 +817,7 @@
     "checking": "Vérification...",
     "missing": "Éléments manquants et solutions",
     "conflicts": "Conflits d’architecture · {{total}}",
-    "uncertain": "À vérifier · {{total}}",
+    "uncertain": "Lacunes de couverture · {{total}}",
     "impact": "Une dépendance non prévue peut propager une modification à un autre composant. Vérifiez les références et relancez l’analyse.",
     "outdated": "Rapport d’architecture obsolète",
     "unverified": "Aucun résultat d’architecture actuel",
@@ -825,7 +825,20 @@
     "evidence": "Voir les preuves",
     "report": "Rapport et périmètre",
     "versions": "Versions et association",
-    "assignee": "Attribué à {{name}}",
-    "question": "Décision en attente"
+    "question": "Décision en attente",
+    "unmapped": "Fichiers sans composant attribué · {{total}}",
+    "partial": "Aucune violation détectée dans le périmètre vérifié. La couverture est partielle.",
+    "original": "Rapport de livraison",
+    "latest": "Dernier rapport",
+    "atMerge": "À la fusion",
+    "atCompletion": "À la clôture",
+    "allowed": "Autorisé",
+    "restricted": "Accès refusé à l’historique de livraison.",
+    "failed": "Impossible de charger l’historique de livraison.",
+    "unconfirmed": "Aucune preuve de revue ou de QA retenue pour cette action.",
+    "noRecord": "Aucun enregistrement de livraison pour cette version.",
+    "audit": "Preuves de livraison",
+    "attested": "Confirmation de test retenue",
+    "history": "Décisions précédentes"
   }
 }
