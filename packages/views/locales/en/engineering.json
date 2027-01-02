@@ -653,6 +653,16 @@
     "saved": "Approved {{page}}#{{section}}. Check Clause versions on that page for the result.",
     "unavailable": "Clause activation details unavailable"
   },
+  "wikiActivity": {
+    "title": "Automatic Wiki investigation",
+    "revision": "Design changed",
+    "link": "Broken reference",
+    "delivery": "Linked delivery",
+    "history": "Past delivery review",
+    "unknown": "Trigger unavailable",
+    "open": "View investigation",
+    "unavailable": "This investigation is unavailable. Check project access and the current maintainer."
+  },
   "wikiAgent": {
     "name": "Wiki Agent",
     "title": "Ask Wiki Agent",

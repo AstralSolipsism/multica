@@ -3198,6 +3198,12 @@ describe("AgentActivityBucketListSchema duration", () => {
   });
 });
 
+it("drops incomplete Wiki links without losing the chat privacy marker", () => {
+  const task = AgentTaskSchema.parse({ id: "run", chat_session_id: "session", wiki_check: { title: "Broken" } });
+  expect(task.wiki_check).toBeUndefined();
+  expect(task.chat_session_id).toBe("session");
+});
+
 describe("task usage credits", () => {
   const slice = {
     provider: "qoder_cloud",

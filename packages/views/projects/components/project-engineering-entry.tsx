@@ -81,7 +81,7 @@ function EngineeringWorkspaceView({ children }: { children: (workspaceSlug: stri
   return <>{children(useRequiredWorkspaceSlug())}</>;
 }
 
-const WIKI_PARAMS = ["page", "section", "thread", "history", "rev", "view"] as const;
+const WIKI_PARAMS = ["page", "section", "thread", "check_input", "history", "rev", "view"] as const;
 const STAR_MAP_PARAMS = ["focus", "intent"] as const;
 const RETIRED_PARAMS = ["stage", "group", "feed"] as const;
 
@@ -155,6 +155,7 @@ export function useProjectEngineeringShell({
   const enabled = config?.enabled === true;
   const disabled = configQuery.isSuccess && !enabled;
 
+  const checkInput = rawTab === "wiki" && navigation.searchParams.get("check_input");
   const urlPage = rawTab === "wiki" ? (navigation.searchParams.get("page") ?? undefined) : undefined;
   const urlPageRef = useRef(urlPage);
   urlPageRef.current = urlPage;
@@ -466,6 +467,10 @@ export function useProjectEngineeringShell({
     ) : null,
     headerTrailing: enabled ? (
       <WikiSettingsContext.Provider value={wikiSettingsHost}>
+        {checkInput && project && <Suspense fallback={null}>
+          <WikiAgentPanel records projectId={projectId} projectTitle={project.title} checkInput={checkInput}
+            onCloseCheck={() => navigation.replace(wsPaths.projectDetail(projectId, { tab: "wiki" }))} />
+        </Suspense>}
         {tab !== "wiki" && project && !project.archived_at && <Suspense fallback={null}>
           <WikiAgentPanel compact projectId={projectId} projectTitle={project.title} />
         </Suspense>}

@@ -45,6 +45,24 @@ SELECT EXISTS (
       AND c.binding_epoch::text = t.context->>'binding_epoch'
 );
 
+-- name: ListWikiCheckSources :many
+-- Resolve only the current attempt of each check in this activity page.
+-- Recheck the binding on primary even if history was read from a replica.
+SELECT t.id, t.chat_input_task_id, p.id AS project_id, p.title
+FROM agent_task_queue t
+JOIN project_wiki_agent_config c ON c.chat_session_id=t.chat_session_id AND c.wiki_agent_id=t.agent_id
+JOIN project p ON p.workspace_id=c.workspace_id AND p.id=c.project_id
+JOIN project_engineering e ON e.workspace_id=c.workspace_id AND e.project_id=c.project_id AND e.enabled
+WHERE c.workspace_id=$1 AND t.id=ANY(sqlc.arg(task_ids)::uuid[])
+  AND NOT (c.project_id=ANY(COALESCE(sqlc.arg(hidden_ids)::uuid[], ARRAY[]::uuid[])))
+  AND c.project_id::text=t.context->>'wiki_project_id' AND c.binding_epoch::text=t.context->>'binding_epoch'
+  AND t.context->>'check'='true' AND t.chat_input_task_id IS NOT NULL
+  AND NOT EXISTS (
+      SELECT FROM agent_task_queue newer
+      WHERE newer.chat_session_id=t.chat_session_id AND newer.chat_input_task_id=t.chat_input_task_id
+        AND (newer.created_at, newer.id) > (t.created_at, t.id)
+  );
+
 -- name: ListWikiAgentTurns :many
 -- Retries inherit the original input. Only the last attempt owns its answer.
 SELECT DISTINCT ON (t.chat_input_task_id) t.id, t.chat_input_task_id, t.created_at, t.status, t.attempt,
@@ -55,7 +73,9 @@ LEFT JOIN chat_message m ON m.task_id = t.id AND m.chat_session_id = t.chat_sess
 WHERE t.chat_session_id = $1 AND t.context->>'binding_epoch' = sqlc.arg(epoch)::text
   AND (t.originator_user_id = $2 OR t.context->>'check' = 'true')
   AND (sqlc.narg(before_input)::uuid IS NULL OR t.chat_input_task_id < sqlc.narg(before_input))
-ORDER BY t.chat_input_task_id DESC, t.created_at DESC, m.created_at DESC
+  AND (sqlc.narg(check_input)::uuid IS NULL OR
+       (t.chat_input_task_id=sqlc.narg(check_input) AND t.context->>'check'='true'))
+ORDER BY t.chat_input_task_id DESC, t.created_at DESC, t.id DESC, m.created_at DESC
 LIMIT sqlc.arg(max_turns);
 
 -- name: WikiFactMatchesBinding :one

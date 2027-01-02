@@ -8,7 +8,7 @@ import { useWorkspaceId } from "@multica/core/hooks";
 import { useCreateComment } from "@multica/core/issues/mutations";
 import { useWikiAgentActions } from "@multica/core/projects/mutations";
 import {
-  clauseOptions, engineeringMilestoneOptions, projectEngineeringConfigOptions, projectWikiTreeOptions, wikiAgentHistoryOptions, wikiProposalsOptions,
+  clauseOptions, engineeringMilestoneOptions, projectEngineeringConfigOptions, projectWikiTreeOptions, wikiAgentHistoryOptions, wikiAgentOptions, wikiProposalsOptions,
   type ImpactRequest, type WikiDecision, type WikiProposal, type WikiTurn,
 } from "@multica/core/projects/queries";
 import { dictationSeparator } from "@multica/core/voice";
@@ -34,23 +34,37 @@ const ImpactPreview = lazy(async () => ({ default: (await import("./engineering-
 type Props = { projectId: string; request?: ImpactRequest; projectTitle?: string; initialQuestion?: string; records?: boolean };
 type Actions = ReturnType<typeof useWikiAgentActions>;
 
-export function WikiAgentPanel({ compact, ...props }: Props & { compact?: boolean }) {
+export function WikiAgentPanel({ compact, checkInput, onCloseCheck, ...props }: Props & {
+  compact?: boolean; checkInput?: string; onCloseCheck?: () => void;
+}) {
   const { t } = useT("engineering");
   const title = t(($) => props.records ? $.wikiAgent.records : $.wikiAgent.title);
   const r = props.request;
   const ref = r && [r.page_slug, r.section, r.component_fqn, r.edge_source, r.edge_target].filter(Boolean).join(" · ");
-  return <Sheet>
-    <SheetTrigger render={<Button type="button" variant={compact ? "ghost" : "outline"} size={compact ? "icon-xs" : "xs"} aria-label={title} title={title} />}>
+  return <Sheet open={checkInput ? true : undefined} onOpenChange={open => { if (!open) onCloseCheck?.(); }}>
+    {!checkInput && <SheetTrigger render={<Button type="button" variant={compact ? "ghost" : "outline"} size={compact ? "icon-xs" : "xs"} aria-label={title} title={title} />}>
       <MessageSquare aria-hidden="true" />{!compact && title}
-    </SheetTrigger>
+    </SheetTrigger>}
     <SheetContent className="gap-0 data-[side=right]:w-full data-[side=right]:sm:max-w-4xl">
       <SheetHeader className="border-b pr-12">
         <SheetTitle>{props.records ? t(($) => $.wikiAgent.name) : title}</SheetTitle>
         <SheetDescription className="wrap-anywhere">{r ? <>{ref} · {r.to_revision ? t(($) => $.wiki.versionPill, { number: r.to_revision }) : t(($) => $.wiki.clauseDraft)}</> : props.projectTitle}</SheetDescription>
       </SheetHeader>
-      <Conversation {...props} />
+      {checkInput ? <WikiCheck projectId={props.projectId} input={checkInput} /> : <Conversation {...props} />}
     </SheetContent>
   </Sheet>;
+}
+
+function WikiCheck({ projectId, input }: { projectId: string; input: string }) {
+  const { t } = useT("engineering");
+  const query = useQuery(wikiAgentOptions(useWorkspaceId(), projectId, input));
+  if (query.isPending) return <Skeleton aria-busy="true" className="m-4 h-32" />;
+  // Older servers may ignore the filter. Never fall back to another turn.
+  const turn = query.data?.turns.find(row => row.check && row.input_id === input);
+  return <div className="min-h-0 overflow-y-auto p-4 text-body wrap-anywhere">
+    {query.isError || !turn ? <p role="alert">{t(($) => $.wikiActivity.unavailable)}</p>
+      : <ConversationTurn key={turn.id} turn={turn} visible />}
+  </div>;
 }
 
 function ConversationTurn({ projectId, turn, visible }: { projectId?: string; turn: WikiTurn; visible: boolean }) {
@@ -78,7 +92,8 @@ function ConversationTurn({ projectId, turn, visible }: { projectId?: string; tu
       <MessageSquare className="size-4" />{t(($) => turn.check ? $.wikiAgent.check : $.wikiAgent.name)}
       <WikiTurnMeta turn={turn} />
     </div>
-    {draft === undefined ? <p className="whitespace-pre-wrap leading-relaxed">{turn.answer}</p> :
+    {draft === undefined ? (!turn.check || turn.status === "completed") &&
+      <p className="whitespace-pre-wrap leading-relaxed">{turn.answer}</p> :
       <Textarea aria-label={t(($) => $.wikiAgent.conclusion)} className="max-h-56" value={draft} onChange={e => setDraft(e.target.value)} />}
     <p className="text-caption text-muted-foreground">{sources}</p>
     {draft !== undefined ? <>

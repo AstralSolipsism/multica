@@ -653,6 +653,16 @@
     "saved": "已核准 {{page}}#{{section}}。可在該頁的「條款版本」查看結果。",
     "unavailable": "無法讀取條款生效資訊"
   },
+  "wikiActivity": {
+    "title": "Wiki 自動調查",
+    "revision": "設計變更",
+    "link": "引用失效",
+    "delivery": "關聯交付",
+    "history": "歷史交付回查",
+    "unknown": "暫無觸發原因",
+    "open": "檢視調查",
+    "unavailable": "無法檢視這次調查。請確認專案權限和目前的維護者。"
+  },
   "wikiAgent": {
     "name": "Wiki 智慧體",
     "title": "詢問 Wiki 智慧體",

@@ -49,7 +49,11 @@ import { HeldRunVerifyButton, useHeldRun } from "../../../run-verification/held-
 import { taskStatusConfig } from "../../config";
 import { cancellationActorLabel, cancelReasonLabel, failureReasonLabel } from "./task-failure";
 import { Sparkline } from "../sparkline";
-import { useT, useTimeAgo } from "../../../i18n";
+import { useLocale, useT, useTimeAgo } from "../../../i18n";
+import { taskDurationMs, useFormatSpend } from "../../../issues/components/task-run-labels";
+import { formatExactTime, formattableTimeZone } from "../../../common/relative-time";
+import { useViewingTimezone } from "../../../common/use-viewing-timezone";
+import { formatTokens, hasTokenFigure, summarizeTaskUsage } from "../../../runtimes/utils";
 
 // Reveal cached rows in small batches and fetch another page only on demand.
 const RECENT_INITIAL = 10;
@@ -129,11 +133,8 @@ export function AgentWorkSections({
 
   const [recentDisplayLimit, setRecentDisplayLimit] = useState(RECENT_INITIAL);
 
-  // Chat tasks are intentionally hidden across every Agent-scoped surface
-  // (list / detail / activity). They have their own UI in the chat
-  // experience; mixing them in here muddies "what is this agent doing
-  // for the team" with "what is this agent doing in private chat".
-  const isWorkflowTask = (t: AgentTask) => !t.chat_session_id;
+  // Only the server can promote a chat run to a visible project check.
+  const isWorkflowTask = (t: AgentTask) => !!t.wiki_check || (!t.chat_session_id && t.kind !== "chat");
 
   const activeTasks = useMemo(() => {
     const statusRank: Partial<Record<AgentTask["status"], number>> = {
@@ -164,21 +165,22 @@ export function AgentWorkSections({
   // "what just happened" want to see cancellations alongside completions
   // and failures. Chat sessions filtered out for the same reason as above.
   const recentTasksAll = useMemo(() => {
+    const activeChecks = new Set(activeTasks.map(t => t.wiki_check?.input_id));
     return [...agentTasks]
       .filter(
         (t) =>
           isWorkflowTask(t) &&
-          !!t.completed_at &&
+          (t.wiki_check ? !activeChecks.has(t.wiki_check.input_id) : !!t.completed_at) &&
           (t.status === "completed" ||
             t.status === "failed" ||
             t.status === "cancelled"),
       )
       .sort(
         (a, b) =>
-          new Date(b.completed_at!).getTime() -
-          new Date(a.completed_at!).getTime(),
+          Date.parse(b.completed_at ?? b.created_at) -
+          Date.parse(a.completed_at ?? a.created_at),
       );
-  }, [agentTasks]);
+  }, [agentTasks, activeTasks]);
 
   const recentTasks = useMemo(
     () => recentTasksAll.slice(0, recentDisplayLimit),
@@ -352,7 +354,8 @@ function NowSection({
       ) : (
         <ObjectSectionCard>
           {tasks.map((task) => (
-            <LiveTaskRow key={task.id} task={task} agent={agent} />
+            task.wiki_check ? <WikiCheckRow key={task.id} task={task} check={task.wiki_check} />
+              : <LiveTaskRow key={task.id} task={task} agent={agent} />
           ))}
         </ObjectSectionCard>
       )}
@@ -399,7 +402,8 @@ function RecentWorkSection({
   // The larger touch targets make the actual row 30px + 16px padding.
   const rowHeight = useIsCoarsePointer() ? 46 : RECENT_ROW_HEIGHT;
   const renderRow = useCallback((_index: number, task: AgentTask) => (
-    <RecentTaskRow task={task} agentName={agent.name} onOpenTranscript={openTranscript} />
+    task.wiki_check ? <WikiCheckRow task={task} check={task.wiki_check} />
+      : <RecentTaskRow task={task} agentName={agent.name} onOpenTranscript={openTranscript} />
   ), [agent.name, openTranscript]);
   return (
     <ObjectSection
@@ -643,6 +647,56 @@ function OpenIssueIconLink({ href }: { href: string }) {
 // screens have no hover, so there the slot stays visible.
 const HOVER_ACTIONS_CLASS =
   "flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity duration-100 group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-100";
+
+function WikiCheckRow({ task, check }: { task: AgentTask; check: NonNullable<AgentTask["wiki_check"]> }) {
+  const { t } = useT("engineering");
+  const { t: agents } = useT("agents");
+  const { t: issues } = useT("issues");
+  const locale = useLocale();
+  const ago = useTimeAgo();
+  const paths = useWorkspacePaths();
+  const formatSpend = useFormatSpend();
+  const cfg = taskStatusConfig[task.status] ?? taskStatusConfig.queued!;
+  const Icon = cfg.icon;
+  const usage = summarizeTaskUsage(task.usage, "reported");
+  const reasons = check.reasons.flatMap(kind =>
+    kind === "revision" || kind === "link" || kind === "delivery" || kind === "history"
+      ? [t(($) => $.wikiActivity[kind])] : []);
+  const zone = formattableTimeZone(useViewingTimezone());
+  const start = task.started_at ?? task.created_at;
+  const timeLabel = agents(($) => task.started_at ? $.transcript.details_started : $.transcript.details_created);
+  const elapsed = taskDurationMs(task);
+  const terminal = task.status === "completed" || task.status === "failed" || task.status === "cancelled";
+  const duration = terminal
+    ? elapsed != null && agents(($) => $.transcript.fact_took, { duration: formatDurationMs(elapsed) })
+    : activeTaskTimeText(task, agents, ago);
+  const failure = task.status === "failed" && failureReasonLabel(task.failure_reason, agents);
+  const metrics = [
+    start && timeLabel + " " + formatExactTime(start, locale, zone),
+    duration,
+    usage && hasTokenFigure(usage) && issues(($) => $.runs_timeline.tokens_count, { tokens: formatTokens(usage.tokens) }),
+    usage && (usage.credits.size > 0 || task.usage?.every(row => row.cost_usd_ticks != null)) && formatSpend(usage),
+    !usage && issues(($) => $.runs_timeline.no_usage),
+  ].filter(Boolean);
+  return <AppLink href={paths.projectDetail(check.project_id, { tab: "wiki", checkInput: check.input_id })}
+    className="flex min-w-0 items-center gap-3 px-3 py-2 hover:bg-accent/40">
+    <Icon className={cn("size-4 shrink-0", cfg.color)} aria-hidden="true" />
+    <div className="min-w-0 flex-1 space-y-1">
+      <div className="flex flex-wrap items-baseline gap-x-2 text-body">
+        <span className="truncate font-medium" title={check.title}>{check.title}</span>
+        <span>{t(($) => $.wikiActivity.title)}</span>
+        <span className={cn("text-caption", cfg.color)}>{taskStatusLabel(task.status, agents)}{failure && <> · {failure}</>}</span>
+      </div>
+      <div className="text-caption text-muted-foreground wrap-anywhere">
+        {reasons.join(" · ") || t(($) => $.wikiActivity.unknown)}<Sep />{metrics.join(" · ")}
+      </div>
+    </div>
+    <span className="flex shrink-0 items-center gap-1 text-caption text-muted-foreground">
+      <span className="sr-only sm:not-sr-only">{t(($) => $.wikiActivity.open)}</span>
+      <ArrowUpRight className="size-3.5" aria-hidden="true" />
+    </span>
+  </AppLink>;
+}
 
 /** A run in progress: what it is working on, for how long, and a way in. */
 function LiveTaskRow({
