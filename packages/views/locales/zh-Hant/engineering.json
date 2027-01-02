@@ -878,9 +878,10 @@
     "projectWorkTitle": "專案週期工作",
     "chip": "Wiki 檢查",
     "lastScanColumn": "最近掃描",
-    "noInvestigation": "未見智慧體調查 · 不代表無異常",
+    "noInvestigation": "未見 AI 代理調查 · 不代表無異常",
     "manageSettings": "管理設定",
     "openCheckin": "開啟巡檢",
-    "loadError": "無法載入專案 Wiki 檢查。"
+    "loadError": "無法載入專案 Wiki 檢查。",
+    "leadLoadError": "無法載入專案巡檢。"
   }
 }

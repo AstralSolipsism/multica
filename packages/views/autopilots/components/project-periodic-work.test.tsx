@@ -362,4 +362,131 @@ describe("Project periodic work in Automation (1.0 & Classic)", () => {
     await userEvent.click(within(alert).getByRole("button", { name: "Retry" }));
     expect(await screen.findByText("Recovered Check")).toBeVisible();
   });
+
+  it("waits for deferred project sources without flashing intro or empty states", async () => {
+    let resolveProjects!: (v: { projects: Project[]; total: number }) => void;
+    let resolveWiki!: (v: { items: WorkspaceWikiCheckItem[] }) => void;
+    vi.mocked(api.listProjects).mockReturnValueOnce(new Promise((r) => { resolveProjects = r; }));
+    vi.mocked(api.listWorkspaceWikiChecks).mockReturnValueOnce(new Promise((r) => { resolveWiki = r; }));
+
+    mount(false);
+    expect(await screen.findByLabelText("Loading routines...")).toBeVisible();
+    expect(screen.queryByText("Let agents start work on their own")).toBeNull();
+    expect(screen.queryByText("No autopilots match your filters")).toBeNull();
+
+    resolveProjects({ projects: [makeCheckinProject()], total: 1 });
+    resolveWiki({ items: [] });
+    expect(await screen.findByText("Spring Release")).toBeVisible();
+  });
+
+  it("shows Lead check-ins error with retry in both 1.0 and Classic when listProjects fails", async () => {
+    for (const v1 of [true, false]) {
+      vi.clearAllMocks();
+      vi.mocked(api.getAutopilotQuotaUsage).mockRejectedValue(new Error("offline"));
+      vi.mocked(api.listAutopilots).mockResolvedValue({ autopilots: [], total: 0 });
+      vi.mocked(api.listWorkspaceWikiChecks).mockResolvedValue({ items: [] });
+      vi.mocked(api.listProjects)
+        .mockRejectedValueOnce(new Error("projects down"))
+        .mockResolvedValueOnce({ projects: [makeCheckinProject({ id: "proj-retry", title: "Recovered Checkin" })], total: 1 });
+
+      const { unmount } = mount(v1);
+      const alert = await screen.findByRole("alert");
+      expect(within(alert).getByText("Couldn’t load project check-ins.")).toBeVisible();
+      expect(screen.queryByText("Let agents start work on their own")).toBeNull();
+      expect(screen.queryByText("No routines match your filters")).toBeNull();
+      expect(screen.queryByText("No autopilots match your filters")).toBeNull();
+
+      await userEvent.click(within(alert).getByRole("button", { name: "Retry" }));
+      expect(await screen.findByText("Recovered Checkin")).toBeVisible();
+      unmount();
+    }
+  });
+
+  it("polls active Wiki checks and refreshes completed, failed, and scan-only updates while open", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const scanT1 = "2027-01-02T08:32:00Z";
+      const scanT2 = "2027-01-02T09:00:00Z";
+      vi.mocked(api.listWorkspaceWikiChecks)
+        .mockResolvedValueOnce({
+          items: [
+            makeWikiCheck({
+              project_id: "w-run",
+              project_title: "Live Check",
+              last_checked_at: scanT1,
+              latest_check: {
+                task_id: "t-1",
+                input_id: "i-1",
+                status: "running",
+                attempt: 1,
+                created_at: scanT1,
+                sources: ["rules#BR-4@v1"],
+                conclusion: "",
+              },
+            }),
+          ],
+        })
+        .mockResolvedValueOnce({
+          items: [
+            makeWikiCheck({
+              project_id: "w-run",
+              project_title: "Live Check",
+              last_checked_at: scanT1,
+              latest_check: {
+                task_id: "t-1",
+                input_id: "i-1",
+                status: "completed",
+                attempt: 1,
+                created_at: scanT1,
+                sources: ["rules#BR-4@v1"],
+                conclusion: "Fresh conclusion arrived.",
+              },
+            }),
+          ],
+        })
+        .mockResolvedValue({
+          items: [
+            makeWikiCheck({
+              project_id: "w-run",
+              project_title: "Live Check",
+              last_checked_at: scanT2,
+              latest_check: {
+                task_id: "t-2",
+                input_id: "i-2",
+                status: "failed",
+                attempt: 1,
+                created_at: scanT2,
+                sources: ["rules#BR-4@v2"],
+                conclusion: "",
+              },
+            }),
+          ],
+        });
+
+      mount(true);
+      expect(await screen.findByText("Live Check")).toBeVisible();
+      expect(screen.getByText("Investigating...")).toBeVisible();
+      const formatScan = (iso: string) =>
+        new Date(iso).toLocaleString("en-US", {
+          month: "2-digit",
+          day: "2-digit",
+          hour: "2-digit",
+          minute: "2-digit",
+          hour12: false,
+        });
+      expect(screen.getByText(formatScan(scanT1))).toBeVisible();
+
+      // Active poll (2s): running -> completed with conclusion preview.
+      await vi.advanceTimersByTimeAsync(2_100);
+      expect(await screen.findByText("Fresh conclusion arrived.")).toBeVisible();
+
+      // Idle poll (15s): picks up scan-only timestamp and failed status without conclusion.
+      await vi.advanceTimersByTimeAsync(15_100);
+      expect(await screen.findByText("Failed")).toBeVisible();
+      expect(screen.getByText(formatScan(scanT2))).toBeVisible();
+      expect(screen.queryByText("Fresh conclusion arrived.")).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

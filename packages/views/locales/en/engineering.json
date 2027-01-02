@@ -881,6 +881,7 @@
     "noInvestigation": "No agent investigation yet · does not mean no issues",
     "manageSettings": "Manage settings",
     "openCheckin": "Open check-in",
-    "loadError": "Couldn’t load project Wiki checks."
+    "loadError": "Couldn’t load project Wiki checks.",
+    "leadLoadError": "Couldn’t load project check-ins."
   }
 }

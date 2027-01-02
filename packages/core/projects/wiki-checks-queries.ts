@@ -13,6 +13,8 @@ export type {
 export const workspaceWikiChecksKey = (wsId: string, viewer?: string) =>
   [...engineeringProjectKeys.engineeringRoot(wsId), "wiki-checks", ...(viewer ? [viewer] : [])] as const;
 
+const TERMINAL_WIKI_CHECK_STATUSES = new Set(["completed", "failed", "cancelled"]);
+
 export function workspaceWikiChecksOptions(wsId: string, viewer?: string) {
   return queryOptions({
     queryKey: workspaceWikiChecksKey(wsId, viewer),
@@ -20,6 +22,16 @@ export function workspaceWikiChecksOptions(wsId: string, viewer?: string) {
       api.listWorkspaceWikiChecks(wsId, signal),
     retry: false,
     gcTime: 0,
+    refetchInterval: (q) => {
+      const items = q.state.data?.items;
+      if (!items || items.length === 0) return false;
+      const hasActive = items.some((item) => {
+        if (item.check_task_id) return true;
+        const status = item.latest_check?.status;
+        return Boolean(status && !TERMINAL_WIKI_CHECK_STATUSES.has(status));
+      });
+      return hasActive ? 2000 : 15000;
+    },
   });
 }
 

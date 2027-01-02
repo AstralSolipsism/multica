@@ -881,6 +881,7 @@
     "noInvestigation": "未见智能体调查 · 不代表无异常",
     "manageSettings": "管理设置",
     "openCheckin": "打开巡检",
-    "loadError": "无法加载项目 Wiki 检查。"
+    "loadError": "无法加载项目 Wiki 检查。",
+    "leadLoadError": "无法加载项目巡检。"
   }
 }

@@ -1,8 +1,9 @@
 // @vitest-environment node
 
-import { QueryClient } from "@tanstack/react-query";
+import { QueryClient, QueryObserver } from "@tanstack/react-query";
 import { expect, it, vi } from "vitest";
 import { inspirationKeys } from "../api";
+import { workspaceWikiChecksKey } from "../projects/wiki-checks-queries";
 import type * as WorkspaceStorage from "../platform/workspace-storage";
 import { quotaSourceKeys } from "../runtimes/labrastro-quota-queries";
 import { runtimeKeys } from "../runtimes/queries";
@@ -139,4 +140,38 @@ it("leaves rate limit updates to their dedicated subscription without a runtime 
   expect(handle({ type: "runtime:rate_limits_updated", payload: { runtime_id: "rt-1" } })).toBe(false);
   expect(refreshMap.runtime).toBeUndefined();
   expect(invalidate).not.toHaveBeenCalled();
+});
+
+it("refreshes active workspace wiki checks on task lifecycle events without skipping upstream handlers", () => {
+  const qc = new QueryClient();
+  const invalidate = vi.spyOn(qc, "invalidateQueries");
+  const scheduled: Array<{ prefix: string; fn: () => void }> = [];
+  const handle = createLabrastroRealtimeMessageHandler(
+    qc,
+    vi.fn(),
+    (prefix, fn) => scheduled.push({ prefix, fn }),
+    vi.fn(),
+  );
+  const wikiScheduled = () => scheduled.filter((entry) => entry.prefix === "wiki-checks:ws-a");
+
+  // No active observer: do not schedule unnecessary wiki-checks invalidation.
+  expect(handle({ type: "task:completed", payload: { task_id: "t-1" } } as unknown as WSMessage)).toBe(false);
+  expect(wikiScheduled()).toHaveLength(0);
+
+  // Active observer mounted: task lifecycle events schedule debounced invalidation.
+  const key = workspaceWikiChecksKey("ws-a", "u-1");
+  const observer = new QueryObserver(qc, {
+    queryKey: key,
+    queryFn: async () => ({ items: [] }),
+  });
+  const unsub = observer.subscribe(() => {});
+  try {
+    expect(handle({ type: "task:completed", payload: { task_id: "t-1" } } as unknown as WSMessage)).toBe(false);
+    expect(handle({ type: "task:failed", payload: { task_id: "t-2" } } as unknown as WSMessage)).toBe(false);
+    expect(wikiScheduled()).toHaveLength(2);
+    wikiScheduled()[0]?.fn();
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: workspaceWikiChecksKey("ws-a") });
+  } finally {
+    unsub();
+  }
 });

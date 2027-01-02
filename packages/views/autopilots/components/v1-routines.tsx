@@ -31,6 +31,7 @@ import type { AutopilotTemplate } from "./autopilot-templates";
 import { AutopilotsIntro } from "./autopilots-intro";
 import {
   CheckinRoutine,
+  LeadCheckinsSection,
   QuietChip,
   RoutineSwitch,
   RunButton,
@@ -59,7 +60,12 @@ export function V1Routines({ onCreate }: { onCreate: (template?: AutopilotTempla
   const filters = useAutopilotsViewStore((s) => s.filters);
   const clearFilters = useAutopilotsViewStore((s) => s.clearFilters);
   const { data: autopilots, error, refetch } = useQuery({ ...autopilotListOptions(wsId), enabled: !!wsId });
-  const { data: projects = [], isPending: projectsPending } = useQuery({ ...projectListOptions(wsId), enabled: !!wsId });
+  const {
+    data: projects = [],
+    isPending: projectsPending,
+    isError: projectsError,
+    refetch: refetchProjects,
+  } = useQuery({ ...projectListOptions(wsId), enabled: !!wsId });
   const {
     data: wikiChecksData,
     isPending: wikiChecksPending,
@@ -121,12 +127,12 @@ export function V1Routines({ onCreate }: { onCreate: (template?: AutopilotTempla
   if (!autopilots || projectsPending || wikiChecksPending) {
     return <AutomationListSkeleton label={t(($) => $.automation.routines.loading)} />;
   }
-  if (all === 0 && !wikiChecksError) {
+  if (all === 0 && !projectsError && !wikiChecksError) {
     return <AutopilotsIntro onCreate={onCreate} createLabel={t(($) => $.automation.routines.new_routine)} />;
   }
   // Project periodic work has no allowance: alone, it has nothing to say about it.
   const banner = listed > 0 && <AutopilotLimitBanner wsId={wsId} limit={limit} />;
-  if (routines.length === 0 && wikiChecks.length === 0 && !wikiChecksError) {
+  if (routines.length === 0 && wikiChecks.length === 0 && !projectsError && !wikiChecksError) {
     return (
       <>
         {banner}
@@ -171,6 +177,12 @@ export function V1Routines({ onCreate }: { onCreate: (template?: AutopilotTempla
             {paused.map(row)}
           </AutomationSection>
         )}
+        <LeadCheckinsSection
+          items={[]}
+          workspaceQuiet={workspaceQuiet}
+          error={projectsError}
+          onRetry={() => void refetchProjects()}
+        />
         <WikiChecksSection
           items={wikiChecks}
           error={wikiChecksError}

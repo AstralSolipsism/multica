@@ -881,6 +881,7 @@
     "noInvestigation": "에이전트 조사가 아직 없습니다 · 이상 없음을 의미하지 않습니다",
     "manageSettings": "설정 관리",
     "openCheckin": "정기 점검 열기",
-    "loadError": "프로젝트 Wiki 점검을 불러오지 못했습니다."
+    "loadError": "프로젝트 Wiki 점검을 불러오지 못했습니다.",
+    "leadLoadError": "프로젝트 정기 점검을 불러오지 못했습니다."
   }
 }

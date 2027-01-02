@@ -881,6 +881,7 @@
     "noInvestigation": "Aucune analyse d’agent pour l’instant · ne garantit pas l’absence d’anomalie",
     "manageSettings": "Gérer les paramètres",
     "openCheckin": "Ouvrir le suivi",
-    "loadError": "Impossible de charger les contrôles Wiki de projet."
+    "loadError": "Impossible de charger les contrôles Wiki de projet.",
+    "leadLoadError": "Impossible de charger les points de projet."
   }
 }

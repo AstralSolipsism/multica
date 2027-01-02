@@ -66,9 +66,9 @@ import {
   AutopilotRowActions,
 } from "./autopilot-list-actions";
 import { PAGE_GUTTER } from "../../layout/page-header";
-import { AutomationList, AutomationSection } from "./automation-row";
+import { AutomationList, AutomationListSkeleton } from "./automation-row";
 import {
-  CheckinRoutine,
+  LeadCheckinsSection,
   WikiChecksSection,
   collectProjectPeriodicFilterRows,
   hasCheckin,
@@ -284,7 +284,6 @@ export function AutopilotsPage() {
 function AutopilotList() {
   const { t } = useT("autopilots");
   const { t: tLayout } = useT("layout");
-  const { t: tEng } = useT("engineering");
   const locale = useLocale();
   const wsId = useWorkspaceId();
   const viewer = useAuthStore((s) => s.user?.id ?? "");
@@ -299,7 +298,12 @@ function AutopilotList() {
     ...autopilotListOptions(wsId),
     enabled: !!wsId,
   });
-  const { data: projects = [], isPending: projectsPending } = useQuery({
+  const {
+    data: projects = [],
+    isPending: projectsPending,
+    isError: projectsError,
+    refetch: refetchProjects,
+  } = useQuery({
     ...projectListOptions(wsId),
     enabled: !!wsId,
   });
@@ -516,31 +520,26 @@ function AutopilotList() {
     () => scopeWikiChecks.filter((item) => matchesWikiCheckFilters(item, filters)),
     [scopeWikiChecks, filters],
   );
+  const periodicLoading = projectsPending || wikiChecksPending;
   const projectPeriodicTotal = allCheckins.length + allWikiChecks.length;
   const hasVisibleProjectWork =
-    filteredCheckins.length > 0 || filteredWikiChecks.length > 0 || wikiChecksError;
+    filteredCheckins.length > 0 || projectsError || filteredWikiChecks.length > 0 || wikiChecksError;
   const showEmpty =
     !isLoading &&
-    !projectsPending &&
-    !wikiChecksPending &&
+    !periodicLoading &&
     !listError &&
     totalCount === 0 &&
     projectPeriodicTotal === 0 &&
+    !projectsError &&
     !wikiChecksError;
   const projectWorkSections = (
     <div className="flex flex-col gap-8">
-      {filteredCheckins.length > 0 && (
-        <AutomationSection
-          label={tEng(($) => $.wikiAutomation.leadSectionTitle)}
-          count={filteredCheckins.length}
-          timeLabel={t(($) => $.page.table.next_run)}
-          hasSwitch
-        >
-          {filteredCheckins.map((project) => (
-            <CheckinRoutine key={project.id} project={project} workspaceQuiet={workspaceQuiet} />
-          ))}
-        </AutomationSection>
-      )}
+      <LeadCheckinsSection
+        items={filteredCheckins}
+        workspaceQuiet={workspaceQuiet}
+        error={projectsError}
+        onRetry={() => void refetchProjects()}
+      />
       <WikiChecksSection
         items={filteredWikiChecks}
         error={wikiChecksError}
@@ -620,7 +619,9 @@ function AutopilotList() {
       ) : showEmpty ? (
         <AutopilotsIntro onCreate={openCreate} />
       ) : totalCount === 0 && !isLoading ? (
-        hasVisibleProjectWork ? (
+        periodicLoading && !hasVisibleProjectWork ? (
+          <AutomationListSkeleton label={t(($) => $.automation.routines.loading)} />
+        ) : hasVisibleProjectWork ? (
           <AutomationList>{projectWorkSections}</AutomationList>
         ) : (
           <CollectionNoMatches

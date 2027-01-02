@@ -881,6 +881,7 @@
     "noInvestigation": "エージェント調査はまだありません（異常なしを意味しません）",
     "manageSettings": "設定を管理",
     "openCheckin": "定期確認を開く",
-    "loadError": "プロジェクト Wiki チェックを読み込めませんでした。"
+    "loadError": "プロジェクト Wiki チェックを読み込めませんでした。",
+    "leadLoadError": "プロジェクト定期確認を読み込めませんでした。"
   }
 }

@@ -440,6 +440,64 @@ export function WikiCheckRoutine({ item }: { item: WorkspaceWikiCheckItem }) {
   );
 }
 
+function PeriodicWorkErrorRow({
+  message,
+  onRetry,
+}: {
+  message: string;
+  onRetry?: () => void;
+}) {
+  const { t } = useT("autopilots");
+  return (
+    <li
+      role="alert"
+      className="flex min-h-12 items-center gap-2 rounded-lg px-3 py-2 text-caption text-destructive"
+    >
+      <AlertCircle className="size-4 shrink-0" aria-hidden="true" />
+      <span className="min-w-0 flex-1">{message}</span>
+      {onRetry && (
+        <Button type="button" variant="outline" size="xs" onClick={onRetry}>
+          {t(($) => $.page.retry)}
+        </Button>
+      )}
+    </li>
+  );
+}
+
+export function LeadCheckinsSection({
+  items,
+  workspaceQuiet,
+  error,
+  onRetry,
+}: {
+  items: Project[];
+  workspaceQuiet: CheckinQuietHours | null;
+  error?: boolean;
+  onRetry?: () => void;
+}) {
+  const { t } = useT("autopilots");
+  const { t: tEng } = useT("engineering");
+  if (items.length === 0 && !error) return null;
+  return (
+    <AutomationSection
+      label={tEng(($) => $.wikiAutomation.leadSectionTitle)}
+      count={items.length}
+      timeLabel={t(($) => $.page.table.next_run)}
+      hasSwitch
+    >
+      {error && (
+        <PeriodicWorkErrorRow
+          message={tEng(($) => $.wikiAutomation.leadLoadError)}
+          onRetry={onRetry}
+        />
+      )}
+      {items.map((project) => (
+        <CheckinRoutine key={project.id} project={project} workspaceQuiet={workspaceQuiet} />
+      ))}
+    </AutomationSection>
+  );
+}
+
 export function WikiChecksSection({
   items,
   error,
@@ -449,7 +507,6 @@ export function WikiChecksSection({
   error?: boolean;
   onRetry?: () => void;
 }) {
-  const { t } = useT("autopilots");
   const { t: tEng } = useT("engineering");
   if (items.length === 0 && !error) return null;
   return (
@@ -459,18 +516,10 @@ export function WikiChecksSection({
       timeLabel={tEng(($) => $.wikiAutomation.lastScanColumn)}
     >
       {error && (
-        <li
-          role="alert"
-          className="flex min-h-12 items-center gap-2 rounded-lg px-3 py-2 text-caption text-destructive"
-        >
-          <AlertCircle className="size-4 shrink-0" aria-hidden="true" />
-          <span className="min-w-0 flex-1">{tEng(($) => $.wikiAutomation.loadError)}</span>
-          {onRetry && (
-            <Button type="button" variant="outline" size="xs" onClick={onRetry}>
-              {t(($) => $.page.retry)}
-            </Button>
-          )}
-        </li>
+        <PeriodicWorkErrorRow
+          message={tEng(($) => $.wikiAutomation.loadError)}
+          onRetry={onRetry}
+        />
       )}
       {items.map((item) => (
         <WikiCheckRoutine key={item.project_id} item={item} />
