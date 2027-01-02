@@ -221,13 +221,15 @@ const report = {
   c4_page_slug: "design", c4_revision_number: 3, allowed_count: 0, forbidden_count: 0, unknown_count: 0, uncovered_count: 0,
 };
 
-const merged = { pull_request_id: "pr", number: 42, state: "merged", head_sha: approval.head_sha, base_sha: approval.base_sha };
+const comparison = { pull_request_id: "pr", number: 42, head_sha: approval.head_sha, base_sha: approval.base_sha };
+const merged = { ...comparison, state: "merged" };
 const finalReviews = ["qa", "re_review"].map(stage_kind => ({
   ...approval, id: stage_kind, stage_kind, latest: false, historical: true, validity: "missing", contract_snapshot_sha256: "",
 }));
 const snapshot = {
-  ...merged, check_id: "original", boundary_status: "passed_with_unknowns", contract_snapshot_sha256: "",
-  test_evidence: finalReviews.map(v => ({ source: "review_attested", accepted: true, stage_kind: v.stage_kind, verdict_id: v.id })),
+  ...comparison, check_id: "original", boundary_status: "passed_with_unknowns", contract_snapshot_sha256: "",
+  test_evidence: finalReviews.map(v => ({ ...v.evidence_refs[0], actor_type: "agent", actor_id: v.id,
+    source: "review_attested", accepted: true, stage_kind: v.stage_kind, verdict_id: v.id })),
 };
 const merge = { ...merged, operation: "managed_merge", allowed: true, patches: [snapshot], missing_items: [], release_gate_mode: "observe" };
 
@@ -273,6 +275,40 @@ it("shows a missing review once across both operations while preserving QA accep
   expect(screen.queryByText("Review · Approved")).toBeNull();
 });
 
+it.each(["page", "peek"] as const)("recovers a visible release with no verdicts in %s", async variant => {
+  const missing = ["review_missing", "qa_missing", "tests_missing"].map(code => ({ code, detail: code }));
+  const audit = { ...merge, patches: [{ ...comparison, test_evidence: [] }], missing_items: missing };
+  history.mockResolvedValue([{ ...audit, operation: "done" }, audit]);
+  renderRefs("project", variant, true);
+  expect(await screen.findByText("PR #42")).toBeVisible();
+  expect(screen.getByText(merged.head_sha)).toBeVisible();
+  expect(screen.getByText("At merge · Observe · Allowed")).toBeVisible();
+  const dialog = within(await openDetails());
+  for (const stage of ["Review", "QA", "Passing test evidence"]) {
+    const gap = `At merge / At completion · #42 · ${stage} · Missing`;
+    expect(screen.getAllByText(gap)).toHaveLength(2);
+    expect(dialog.getByText(gap)).toBeVisible();
+  }
+  expect(dialog.queryByText("Approved")).toBeNull();
+  expect(dialog.getByText("At merge · Release evidence")).toBeVisible();
+  fireEvent.click(dialog.getByText("At completion · Release evidence"));
+  expect(dialog.getByText(`#42 · ${merged.base_sha} → ${merged.head_sha}`)).toBeVisible();
+  expect(history).toHaveBeenCalledExactlyOnceWith("ws", "task");
+  expect(preview).not.toHaveBeenCalled();
+});
+
+it("keeps the completion version separate from a previous merge and ignores preflights without verdicts", async () => {
+  const old = { ...comparison, head_sha: "old-head" };
+  history.mockResolvedValue([{ ...merge, operation: "done" }, { ...merge, operation: "gh_preflight" },
+    { ...merge, ...old, patches: [old] }]);
+  renderRefs("project", "peek", true);
+  expect(await screen.findByText("At completion · Observe · Allowed")).toBeVisible();
+  expect(screen.getByText(comparison.head_sha)).toBeVisible();
+  expect(screen.queryByText("At merge · Observe · Allowed")).toBeNull();
+  expect(screen.queryByText("Merged")).toBeNull();
+  expect(screen.queryByText("QA · Approved")).toBeNull();
+});
+
 it("keeps a cancelled delivery historical and uses live decisions after reopening", async () => {
   verdicts.mockResolvedValue({ patches: [merged], items: finalReviews });
   history.mockResolvedValue([merge]);
@@ -315,7 +351,8 @@ it("keeps merge and completion evidence separate and never borrows a verdict fro
 it.each(["page", "peek"] as const)("shows accepted evidence for the merged patch in %s and folds the earlier rejection", async variant => {
   const old = { ...finalReviews[1], stage_kind: "primary_review", id: "first", head_sha: "older", verdict: "changes_requested" };
   verdicts.mockResolvedValue({ patches: [merged], items: [...finalReviews, old] });
-  history.mockResolvedValue([{ ...merge, operation: "check_merge", patches: [] }, merge]);
+  history.mockResolvedValue([{ ...merge, operation: "check_merge", patches: [] },
+    { ...merge, missing_items: [{ code: "boundary_uncertain", detail: "Incomplete report" }] }]);
   boundaryCheck.mockResolvedValue({ ...report, ...merged, id: "original", pr_number: 42, stale_model: true,
     status: "passed_with_unknowns", uncovered_count: 4, findings: ["guide", "ref/a", "ref/b", "ref/c"].map(name =>
       ({ kind: "uncovered", rule: "missing_path", file: "docs/help/" + name })) });
@@ -324,6 +361,7 @@ it.each(["page", "peek"] as const)("shows accepted evidence for the merged patch
   expect(screen.getByText("QA · Approved")).toBeVisible();
   expect(screen.getByText("At merge · Observe · Allowed")).toBeVisible();
   expect(screen.getByText("Files without a component mapping · 4")).toBeVisible();
+  expect(screen.queryByText("At merge · #42 · Architecture check · Incomplete coverage")).toBeNull();
   const dialog = within(await openDetails());
   expect(dialog.getAllByText("Test confirmation accepted")).toHaveLength(2);
   expect(dialog.queryByText("Changes requested")).toBeNull();
@@ -336,6 +374,34 @@ it.each(["page", "peek"] as const)("shows accepted evidence for the merged patch
   expect(history).toHaveBeenCalledExactlyOnceWith("ws", "task");
   expect(preview).not.toHaveBeenCalled();
 });
+
+it.each([
+  ["boundary_uncertain", "Incomplete coverage"],
+  ["boundary_violated", "Violation"],
+])("retains %s from old receipts with no report id or status", async (code, label) => {
+  verdicts.mockResolvedValue({ patches: [merged], items: finalReviews });
+  const audit = { ...merge, patches: [{ ...snapshot, check_id: undefined, boundary_status: undefined }],
+    missing_items: [{ code, detail: "Original report detail" }] };
+  history.mockResolvedValue([{ ...audit, operation: "done" }, audit]);
+  renderRefs("project", "peek", true);
+  const warning = `At merge / At completion · #42 · Architecture check · ${label}`;
+  expect(await screen.findByText(warning)).toBeVisible();
+  const dialog = within(await openDetails());
+  expect(dialog.getByText(warning)).toBeVisible();
+  fireEvent.click(dialog.getByText("At merge · Release evidence"));
+  fireEvent.click(dialog.getByText("At completion · Release evidence"));
+  expect(dialog.getAllByText("Original report detail")).toHaveLength(2);
+});
+
+it.each([{ ...merge, allowed: false }, { ...merge, patches: [{ ...snapshot, contract_snapshot_sha256: undefined }] }])(
+  "does not promote approvals without permission and contract evidence (allowed=$allowed)", async audit => {
+    verdicts.mockResolvedValue({ patches: [merged], items: finalReviews });
+    history.mockResolvedValue([audit]);
+    renderRefs("project", "peek", true);
+    expect(await screen.findByText("No confirmed review or QA evidence for this action.")).toBeVisible();
+    expect(within(await openDetails()).queryByText("Approved")).toBeNull();
+  },
+);
 
 it.each([
   { ...merge, operation: "gh_preflight" }, { ...merge, operation: "external_merge_unverified" },

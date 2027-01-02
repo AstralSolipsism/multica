@@ -53,6 +53,24 @@ function snapshotFor(patch: Patch, audit?: Audit) {
   return audit.patches.find(p => samePatch(patch, p));
 }
 
+// A terminal issue with no verdict rows also has no comparison list. Only
+// visible operation snapshots can supply it. Completion pins the final version.
+function deliveryPatches(data: Timeline, history: Audit[], completion?: Audit): Patch[] {
+  if (data.patches.length || data.items.length) return data.patches;
+  const patches = new Map<string, Patch>();
+  for (const patch of completion?.patches ?? []) {
+    if (snapshotFor(patch, completion)) patches.set(patch.pull_request_id, patch);
+  }
+  for (const audit of history) {
+    if (audit.operation !== "managed_merge" || !audit.allowed) continue;
+    const patch = audit.patches.find(p => samePatch(p, audit));
+    if (!patch?.head_sha || !patch.base_sha) continue;
+    const current = patches.get(patch.pull_request_id);
+    if (!current || samePatch(current, patch)) patches.set(patch.pull_request_id, { ...patch, state: "merged" });
+  }
+  return [...patches.values()];
+}
+
 function acceptedFor(patch: Patch, items: Timeline["items"], audit?: Audit) {
   const snapshot = snapshotFor(patch, audit);
   if (!audit || !snapshot) return;
@@ -77,11 +95,11 @@ function deliveryFor(patch: Patch, items: Timeline["items"], history: Audit[], c
 export function useVerdicts(wsId: string, projectId: string, issueId: string, completed: boolean, status: string) {
   const query = useQuery({ ...issueVerdictsOptions(wsId, projectId, issueId), select: selectVerdicts });
   const data = query.isSuccess && !query.isFetching ? query.data : undefined;
-  const enabled = completed && !!projectId && !!query.data?.patches.length;
+  const enabled = completed && !!projectId && query.isSuccess;
   const history = useQuery({ ...issueReleaseHistoryOptions(wsId, projectId, issueId), enabled });
   const audits = enabled && history.isSuccess && !history.isFetching ? history.data : undefined;
   const completion = audits?.find(a => a.operation === status);
-  const deliveries = data && audits ? data.patches.map(p => deliveryFor(p, data.items, audits, completion)) : [];
+  const deliveries = data && audits ? deliveryPatches(data, audits, completion).map(p => deliveryFor(p, data.items, audits, completion)) : [];
   return { query, data, history, deliveries, completed, completion, loading: enabled && (history.isPending || history.isFetching) };
 }
 
@@ -163,17 +181,21 @@ function ReleaseGaps({ deliveries, completion }: Pick<Verdicts, "deliveries" | "
     const patch = audit.patches.find(p => p.pull_request_id === audit.pull_request_id);
     const shown = deliveries.find(d => d.patch.pull_request_id === audit.pull_request_id)?.results;
     return audit.missing_items.flatMap(({ code, detail }) => {
-      if (patch && shown?.some(({ snapshot }) => patch.check_id === snapshot.check_id && patch.boundary_status === snapshot.boundary_status) &&
-        (code === "boundary_uncertain" || code === "boundary_violated")) return [];
+      const risk = code === "boundary_uncertain" ? "passed_with_unknowns" : code === "boundary_violated" ? "violated" : null;
+      if (risk && patch?.check_id && patch.boundary_status === risk &&
+        shown?.some(({ snapshot }) => patch.check_id === snapshot.check_id && snapshot.boundary_status === risk)) return [];
       const stage = code === "review_missing" ? t(($) => $.traceability.review)
         : code === "qa_missing" ? t(($) => $.traceability.qa)
         : code === "tests_missing" ? t(($) => $.release.require_tests) : null;
-      const reason = patch && stage ? `#${patch.number} · ${stage} · ${t(($) => $.reviews.validity.missing)}` : detail;
-      return [{ action, reason, key: JSON.stringify([audit.pull_request_id, code, detail]) }];
+      const reason = patch && risk ? `#${patch.number} · ${t(($) => $.boundary.title)} · ${t(($) => $.boundary.status[risk])}`
+        : patch && stage ? `#${patch.number} · ${stage} · ${t(($) => $.reviews.validity.missing)}` : detail;
+      return [{ action, reason, risk, key: JSON.stringify([audit.pull_request_id, code, detail]) }];
     });
   });
   return Array.from(Map.groupBy(gaps, gap => gap.key), ([key, items]) =>
-    <p className="text-warning" key={key}>{items.map(i => i.action).join(" / ")} · {items[0]!.reason}</p>);
+    <p className={items[0]!.risk === "violated" ? "font-medium text-destructive" : "text-warning"} key={key}>
+      {items.map(i => i.action).join(" / ")} · {items[0]!.reason}
+    </p>);
 }
 
 export function ReviewSummary({ result, boundary, closed }: { result: Verdicts; boundary: Reports; closed: boolean }) {
@@ -225,7 +247,7 @@ export function IssueReviewVerdicts({ wsId, result, issue, boundary, closed }: L
       {data.restricted_cross_project_count > 0 && (
         <p className="text-muted-foreground">{t(($) => $.reviews.hidden, { count: data.restricted_cross_project_count })}</p>
       )}
-      {!data.items.length && !data.restricted_cross_project_count && (
+      {!data.items.length && !data.restricted_cross_project_count && !deliveries.length && (
         <p className="text-muted-foreground">{t(($) => $.reviews.empty)}</p>
       )}
       {completed && <DeliveryResults result={result} boundary={boundary} location={{ wsId, issue }} />}

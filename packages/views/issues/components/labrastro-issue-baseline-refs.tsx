@@ -321,7 +321,7 @@ function IssueDelivery({ issue: task, category, timeline, resolveStatusLabel, ge
   const restrictedCount = query.isSuccess && !verifying ? query.data.restrictedCount : 0;
   const reviews = verdicts.data;
   const hasBindings = bindings.length || restrictedCount || query.isError;
-  const hasReviews = reviews?.items.length || reviews?.restricted_cross_project_count || verdicts.query.isError;
+  const hasReviews = reviews?.items.length || reviews?.restricted_cross_project_count || verdicts.deliveries.length || verdicts.query.isError;
   if (readOnly && !open && !hasBindings && !hasReviews) return null;
   const recipient = !closed && timeline && currentHandoff(task, timeline);
   const handoff = recipient && `${resolveStatusLabel(status)} · ${issues(($) => $.workflows.timeline.handed_to)} ${getActorName(recipient.type, recipient.id)}`;
@@ -348,7 +348,7 @@ function IssueDelivery({ issue: task, category, timeline, resolveStatusLabel, ge
           {cancelled}
           <IssueReviewVerdicts wsId={wsId} result={verdicts} issue={issue} boundary={boundary} closed={closed} />
           {!readOnly && <IssueBoundaryCheckCard wsId={wsId} projectId={project} result={boundary}
-            snapshots={closed ? verdicts.deliveries.flatMap(d => d.results.map(r => r.snapshot)) : undefined} />}
+            snapshots={verdicts.completed ? verdicts.deliveries.flatMap(d => d.results.map(r => r.snapshot)) : undefined} />}
           <IssueClauseBindings issueId={issueId} projectId={projectId} query={query}
             bindings={bindings} restrictedCount={restrictedCount} verifying={verifying} readOnly={readOnly} />
           {refs && <BaselineRefs projectId={project} items={refs} />}
