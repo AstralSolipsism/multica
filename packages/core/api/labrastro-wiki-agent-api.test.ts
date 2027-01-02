@@ -5,6 +5,21 @@ import type { WikiDecision } from "./labrastro-wiki-agent-api";
 
 afterEach(() => vi.unstubAllGlobals());
 
+it("reads older Wiki turns by their original input and preserves the retry and scan identities", async () => {
+  const turn = { id: "retry", input_id: "input", attempt: 2, check: true, status: "running",
+    question: "Review changes", sources: ["rules@v2"], created_at: "2026-01-20T10:00:00Z" };
+  const fetch = vi.fn().mockResolvedValue(Response.json({
+    wiki_agent_id: "atlas", binding_epoch: 3, last_checked_at: "2026-01-20T09:00:00Z", check_task_id: "input", turns: [turn],
+  }));
+  vi.stubGlobal("fetch", fetch);
+  const result = await new ApiClient("https://wiki.test").getWikiAgent("ws", "shop", new AbortController().signal, "older input");
+  expect(result).toMatchObject({ binding_epoch: 3, check_task_id: "input", turns: [turn] });
+  const [path, init] = fetch.mock.calls[0]!;
+  expect(path).toBe("https://wiki.test/api/projects/shop/wiki-agent?before=older%20input");
+  expect(init.method ?? "GET").toBe("GET");
+  expect(new Headers(init.headers).get("X-Workspace-ID")).toBe("ws");
+});
+
 it("rejects uncited answers and mismatched Wiki Agent decisions in the selected workspace", async () => {
   const fetch = vi.fn().mockResolvedValueOnce(Response.json({
     wiki_agent_id: "agent", binding_epoch: 2,
