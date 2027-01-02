@@ -29,6 +29,35 @@ func TestWikiReceiptScopeLegacyPage(t *testing.T) {
 	}
 }
 
+func TestWikiReceiptScopeCollision(t *testing.T) {
+	a := newWikiAgentFixture(t)
+	a.create("session", "References", "references", nil, nil, "## rules#BR-4\nReference\n## Orders\n### Notes\nFirst\n## Refunds\n### Notes\nSecond")
+	patch := func(scope ...string) *testutil.Response {
+		return a.call("session", "PATCH", "", map[string]any{"binding_epoch": 1, "fact_sync_scope": scope})
+	}
+	const notes = "references#Refunds / Notes"
+	var saved struct {
+		Scope []string `json:"fact_sync_scope"`
+	}
+	patch("rules#BR-4", notes).Want(200).JSON(&saved)
+	if !slices.Equal(saved.Scope, []string{"rules#BR-4", notes}) {
+		t.Fatal(saved)
+	}
+	patch(notes).Want(200)
+	wantBaselineWikiCode(t, patch("rules#BR-4"), 422, "invalid_fact_sync_scope")
+
+	a.start()
+	issue := dbfx.Issue(t, "Refund", testutil.Cols{"project_id": a.project, "status": "done"})
+	linkMergedGitHubPRForTest(t, issue, "wiki-refund")
+	fact := func(section string) *testutil.Response {
+		return a.call("agent", "POST", "/proposals", map[string]any{"edit_kind": "fact_sync", "page_slug": "references",
+			"section": section, "issue_id": issue, "pull_request_id": githubPRIDForTest(t, "wiki-refund", 1), "base_revision_number": 1})
+	}
+	wantBaselineWikiCode(t, fact("rules#BR-4"), 403, "wiki_agent_fact_denied")
+	wantBaselineWikiCode(t, fact("Orders / Notes"), 403, "wiki_agent_fact_denied")
+	fact("Refunds / Notes").Want(200)
+}
+
 func TestWikiReceiptScopeConcurrency(t *testing.T) {
 	a := newWikiAgentFixture(t)
 	a.start()

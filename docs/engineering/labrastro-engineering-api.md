@@ -142,10 +142,11 @@ Sending the original array without `fact_sync_scope` returns 400. Omit both
 fields for unrelated edits. Repeat the CLI flag once per entry, for example
 `--fact-sync-scope ' A,B ' --fact-sync-scope 'rules#BR-4'`. Commas are literal
 within a value. Use `--fact-sync-scope=` to clear the selection.
-New rules must match a live section.
-The picker writes exact `page#anchor` values. Existing bare anchors and
-trailing-star prefixes match case-sensitively on the anchor or qualified
-name. Keep unmatched values unchanged until explicitly removed.
+New rules must match a live section. The picker writes `page#anchor` values.
+If a new qualified key also matches a bare anchor, the picker disables that
+choice and the API returns 422. Existing rules keep all their matches.
+Matching is case-sensitive on the anchor or qualified name, including for
+trailing-star prefixes. Keep unmatched values unchanged until explicitly removed.
 
 ## Project Wiki conversations
 

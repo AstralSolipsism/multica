@@ -681,6 +681,8 @@
     "clearScope": "Clear selection",
     "receiptHint": "Linked issues and merged PRs appear automatically in traceability. Select only the sections where the maintainer may append a receipt, excluding subsections. Leave empty to disable these writes. Merging does not verify the design.",
     "prefix": "Prefix, including future matches",
+    "multiple": "Matches multiple sections",
+    "notSelectable": "Cannot select separately. This rule can cover other sections.",
     "crossPage": "All pages with this anchor",
     "unmatched": "No current match",
     "searchSections": "Find a page or section",

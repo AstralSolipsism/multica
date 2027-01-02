@@ -681,6 +681,8 @@
     "clearScope": "Effacer la sélection",
     "receiptHint": "La matrice de traçabilité affiche automatiquement les tâches liées et les PR fusionnées. Seules les sections cochées peuvent recevoir un ajout, hors sous-sections. Une sélection vide désactive uniquement ces ajouts. Une fusion ne valide pas la conception.",
     "prefix": "Préfixe, y compris les futures correspondances",
+    "multiple": "Correspond à plusieurs sections",
+    "notSelectable": "Sélection individuelle impossible. La règle peut aussi couvrir d’autres sections.",
     "crossPage": "Toutes les pages avec cette ancre",
     "unmatched": "Aucune correspondance actuelle",
     "searchSections": "Rechercher une page ou une section",

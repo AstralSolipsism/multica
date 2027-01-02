@@ -240,14 +240,32 @@ func (a *wikiAgentRequest) checkFactScope(ctx context.Context, req wikiAgentSett
 				return err
 			}
 		}
-		if !slices.ContainsFunc(catalog.clauses, func(row db.ProjectBaselineClause) bool {
-			c := catalog.refs[row.ID.String()]
-			return row.ClauseKind == "markdown_section" && !c.Retired && followup.InFactScope([]string{key}, c.Page, c.Anchor)
-		}) {
+		if !validNewReceiptRule(catalog, key) {
 			return baselineError(422, "invalid_fact_sync_scope")
 		}
 	}
 	return nil
+}
+
+func validNewReceiptRule(catalog c4Catalog, key string) bool {
+	qualified := strings.Contains(key, "#") && !strings.HasSuffix(key, "*")
+	found := false
+	for _, row := range catalog.clauses {
+		c := catalog.refs[row.ID.String()]
+		if row.ClauseKind != "markdown_section" || c.Retired || !followup.InFactScope([]string{key}, c.Page, c.Anchor) {
+			continue
+		}
+		if !qualified {
+			return true
+		}
+		// A page#anchor grant must identify just that section. A natural
+		// heading equal to the entire key would also authorize a receipt.
+		if found || c.Anchor == key {
+			return false
+		}
+		found = true
+	}
+	return found
 }
 
 func (h *Handler) setWikiAgent(w http.ResponseWriter, r *http.Request, a *wikiAgentRequest) error {

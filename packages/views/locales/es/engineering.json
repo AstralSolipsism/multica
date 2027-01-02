@@ -681,6 +681,8 @@
     "clearScope": "Borrar selección",
     "receiptHint": "La matriz de trazabilidad muestra automáticamente las tareas vinculadas y las PR fusionadas. Solo se pueden añadir registros en las secciones elegidas, sin subsecciones. Si no eliges ninguna, solo se desactiva el registro. Una fusión no verifica el diseño.",
     "prefix": "Prefijo, incluidas coincidencias futuras",
+    "multiple": "Coincide con varias secciones",
+    "notSelectable": "No se puede seleccionar por separado. La regla puede abarcar otras secciones.",
     "crossPage": "Todas las páginas con esta ancla",
     "unmatched": "Sin coincidencia actual",
     "searchSections": "Buscar página o sección",

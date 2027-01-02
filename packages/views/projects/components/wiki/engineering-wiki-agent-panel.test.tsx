@@ -344,14 +344,19 @@ const assigned: WikiAgent = {
 };
 const button = (name: string) => screen.getByRole("button", { name });
 
-function renderEditor(initial = assigned) {
+function renderEditor(initial = assigned, withReferences = false) {
   const getWikiAgent = vi.fn().mockResolvedValue(initial);
   const setWikiAgent = vi.fn();
   setApiInstance({
     getWikiAgent, setWikiAgent, listAgents: async () => agents, listRuntimes: async () => [],
     getProjectWikiTree: async () => ({ pages: [
-      { title: "Orders", slug: "rules", sections: [{ title: "Returns", anchor: "BR-4" }, { title: "Refund notice", anchor: "BR-5" }] },
-      { title: "Integration", slug: "integrations", sections: [{ title: "Public endpoints", anchor: "API-2" }] },
+      { title: "Orders", slug: "rules", sections: [{ title: "Returns", anchor: "BR-4", level: 2 }, { title: "Refund notice", anchor: "BR-5", level: 3 }] },
+      { title: "Integration", slug: "integrations", sections: [{ title: "Public endpoints", anchor: "API-2", level: 2 }] },
+      ...(withReferences ? [{ title: "References", slug: "references", sections: [
+        { title: "rules#BR-4", anchor: "rules#BR-4", level: 2 },
+        { title: "Orders", anchor: "Orders", level: 2 }, { title: "Notes", anchor: "Orders / Notes", level: 3 },
+        { title: "Refunds", anchor: "Refunds", level: 2 }, { title: "Notes", anchor: "Refunds / Notes", level: 3 },
+      ] }] : []),
     ] }),
     listAgentNames: async () => [], listMembers: async () => [], listSquads: async () => [],
   } as unknown as ApiClient);
@@ -419,6 +424,32 @@ it("selects one exact section and preserves unmatched, cross-page and prefix rul
   fireEvent.click(button("Save"));
   await waitFor(() => expect(setWikiAgent).toHaveBeenLastCalledWith("ws", "shop", {
     binding_epoch: 2, base_fact_sync_scope: next, fact_sync_scope: [],
+  }));
+});
+
+it("blocks a new ambiguous selection even when search hides the second match", async () => {
+  renderEditor({ ...assigned, fact_sync_scope: [] }, true);
+  fireEvent.change(await screen.findByRole("searchbox"), { target: { value: "Returns" } });
+  const returns = screen.getByRole("checkbox", { name: name => name.startsWith("Orders · Returns") });
+  expect(returns).toHaveAttribute("aria-disabled", "true");
+  fireEvent.click(returns);
+  expect(button("Save")).toBeDisabled();
+});
+
+it("shows both matches of an existing rule and retains the selected Notes parent after search", async () => {
+  const base = ["rules#BR-4"];
+  const { setWikiAgent } = renderEditor({ ...assigned, fact_sync_scope: base }, true);
+  const search = await screen.findByRole("searchbox");
+  expect(screen.getByRole("checkbox", { name: "References · rules#BR-4 · Matches multiple sections" })).toBeChecked();
+  expect(screen.getByRole("checkbox", { name: name => name.startsWith("Orders · Returns") })).toBeChecked();
+  fireEvent.change(search, { target: { value: "Notes" } });
+  expect(screen.getByRole("checkbox", { name: "References · Orders / Notes" })).not.toBeChecked();
+  fireEvent.click(screen.getByRole("checkbox", { name: "References · Refunds / Notes" }));
+  const next = [...base, "references#Refunds / Notes"];
+  setWikiAgent.mockResolvedValue({ ...assigned, fact_sync_scope: next });
+  fireEvent.click(button("Save"));
+  await waitFor(() => expect(setWikiAgent).toHaveBeenCalledWith("ws", "shop", {
+    binding_epoch: 2, base_fact_sync_scope: base, fact_sync_scope: next,
   }));
 });
 

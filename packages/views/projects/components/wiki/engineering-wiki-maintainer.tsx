@@ -273,14 +273,30 @@ function ReceiptScope({ project, base, value, onChange, disabled }: {
   </div>;
   if (!tree.data) return <Skeleton aria-busy="true" aria-label={t(($) => $.wikiAgent.scope)} className="h-24" />;
 
-  const sections = tree.data.pages.flatMap(page => page.sections.map(section => ({
-    key: page.slug + "#" + section.anchor, anchor: section.anchor, name: page.title + " · " + (section.title || section.anchor),
-  })));
-  const exact = new Set(sections.filter(s => !s.key.endsWith("*")).map(s => s.key));
-  const legacy = [...new Set(base)].filter(rule => !exact.has(rule));
+  const sections = tree.data.pages.flatMap(page => {
+    const byTitle = Map.groupBy(page.sections, s => s.title);
+    const path: string[] = [];
+    return page.sections.map(({ anchor, title, level }) => {
+      path.length = level - 1;
+      path.push(title || anchor);
+      const label = byTitle.get(title)!.length > 1 ? path.filter(Boolean).join(" / ") : title || anchor;
+      return { key: page.slug + "#" + anchor, anchor, label, name: page.title + " · " + label };
+    });
+  });
+  // A qualified key can itself be a bare anchor, even on a page hidden by search.
+  const anchors = new Set(sections.map(s => s.anchor));
+  const keys = new Set(sections.map(s => s.key));
+  const isExact = (rule: string) => keys.has(rule) && !rule.endsWith("*") && !anchors.has(rule);
+  const legacy = [...new Set(base)].filter(rule => !isExact(rule));
   const selected = new Set(value);
+  const shared = [...selected].filter(rule => !isExact(rule));
   const query = search.trim().toLowerCase();
   const visible = sections.filter(s => (s.name + " " + s.key).toLowerCase().includes(query));
+
+  function sharedLabel(rule: string) {
+    if (rule.endsWith("*")) return t(($) => $.wikiAgent.prefix);
+    return t(($) => keys.has(rule) ? $.wikiAgent.multiple : $.wikiAgent.crossPage);
+  }
 
   function toggle(key: string, checked: boolean) {
     if (checked) selected.add(key);
@@ -301,7 +317,7 @@ function ReceiptScope({ project, base, value, onChange, disabled }: {
         return <label key={rule} className="flex items-start gap-2 py-1">
           <Checkbox checked={selected.has(rule)} disabled={disabled} onCheckedChange={checked => toggle(rule, checked)} />
           <span><code className="whitespace-pre-wrap">{rule.trim() === rule ? rule : JSON.stringify(rule)}</code>
-            {rule.endsWith("*") ? <> · {t(($) => $.wikiAgent.prefix)}</> : found && <> · {t(($) => $.wikiAgent.crossPage)}</>}
+            {(found || rule.endsWith("*")) && <> · {sharedLabel(rule)}</>}
             {!found && <span className="text-warning"> · {t(($) => $.wikiAgent.unmatched)}</span>}
           </span>
         </label>;
@@ -311,13 +327,18 @@ function ReceiptScope({ project, base, value, onChange, disabled }: {
       value={search} onChange={e => setSearch(e.target.value)} />
     <div className="max-h-44 overflow-y-auto rounded-md border p-2">
       {!visible.length && <span className="text-muted-foreground">{t(($) => $.wikiAgent.noSections)}</span>}
-      {visible.map(({ key, name, anchor }) => {
-        const inherited = legacy.filter(rule => selected.has(rule) && matchesReceiptRule(rule, anchor, key));
-        const checked = selected.has(key);
+      {visible.map(({ key, name, label, anchor }) => {
+        const inherited = shared.filter(rule => matchesReceiptRule(rule, anchor, key));
+        const exact = isExact(key);
+        const checked = exact && selected.has(key);
         return <label key={key} className="flex items-start gap-2 py-1.5">
           <Checkbox checked={checked || !!inherited.length}
-            disabled={disabled || !exact.has(key) || (!checked && !!inherited.length)} onCheckedChange={next => toggle(key, next)} />
-          <span>{name}{inherited.map(rule => <code key={rule} className="text-muted-foreground"> · {rule}</code>)}</span>
+            disabled={disabled || !exact || (!checked && !!inherited.length)} onCheckedChange={next => toggle(key, next)} />
+          <span>{name} {inherited.map(rule => <span key={rule} className="text-muted-foreground">
+              · {rule === label ? sharedLabel(rule) : <code>{rule}</code>}{" "}
+            </span>)}
+            {!exact && !inherited.length && <span className="text-muted-foreground">· {t(($) => $.wikiAgent.notSelectable)}</span>}
+          </span>
         </label>;
       })}
     </div>
