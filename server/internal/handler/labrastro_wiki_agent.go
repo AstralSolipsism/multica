@@ -203,14 +203,78 @@ type wikiAgentSettings struct {
 	IfUnbound bool            `json:"if_unbound"`
 	Agent     json.RawMessage `json:"wiki_agent_id,omitempty"`
 	Scope     *[]string       `json:"fact_sync_scope"`
+	BaseScope *[]string       `json:"base_fact_sync_scope,omitempty"`
 	Enabled   *bool           `json:"checkin_enabled"`
 	Interval  *int32          `json:"checkin_interval_seconds"`
+}
+
+// The project lock covers this comparison and SaveWikiAgent. The binding
+// epoch alone cannot detect a concurrent edit to the same maintainer.
+func (a *wikiAgentRequest) checkFactScope(ctx context.Context, req wikiAgentSettings, changed bool) error {
+	var current []string
+	if err := json.Unmarshal(a.binding.FactSyncScope, &current); err != nil {
+		return err
+	}
+	if req.BaseScope != nil {
+		if !slices.Equal(*req.BaseScope, current) {
+			return baselineError(409, "wiki_settings_conflict")
+		}
+	} else if !changed && req.Agent != nil && !slices.Equal(*req.Scope, current) {
+		// Older whole-form saves echo the agent even when only the interval
+		// was edited. Never restore a revoked scope from such a snapshot.
+		return baselineError(409, "wiki_settings_conflict")
+	}
+	if changed {
+		current = nil
+	}
+	// Keep existing rules byte-for-byte, even if their sections disappeared.
+	var catalog c4Catalog
+	for _, key := range *req.Scope {
+		if slices.Contains(current, key) {
+			continue
+		}
+		if catalog.refs == nil {
+			var err error
+			catalog, err = a.c4Catalog(ctx)
+			if err != nil {
+				return err
+			}
+		}
+		if !validNewReceiptRule(catalog, key) {
+			return baselineError(422, "invalid_fact_sync_scope")
+		}
+	}
+	return nil
+}
+
+func validNewReceiptRule(catalog c4Catalog, key string) bool {
+	qualified := strings.Contains(key, "#") && !strings.HasSuffix(key, "*")
+	found := false
+	for _, row := range catalog.clauses {
+		c := catalog.refs[row.ID.String()]
+		if row.ClauseKind != "markdown_section" || c.Retired || !followup.InFactScope([]string{key}, c.Page, c.Anchor) {
+			continue
+		}
+		if !qualified {
+			return true
+		}
+		// A page#anchor grant must identify just that section. A natural
+		// heading equal to the entire key would also authorize a receipt.
+		if found || c.Anchor == key {
+			return false
+		}
+		found = true
+	}
+	return found
 }
 
 func (h *Handler) setWikiAgent(w http.ResponseWriter, r *http.Request, a *wikiAgentRequest) error {
 	var req wikiAgentSettings
 	if !decodeEngineering(w, r, &req) {
 		return nil
+	}
+	if req.BaseScope != nil && req.Scope == nil {
+		return baselineError(400, "invalid_request")
 	}
 	ctx, c := r.Context(), a.binding
 	manager := a.actor.id
@@ -259,11 +323,17 @@ func (h *Handler) setWikiAgent(w http.ResponseWriter, r *http.Request, a *wikiAg
 		next.FactSyncScope = []byte("[]")
 		next.CheckinEnabled = false
 	}
+	// Legacy pages may already be visible in the Wiki tree. Both the scope
+	// catalog and the initial scan need their current sections indexed.
+	firstScan := changed && next.WikiAgentID.Valid && !c.LastCheckedAt.Valid
+	if firstScan || (req.Scope != nil && len(*req.Scope) > 0) {
+		if err := a.seedClauses(ctx); err != nil {
+			return err
+		}
+	}
 	if req.Scope != nil {
-		for _, key := range *req.Scope {
-			if strings.TrimSpace(key) == "" || key == "*" {
-				return baselineError(422, "invalid_fact_sync_scope")
-			}
+		if err := a.checkFactScope(ctx, req, changed); err != nil {
+			return err
 		}
 		next.FactSyncScope, _ = json.Marshal(*req.Scope)
 	}
@@ -305,12 +375,9 @@ func (h *Handler) setWikiAgent(w http.ResponseWriter, r *http.Request, a *wikiAg
 	if err != nil {
 		return err
 	}
-	if changed && saved.WikiAgentID.Valid && !saved.LastCheckedAt.Valid {
+	if firstScan {
 		// Mark the pre-existing rule set before releasing the project lock. A
 		// concurrent save between binding and the first scan must still be seen.
-		if err = a.seedClauses(ctx); err != nil {
-			return err
-		}
 		signals, err := a.wikiSemanticSignals(ctx, saved, nil)
 		if err != nil {
 			return err

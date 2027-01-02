@@ -29,10 +29,10 @@ func newWikiAgentFixture(t *testing.T) *wikiAgentFixture {
 	f := newBaselineWikiFixture(t)
 	f.enable()
 	f.create("session", "Rules", "rules", nil, nil, "## [BR-4] Delivery\nOriginal\n### [BR-5] Child\nKeep")
-	return bindWikiAgent(t, f)
+	return bindWikiAgent(t, f, "rules#BR-4")
 }
 
-func bindWikiAgent(t *testing.T, f baselineWikiFixture) *wikiAgentFixture {
+func bindWikiAgent(t *testing.T, f baselineWikiFixture, scope ...string) *wikiAgentFixture {
 	t.Helper()
 	router := chi.NewRouter()
 	testHandler.RegisterLabrastroWikiAgentRoutes(router)
@@ -42,7 +42,7 @@ func bindWikiAgent(t *testing.T, f baselineWikiFixture) *wikiAgentFixture {
 		Checked string `json:"last_checked_at"`
 	}
 	a.call("member", "PATCH", "", map[string]any{"wiki_agent_id": f.agent}).Want(403)
-	a.call("session", "PATCH", "", map[string]any{"wiki_agent_id": f.agent, "fact_sync_scope": []string{"rules#BR-4"}}).Want(200).JSON(&got)
+	a.call("session", "PATCH", "", map[string]any{"wiki_agent_id": f.agent, "fact_sync_scope": scope}).Want(200).JSON(&got)
 	if got.Checked == "" {
 		t.Fatal("initial scan timestamp missing from binding response")
 	}

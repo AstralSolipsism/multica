@@ -125,6 +125,29 @@ with `GET /wiki-agent?decision_input_id=MESSAGE_ID` in the source chat or
 as its owner. Use chat history for the original words. The receipt records
 the speaker, executor, task and settings without duplicating the transcript.
 
+### Delivery receipts
+
+Traceability uses bindings and merged PRs regardless of `fact_sync_scope`.
+An empty array disables only receipt writes. Each receipt adds a Wiki revision
+with the issue as its source. It preserves the design and verification state.
+A bound issue must match the target clause. For an unregistered delivery,
+check the historical connection before recording it. A revision source
+removes that issue from the unregistered scan.
+
+When changing scope, send the original array as `base_fact_sync_scope`
+(CLI `--base-fact-sync-scope` with the JSON array from `get`). A mismatch
+returns 409. So does an unguarded whole-form save that repeats the same
+maintainer with a different scope. Scope-only patches remain compatible.
+Sending the original array without `fact_sync_scope` returns 400. Omit both
+fields for unrelated edits. Repeat the CLI flag once per entry, for example
+`--fact-sync-scope ' A,B ' --fact-sync-scope 'rules#BR-4'`. Commas are literal
+within a value. Use `--fact-sync-scope=` to clear the selection.
+New rules must match a live section. The picker writes `page#anchor` values.
+If a new qualified key also matches a bare anchor, the picker disables that
+choice and the API returns 422. Existing rules keep all their matches.
+Matching is case-sensitive on the anchor or qualified name, including for
+trailing-star prefixes. Keep unmatched values unchanged until explicitly removed.
+
 ## Project Wiki conversations
 
 Open **Ask Wiki Agent** in the project header. Text and desktop dictation
@@ -143,7 +166,7 @@ can start from the project directory without selecting a page.
   older messages. A newer input from that member supersedes unfinished
   writes. The agent interprets corrections, standing delegation and
   requests to ask first. These instructions alone do not change permissions.
-- Project deciders can grant the bound Wiki Agent permission to
+- Project deciders can grant the bound Wiki Agent standing permission to
   decide proposals and activate pending versions (`can_decide`), carry out
   approved follow-up work (`can_execute`), or both. This leaves the project
   lead unchanged. Managing the Wiki binding, making
@@ -155,8 +178,8 @@ can start from the project directory without selecting a page.
   `{"binding_epoch":1,"base_revision":0,"can_decide":false,"can_execute":true,"input_id":"…"}`.
   Both flags are required. Set both false to revoke. The input must be the
   current project conversation request from an authorized member. A direct
-  member request omits `input_id`. Scheduled checks and exact projection
-  submissions cannot grant rights, decide or execute.
+  member request omits `input_id`. Page questions, scheduled checks and
+  exact projection submissions cannot grant rights, decide or execute.
 - Read back the bound agent's effective rights in `permissions`. The current
   isolated task also receives its own `can_decide` and `can_execute`.
   `get --permission-revision N` retrieves a specific grant or revocation
@@ -174,11 +197,20 @@ can start from the project directory without selecting a page.
   `POST /wiki-agent/proposals/{id}/decide` supplies `base_revision_number`
   and either `decision_input_id` for a current member decider's original
   instruction or `decision_reason` for an autonomous decision. Keep the
-  latter shareable. Proposal receipts distinguish the signer and execution
-  task from the cited member. The original text stays in the conversation.
+  latter shareable. The member path uses the current project input and
+  rechecks the speaker’s decision rights. It needs no standing grant.
+  An input that revoked or withheld a right cannot double as a one-time
+  instruction for that action. A fresh instruction can. Proposal receipts
+  distinguish the signer and execution task from the cited member.
+  The original text stays in the conversation.
 - After approval, bind eligible same-project work with `changes` from the
   effective version to the approved pending target. For gap issues and
   notifications use the saved comparison and selected `impact-apply` keys.
+  When a project decider explicitly requests the work, cite the current
+  `decision_input_id` on the binding (CLI `issue baseline bind --decision-input`)
+  or in the apply plan. Without this source, isolated runs require an
+  effective execution grant and a delegation covering the work. The
+  execution task links to the originating input, including on retries.
   Inspect binding records, recorded actions and `activation_progress`
   before retrying missing steps. Check machine reports separately.
 - Manual activation uses `POST /baseline/clauses/{id}/activate` with

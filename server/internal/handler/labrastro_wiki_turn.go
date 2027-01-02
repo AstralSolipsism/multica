@@ -50,36 +50,55 @@ const (
 	wikiExecute
 )
 
-func (h *Handler) wikiExecutor(ctx context.Context, a *wikiAgentRequest, action wikiAction) (db.AgentTaskQueue, error) {
+func (h *Handler) wikiExecutor(ctx context.Context, a *wikiAgentRequest, action wikiAction, input pgtype.UUID) (db.AgentTaskQueue, error) {
+	task, turn, err := h.wikiTask(ctx, a, true)
+	if err != nil {
+		return task, err
+	}
 	p, err := a.permissions(ctx)
 	if err != nil {
-		return db.AgentTaskQueue{}, err
+		return task, err
 	}
-	if action == wikiDecide && !p.Decide {
-		return db.AgentTaskQueue{}, baselineError(403, "engineering_not_decider")
+	if err = p.checkTurn(task, turn); err != nil {
+		return task, err
 	}
-	if action == wikiExecute && !p.Execute {
-		return db.AgentTaskQueue{}, baselineError(403, "wiki_execution_denied")
+	// A grant or revocation cannot double as a one-off instruction for
+	// the very right it withheld. A fresh instruction stands on its own.
+	if !input.Valid || input == p.last.InputID {
+		if action == wikiDecide && !p.Decide {
+			return task, baselineError(403, "engineering_not_decider")
+		}
+		if action == wikiExecute && !p.Execute {
+			return task, baselineError(403, "wiki_execution_denied")
+		}
 	}
-	task, turn, err := h.wikiTask(ctx, a, true)
-	if err == nil {
-		err = p.checkTurn(task, turn)
+	if input.Valid {
+		member, err := a.instructionMember(ctx, task, input)
+		if err != nil {
+			return task, err
+		}
+		if !a.memberDecider(member) {
+			return task, baselineError(403, "engineering_not_decider")
+		}
 	}
-	return task, err
+	return task, nil
 }
 
 // Only isolated runs need the additional binding and turn fence. Ordinary
 // issue and impact writers retain their existing authorization.
-func (h *Handler) checkWikiExecution(r *http.Request, s *engineeringState, actor baselineActor) error {
+func (h *Handler) checkWikiExecution(r *http.Request, s *engineeringState, actor baselineActor, input pgtype.UUID) error {
 	run, _ := middleware.TaskRunFromContext(r.Context())
 	if !run.IsolatedWikiTurn {
+		if input.Valid {
+			return baselineError(400, "invalid_request")
+		}
 		return nil
 	}
 	a, err := s.wikiRequest(r.Context(), actor)
 	if err != nil {
 		return err
 	}
-	_, err = h.wikiExecutor(r.Context(), a, wikiExecute)
+	_, err = h.wikiExecutor(r.Context(), a, wikiExecute, input)
 	return err
 }
 
@@ -108,7 +127,7 @@ func (h *Handler) signWikiDecision(ctx context.Context, a *wikiAgentRequest, sou
 		}
 		return d, nil
 	}
-	task, err := h.wikiExecutor(ctx, a, wikiDecide)
+	task, err := h.wikiExecutor(ctx, a, wikiDecide, source.Input)
 	if err != nil {
 		return d, err
 	}
@@ -117,13 +136,6 @@ func (h *Handler) signWikiDecision(ctx context.Context, a *wikiAgentRequest, sou
 		return d, baselineError(422, "invalid_decision_source")
 	}
 	if source.Input.Valid {
-		member, err := a.instructionMember(ctx, task, source.Input)
-		if err != nil {
-			return d, err
-		}
-		if !a.memberDecider(member) {
-			return d, baselineError(403, "engineering_not_decider")
-		}
 		d.input, d.member = source.Input, task.OriginatorUserID
 	} else {
 		d.reason = pgtype.Text{String: reason, Valid: true}
@@ -134,19 +146,23 @@ func (h *Handler) signWikiDecision(ctx context.Context, a *wikiAgentRequest, sou
 // An agent attests to the instruction. The member's conversation input is
 // evidence, never a credential or a substituted signature.
 func (a *wikiAgentRequest) instructionMember(ctx context.Context, task db.AgentTaskQueue, input pgtype.UUID) (db.Member, error) {
+	// This also links a retried execution task back to the original input.
+	if input != task.ChatInputTaskID {
+		return db.Member{}, baselineError(403, "invalid_decision_source")
+	}
 	source, err := a.q.GetAgentTask(ctx, input)
 	if err != nil {
 		return db.Member{}, err
 	}
 	var turn followup.WikiTurn
 	if source.Status == "cancelled" || source.ID != source.ChatInputTaskID || source.ChatSessionID != task.ChatSessionID || source.OriginatorUserID != task.OriginatorUserID ||
-		json.Unmarshal(source.Context, &turn) != nil || turn.Stopped || turn.Check || turn.Proposal != nil || turn.Epoch != a.binding.BindingEpoch {
+		json.Unmarshal(source.Context, &turn) != nil || turn.Stopped || !turn.ProjectConversation || turn.Check || turn.Proposal != nil || turn.Epoch != a.binding.BindingEpoch {
 		return db.Member{}, baselineError(403, "invalid_decision_source")
 	}
 	return a.q.LabrastroLockEngineeringMember(ctx, db.LabrastroLockEngineeringMemberParams{WorkspaceID: a.project.WorkspaceID, UserID: source.OriginatorUserID})
 }
 
-func (h *Handler) authorizeWikiBinding(r *http.Request, q *db.Queries, issue db.Issue, actor baselineActor) error {
+func (h *Handler) authorizeWikiBinding(r *http.Request, q *db.Queries, issue db.Issue, actor baselineActor, input pgtype.UUID) error {
 	project, err := q.GetProjectInWorkspace(r.Context(), db.GetProjectInWorkspaceParams{WorkspaceID: issue.WorkspaceID, ID: issue.ProjectID})
 	if err != nil {
 		return err
@@ -155,5 +171,11 @@ func (h *Handler) authorizeWikiBinding(r *http.Request, q *db.Queries, issue db.
 	if err != nil {
 		return err
 	}
-	return h.checkWikiExecution(r, &engineeringState{q: q, project: project, config: config}, actor)
+	s := &engineeringState{q: q, project: project, config: config}
+	if input.Valid {
+		if s.deciderID, err = s.projectDeciderID(r.Context(), q); err != nil {
+			return err
+		}
+	}
+	return h.checkWikiExecution(r, s, actor, input)
 }

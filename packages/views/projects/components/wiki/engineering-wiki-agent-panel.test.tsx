@@ -344,11 +344,20 @@ const assigned: WikiAgent = {
 };
 const button = (name: string) => screen.getByRole("button", { name });
 
-function renderEditor(initial = assigned) {
+function renderEditor(initial = assigned, withReferences = false) {
   const getWikiAgent = vi.fn().mockResolvedValue(initial);
   const setWikiAgent = vi.fn();
   setApiInstance({
     getWikiAgent, setWikiAgent, listAgents: async () => agents, listRuntimes: async () => [],
+    getProjectWikiTree: async () => ({ pages: [
+      { title: "Orders", slug: "rules", sections: [{ title: "Returns", anchor: "BR-4", level: 2 }, { title: "Refund notice", anchor: "BR-5", level: 3 }] },
+      { title: "Integration", slug: "integrations", sections: [{ title: "Public endpoints", anchor: "API-2", level: 2 }] },
+      ...(withReferences ? [{ title: "References", slug: "references", sections: [
+        { title: "rules#BR-4", anchor: "rules#BR-4", level: 2 },
+        { title: "Orders", anchor: "Orders", level: 2 }, { title: "Notes", anchor: "Orders / Notes", level: 3 },
+        { title: "Refunds", anchor: "Refunds", level: 2 }, { title: "Notes", anchor: "Refunds / Notes", level: 3 },
+      ] }] : []),
+    ] }),
     listAgentNames: async () => [], listMembers: async () => [], listSquads: async () => [],
   } as unknown as ApiClient);
   renderWithI18n(<QueryClientProvider client={new QueryClient()}>
@@ -377,7 +386,7 @@ it("keeps the current maintainer visible and sends only the edited schedule with
   fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
   await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
   expect(readRecentLeadAgentIds("ws")).toEqual([]);
-  fireEvent.change(screen.getByPlaceholderText("rules#BR-4, API-*"), { target: { value: "rules" } });
+  fireEvent.click(await screen.findByRole("checkbox", { name: "Orders · Returns" }));
   fireEvent.click(button("Cancel"));
   expect(setWikiAgent).not.toHaveBeenCalled();
   const saved = { ...assigned, checkin_enabled: true, checkin_interval_seconds: 1800 };
@@ -389,7 +398,72 @@ it("keeps the current maintainer visible and sends only the edited schedule with
     binding_epoch: 2, checkin_enabled: true, checkin_interval_seconds: 1800,
   }));
   await waitFor(() => expect(button("Save")).toBeDisabled());
-  expect(screen.getByDisplayValue("rules#BR-4, API-*")).toBeVisible();
+  expect(screen.getByRole("checkbox", { name: "Orders · Returns" })).toBeChecked();
+});
+
+it("selects one exact section and preserves unmatched, cross-page and prefix rules until explicitly cleared", async () => {
+  const base = ["API-*", "gone#old", "a,b", " BR-4 ", "BR-4"];
+  const { getWikiAgent, setWikiAgent } = renderEditor({ ...assigned, fact_sync_scope: base });
+  expect(await screen.findByText("gone#old")).toBeVisible();
+  expect(screen.getByRole("checkbox", { name: "BR-4 · All pages with this anchor" })).toBeChecked();
+  expect(screen.getByRole("checkbox", { name: name => name.startsWith("Integration · Public endpoints") })).toBeChecked();
+  expect(screen.getByRole("checkbox", { name: name => name.startsWith("Orders · Returns") })).toBeChecked();
+  const add = screen.getByRole("checkbox", { name: "Orders · Refund notice" });
+  expect(add).not.toBeChecked();
+  fireEvent.click(add);
+  const next = [...base, "rules#BR-5"];
+  const saved = { ...assigned, fact_sync_scope: next };
+  getWikiAgent.mockResolvedValue(saved);
+  setWikiAgent.mockResolvedValue(saved);
+  fireEvent.click(button("Save"));
+  await waitFor(() => expect(setWikiAgent).toHaveBeenCalledWith("ws", "shop", {
+    binding_epoch: 2, base_fact_sync_scope: base, fact_sync_scope: next,
+  }));
+  await waitFor(() => expect(button("Save")).toBeDisabled());
+  fireEvent.click(button("Clear selection"));
+  fireEvent.click(button("Save"));
+  await waitFor(() => expect(setWikiAgent).toHaveBeenLastCalledWith("ws", "shop", {
+    binding_epoch: 2, base_fact_sync_scope: next, fact_sync_scope: [],
+  }));
+});
+
+it("blocks a new ambiguous selection even when search hides the second match", async () => {
+  renderEditor({ ...assigned, fact_sync_scope: [] }, true);
+  fireEvent.change(await screen.findByRole("searchbox"), { target: { value: "Returns" } });
+  const returns = screen.getByRole("checkbox", { name: name => name.startsWith("Orders · Returns") });
+  expect(returns).toHaveAttribute("aria-disabled", "true");
+  fireEvent.click(returns);
+  expect(button("Save")).toBeDisabled();
+});
+
+it("shows both matches of an existing rule and retains the selected Notes parent after search", async () => {
+  const base = ["rules#BR-4"];
+  const { setWikiAgent } = renderEditor({ ...assigned, fact_sync_scope: base }, true);
+  const search = await screen.findByRole("searchbox");
+  expect(screen.getByRole("checkbox", { name: "References · rules#BR-4 · Matches multiple sections" })).toBeChecked();
+  expect(screen.getByRole("checkbox", { name: name => name.startsWith("Orders · Returns") })).toBeChecked();
+  fireEvent.change(search, { target: { value: "Notes" } });
+  expect(screen.getByRole("checkbox", { name: "References · Orders / Notes" })).not.toBeChecked();
+  fireEvent.click(screen.getByRole("checkbox", { name: "References · Refunds / Notes" }));
+  const next = [...base, "references#Refunds / Notes"];
+  setWikiAgent.mockResolvedValue({ ...assigned, fact_sync_scope: next });
+  fireEvent.click(button("Save"));
+  await waitFor(() => expect(setWikiAgent).toHaveBeenCalledWith("ws", "shop", {
+    binding_epoch: 2, base_fact_sync_scope: base, fact_sync_scope: next,
+  }));
+});
+
+it("drops a conflicting draft on cancel without restoring permissions cleared by another editor", async () => {
+  const { getWikiAgent, setWikiAgent } = renderEditor();
+  fireEvent.click(await screen.findByRole("checkbox", { name: "Orders · Refund notice" }));
+  getWikiAgent.mockResolvedValue({ ...assigned, fact_sync_scope: [] });
+  setWikiAgent.mockRejectedValueOnce(new ApiError("Conflict", 409, "Conflict", { code: "wiki_settings_conflict" }));
+  fireEvent.click(button("Save"));
+  await screen.findByRole("alert");
+  expect(button("Save")).toBeDisabled();
+  fireEvent.click(button("Cancel"));
+  expect(await screen.findByRole("checkbox", { name: "Orders · Returns" })).not.toBeChecked();
+  expect(setWikiAgent).toHaveBeenCalledTimes(1);
 });
 
 it("retries a paused scan without resending the binding, scope or cadence", async () => {

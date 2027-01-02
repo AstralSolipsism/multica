@@ -6,7 +6,7 @@ import { toast } from "sonner";
 import { errorCode } from "@multica/core/api";
 import { useAuthStore } from "@multica/core/auth";
 import { useWikiAgentActions } from "@multica/core/projects/mutations";
-import { wikiAgentOptions, type WikiAgent, type WikiSettings, type WikiTurn } from "@multica/core/projects/queries";
+import { projectWikiTreeOptions, wikiAgentOptions, type WikiAgent, type WikiSettings, type WikiTurn } from "@multica/core/projects/queries";
 import type { Project } from "@multica/core/types";
 import { useActorName } from "@multica/core/workspace/hooks";
 import {
@@ -14,6 +14,7 @@ import {
   AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from "@multica/ui/components/ui/alert-dialog";
 import { Button } from "@multica/ui/components/ui/button";
+import { Checkbox } from "@multica/ui/components/ui/checkbox";
 import { Input } from "@multica/ui/components/ui/input";
 import { Skeleton } from "@multica/ui/components/ui/skeleton";
 import { useLocale, useT, useTimeAgo } from "../../../i18n";
@@ -157,15 +158,14 @@ function Editor({ project, data, records, children }: {
   const { configure } = useWikiAgentActions(project.workspace_id, project.id);
   const [target, setTarget] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
-  const [draftScope, setScope] = useState<string>();
+  const [draftScope, setScope] = useState<{ base: string[]; value: string[] }>();
   const [cadence, setCadence] = useState<number>();
   const current = data.wiki_agent_id ? { id: data.wiki_agent_id, name: getActorName("agent", data.wiki_agent_id) } : undefined;
-  const scopeExample = "rules#BR-4, API-*";
-  const savedScope = data.fact_sync_scope.join(", ");
+  const savedScope = data.fact_sync_scope;
   const savedCadence = data.checkin_enabled ? data.checkin_interval_seconds : 0;
-  const scope = draftScope ?? savedScope;
+  const stale = draftScope && hashKey(draftScope.base) !== hashKey(savedScope);
   const interval = cadence ?? savedCadence;
-  const dirty = scope !== savedScope || interval !== savedCadence;
+  const dirty = !!draftScope || interval !== savedCadence;
   const pending = configure.isPending;
 
   function reset() {
@@ -189,8 +189,9 @@ function Editor({ project, data, records, children }: {
   // An untouched scope must round-trip on the server, including legacy entries.
   function saveSettings() {
     const changes: Omit<WikiSettings, "binding_epoch"> = {};
-    if (scope !== savedScope) {
-      changes.fact_sync_scope = scope.split(",").map(s => s.trim()).filter(Boolean);
+    if (draftScope) {
+      changes.base_fact_sync_scope = draftScope.base;
+      changes.fact_sync_scope = draftScope.value;
     }
     if ((interval > 0) !== data.checkin_enabled) changes.checkin_enabled = interval > 0;
     if (interval && interval !== savedCadence) changes.checkin_interval_seconds = interval;
@@ -209,11 +210,9 @@ function Editor({ project, data, records, children }: {
     <WikiMaintainerSummary data={data} projectId={project.id} settings picker={picker}>{records}</WikiMaintainerSummary>
     {children}
     {current && <fieldset className="min-w-0 space-y-3" disabled={pending}>
-      <label className="block space-y-1">
-        <span>{t(($) => $.wikiAgent.scope)}</span>
-        <Input value={scope} placeholder={scopeExample}
-          onChange={e => setScope(e.target.value === savedScope ? undefined : e.target.value)} />
-      </label>
+      {stale && !pending ? <p role="alert" className="text-destructive">{t(($) => $.wikiAgent.conflict)}</p> :
+        <ReceiptScope project={project} base={draftScope?.base ?? savedScope} value={draftScope?.value ?? savedScope}
+          disabled={pending} onChange={value => setScope(hashKey(value) === hashKey(savedScope) ? undefined : { base: savedScope, value })} />}
       <div className="flex flex-wrap items-center gap-1" role="group" aria-label={t(($) => $.wikiAgent.history)}>
         {t(($) => $.wikiAgent.history)}
         <div className="flex flex-wrap gap-1">
@@ -227,7 +226,7 @@ function Editor({ project, data, records, children }: {
       <div className="flex flex-wrap items-center justify-end gap-2">
         <Button className="mr-auto" variant="ghost" size="xs" onClick={() => confirm(null)}>{t(($) => $.wikiAgent.remove)}</Button>
         <Button variant="outline" size="xs" disabled={!dirty} onClick={reset}>{t(($) => $.actions.cancel)}</Button>
-        <Button size="xs" disabled={!dirty && !data.needs_attention} onClick={saveSettings}>{t(($) => $.actions.save)}</Button>
+        <Button size="xs" disabled={stale || (!dirty && !data.needs_attention)} onClick={saveSettings}>{t(($) => $.actions.save)}</Button>
       </div>
     </fieldset>}
     <AlertDialog open={confirming} onOpenChange={setConfirming}>
@@ -252,4 +251,96 @@ function Editor({ project, data, records, children }: {
       </AlertDialogContent>
     </AlertDialog>
   </>;
+}
+
+// Mirror followup.InFactScope for display only. An existing rule can match
+// bare anchors across pages as well as qualified section names.
+function matchesReceiptRule(rule: string, anchor: string, key: string) {
+  if (!rule.endsWith("*")) return anchor === rule || key === rule;
+  const prefix = rule.slice(0, -1);
+  return !!prefix && (anchor.startsWith(prefix) || key.startsWith(prefix));
+}
+
+function ReceiptScope({ project, base, value, onChange, disabled }: {
+  project: WikiProject; base: string[]; value: string[]; onChange: (keys: string[]) => void; disabled: boolean;
+}) {
+  const { t } = useT("engineering");
+  const tree = useQuery(projectWikiTreeOptions(project.workspace_id, project.id, true));
+  const [search, setSearch] = useState("");
+  if (tree.isError || tree.data === null) return <div role="alert">
+    {t(($) => $.wikiAgent.error)}
+    <Button size="xs" variant="ghost" onClick={() => void tree.refetch()}>{t(($) => $.actions.retry)}</Button>
+  </div>;
+  if (!tree.data) return <Skeleton aria-busy="true" aria-label={t(($) => $.wikiAgent.scope)} className="h-24" />;
+
+  const sections = tree.data.pages.flatMap(page => {
+    const byTitle = Map.groupBy(page.sections, s => s.title);
+    const path: string[] = [];
+    return page.sections.map(({ anchor, title, level }) => {
+      path.length = level - 1;
+      path.push(title || anchor);
+      const label = byTitle.get(title)!.length > 1 ? path.filter(Boolean).join(" / ") : title || anchor;
+      return { key: page.slug + "#" + anchor, anchor, label, name: page.title + " · " + label };
+    });
+  });
+  // A qualified key can itself be a bare anchor, even on a page hidden by search.
+  const anchors = new Set(sections.map(s => s.anchor));
+  const keys = new Set(sections.map(s => s.key));
+  const isExact = (rule: string) => keys.has(rule) && !rule.endsWith("*") && !anchors.has(rule);
+  const legacy = [...new Set(base)].filter(rule => !isExact(rule));
+  const selected = new Set(value);
+  const shared = [...selected].filter(rule => !isExact(rule));
+  const query = search.trim().toLowerCase();
+  const visible = sections.filter(s => (s.name + " " + s.key).toLowerCase().includes(query));
+
+  function sharedLabel(rule: string) {
+    if (rule.endsWith("*")) return t(($) => $.wikiAgent.prefix);
+    return t(($) => keys.has(rule) ? $.wikiAgent.multiple : $.wikiAgent.crossPage);
+  }
+
+  function toggle(key: string, checked: boolean) {
+    if (checked) selected.add(key);
+    else selected.delete(key);
+    // Preserve original ordering and duplicate entries when another key changes.
+    onChange([...base.filter(k => selected.has(k)), ...[...selected].filter(k => !base.includes(k))]);
+  }
+
+  return <fieldset className="min-w-0 space-y-1.5 wrap-anywhere">
+    <div className="flex flex-wrap items-center justify-between gap-1">
+      <span className="font-medium">{t(($) => $.wikiAgent.scope)}</span>
+      <Button size="xs" variant="ghost" disabled={!value.length} onClick={() => onChange([])}>{t(($) => $.wikiAgent.clearScope)}</Button>
+    </div>
+    <p className="text-muted-foreground">{t(($) => $.wikiAgent.receiptHint)}</p>
+    {legacy.length > 0 && <div className="max-h-32 overflow-y-auto">
+      {legacy.map(rule => {
+        const found = sections.some(s => matchesReceiptRule(rule, s.anchor, s.key));
+        return <label key={rule} className="flex items-start gap-2 py-1">
+          <Checkbox checked={selected.has(rule)} disabled={disabled} onCheckedChange={checked => toggle(rule, checked)} />
+          <span><code className="whitespace-pre-wrap">{rule.trim() === rule ? rule : JSON.stringify(rule)}</code>
+            {(found || rule.endsWith("*")) && <> · {sharedLabel(rule)}</>}
+            {!found && <span className="text-warning"> · {t(($) => $.wikiAgent.unmatched)}</span>}
+          </span>
+        </label>;
+      })}
+    </div>}
+    <Input type="search" placeholder={t(($) => $.wikiAgent.searchSections)} aria-label={t(($) => $.wikiAgent.searchSections)}
+      value={search} onChange={e => setSearch(e.target.value)} />
+    <div className="max-h-44 overflow-y-auto rounded-md border p-2">
+      {!visible.length && <span className="text-muted-foreground">{t(($) => $.wikiAgent.noSections)}</span>}
+      {visible.map(({ key, name, label, anchor }) => {
+        const inherited = shared.filter(rule => matchesReceiptRule(rule, anchor, key));
+        const exact = isExact(key);
+        const checked = exact && selected.has(key);
+        return <label key={key} className="flex items-start gap-2 py-1.5">
+          <Checkbox checked={checked || !!inherited.length}
+            disabled={disabled || !exact || (!checked && !!inherited.length)} onCheckedChange={next => toggle(key, next)} />
+          <span>{name} {inherited.map(rule => <span key={rule} className="text-muted-foreground">
+              · {rule === label ? sharedLabel(rule) : <code>{rule}</code>}{" "}
+            </span>)}
+            {!exact && !inherited.length && <span className="text-muted-foreground">· {t(($) => $.wikiAgent.notSelectable)}</span>}
+          </span>
+        </label>;
+      })}
+    </div>
+  </fieldset>;
 }

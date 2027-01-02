@@ -25,9 +25,10 @@ func (h *Handler) RegisterLabrastroImpactApplyRoutes(r chi.Router) {
 }
 
 type impactPlan struct {
-	Source  string            `json:"source_revision_id"`
-	Basis   string            `json:"basis_revision_id"`
-	Actions []followup.Action `json:"actions"`
+	DecisionInput pgtype.UUID       `json:"decision_input_id"`
+	Source        string            `json:"source_revision_id"`
+	Basis         string            `json:"basis_revision_id"`
+	Actions       []followup.Action `json:"actions"`
 }
 
 type impactTarget struct {
@@ -132,7 +133,7 @@ func (h *Handler) applyImpact(w http.ResponseWriter, r *http.Request) {
 			s.fail(w, r, err)
 			return
 		}
-		if err = h.checkWikiExecution(r, s, actor); err != nil {
+		if err = h.checkWikiExecution(r, s, actor, plan.DecisionInput); err != nil {
 			s.fail(w, r, err)
 			return
 		}

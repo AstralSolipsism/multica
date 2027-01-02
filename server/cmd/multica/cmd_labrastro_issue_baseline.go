@@ -61,6 +61,7 @@ func newIssueBaselineCmd() *cobra.Command {
 		c := &cobra.Command{Short: sub.short, Use: action + " <issue-id>", Args: cobra.ExactArgs(1), RunE: runIssueBaseline}
 		c.Flags().String("output", "text", "Output format: text, table or json")
 		if action == "bind" {
+			c.Flags().String("decision-input", "", "Wiki Agent only: current project decider input authorizing this binding")
 			c.Long = `Bind an issue to a clause. For changes, identify the original basis and
 the intended target. Use project baseline clause list to check versions first.
 After a write or lost response, check issue baseline list before retrying.`
@@ -232,6 +233,7 @@ func runIssueBaseline(cmd *cobra.Command, args []string) error {
 			return err
 		}
 		body := map[string]any{"project_id": projectID, "clause_id": clause.ID, "relation_kind": mustString(cmd, "relation")}
+		setWikiDecisionSource(cmd, body)
 		if basis != "" {
 			body["basis_clause_version_id"] = basis
 		}

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -41,8 +42,12 @@ func TestWikiAgentCommands(t *testing.T) {
 	}
 	run("set", "--decision-input", baselineTestProject, "--binding-epoch", "0", "--agent", baselineTestProject, "--if-unbound", "--checkin-enabled=false")
 	run("get", "--decision-input", baselineTestProject)
+	run("set", "--binding-epoch", "1", "--base-fact-sync-scope", `[" A,B "]`, "--fact-sync-scope=")
+	run("set", "--decision-input", baselineTestIssueID, "--binding-epoch", "1",
+		"--base-fact-sync-scope", `[" A,B ","BR-4,BR-5"]`,
+		"--fact-sync-scope", " A,B ", "--fact-sync-scope", "BR-4,BR-5", "--fact-sync-scope", "rules#BR-4")
 	got := calls()
-	if len(got) != 11 || len(got[5].Body) != 1 || got[5].Body["question"] != "What would change?" {
+	if len(got) != 13 || len(got[5].Body) != 1 || got[5].Body["question"] != "What would change?" {
 		t.Fatal(got)
 	}
 	if got[0].Path != "/api/projects/"+baselineTestProject+"/wiki-agent" || got[1].Method != "PATCH" || got[2].Body["component_fqn"] != "ledger" || got[2].Body["to_revision"] != 4.0 || got[3].Body["edit_kind"] != "contract_change" || got[4].Body["decision"] != "approved_pending" {
@@ -53,6 +58,12 @@ func TestWikiAgentCommands(t *testing.T) {
 	}
 	if body := got[9].Body; got[9].Method != "PATCH" || body["decision_input_id"] != baselineTestProject || body["binding_epoch"] != 0.0 || body["if_unbound"] != true || body["checkin_enabled"] != false || got[10].Query.Get("decision_input_id") != baselineTestProject {
 		t.Fatal(got[9:])
+	}
+	if body := got[11].Body; body["base_fact_sync_scope"].([]any)[0] != " A,B " || len(body["fact_sync_scope"].([]any)) != 0 {
+		t.Fatal(body)
+	}
+	if scope := got[12].Body["fact_sync_scope"].([]any); !slices.Equal(scope, []any{" A,B ", "BR-4,BR-5", "rules#BR-4"}) {
+		t.Fatal(scope)
 	}
 	if v, ok := got[1].Body["wiki_agent_id"]; !ok || v != nil {
 		t.Fatal(got[1])
@@ -77,6 +88,15 @@ func TestWikiSettingsRecovery(t *testing.T) {
 	}
 	if err := run("set", "--clear"); err == nil || len(calls()) != 0 {
 		t.Fatal("missing epoch reached server", err, calls())
+	}
+	for _, flags := range [][]string{
+		{"--base-fact-sync-scope", "[]"},
+		{"--base-fact-sync-scope", "null", "--fact-sync-scope="},
+		{"--base-fact-sync-scope", "[", "--fact-sync-scope="},
+	} {
+		if err := run("set", append([]string{"--binding-epoch", "3"}, flags...)...); err == nil || !strings.Contains(err.Error(), "--base-fact-sync-scope") || len(calls()) != 0 {
+			t.Fatal(flags, err, calls())
+		}
 	}
 	err := run("set", "--clear", "--binding-epoch", "3")
 	if err == nil || !strings.Contains(err.Error(), "wiki-agent get "+baselineTestProject+" --decision-input "+baselineTestIssueID) || len(calls()) != 1 {
