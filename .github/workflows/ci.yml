@@ -684,6 +684,14 @@ jobs:
       - name: Run migrations
         run: cd server && go run ./cmd/migrate up
 
+      - name: Compare CLI with the upstream sync baseline
+        run: |
+          affected="$RUNNER_TEMP/affected-go-packages.txt"
+          cli=$(cd server && go list ./cmd/multica)
+          if [ ! -f "$affected" ] || grep -Fxq -e ALL -e "$cli" "$affected"; then
+            bash scripts/check-cli-compat.sh
+          fi
+
       - name: Verify Go test wrapper
         run: |
           bash scripts/test-go.test.sh
