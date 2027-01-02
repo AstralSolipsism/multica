@@ -104,10 +104,10 @@ func (a *wikiAgentRequest) settings() map[string]any {
 	}
 }
 
-func (a *wikiAgentRequest) turns(ctx context.Context, viewer, before pgtype.UUID, limit int32) ([]db.ListWikiAgentTurnsRow, error) {
+func (a *wikiAgentRequest) turns(ctx context.Context, viewer, before, checkInput pgtype.UUID, limit int32) ([]db.ListWikiAgentTurnsRow, error) {
 	return a.q.ListWikiAgentTurns(ctx, db.ListWikiAgentTurnsParams{
 		ChatSessionID: a.binding.ChatSessionID, Epoch: strconv.FormatInt(a.binding.BindingEpoch, 10),
-		OriginatorUserID: viewer, BeforeInput: before, MaxTurns: limit,
+		OriginatorUserID: viewer, BeforeInput: before, CheckInput: checkInput, MaxTurns: limit,
 	})
 }
 
@@ -139,7 +139,13 @@ func (h *Handler) getWikiAgent(w http.ResponseWriter, r *http.Request, a *wikiAg
 	out["permissions"] = p
 	c := a.binding
 	turns := []map[string]any{}
-	var viewer, before pgtype.UUID
+	var viewer, before, checkInput pgtype.UUID
+	if ref := r.URL.Query().Get("check_input"); ref != "" {
+		var ok bool
+		if checkInput, ok = parseUUIDOrBadRequest(w, ref, "check_input"); !ok {
+			return nil
+		}
+	}
 	if ref := r.URL.Query().Get("before"); ref != "" {
 		var ok bool
 		if before, ok = parseUUIDOrBadRequest(w, ref, "before"); !ok {
@@ -171,7 +177,7 @@ func (h *Handler) getWikiAgent(w http.ResponseWriter, r *http.Request, a *wikiAg
 		}
 	}
 	if c.WikiAgentID.Valid && viewer.Valid {
-		rows, err := a.turns(r.Context(), viewer, before, 40)
+		rows, err := a.turns(r.Context(), viewer, before, checkInput, 40)
 		if err != nil {
 			return err
 		}
@@ -701,7 +707,7 @@ func (h *Handler) askWikiAgent(w http.ResponseWriter, r *http.Request, a *wikiAg
 func (h *Handler) submitWikiTurn(w http.ResponseWriter, r *http.Request, a *wikiAgentRequest, t followup.WikiTurn, details string) error {
 	ctx := r.Context()
 	// A correction can overtake a queued, interrupted or unanswered request.
-	previous, err := a.turns(ctx, a.actor.id, pgtype.UUID{}, 10)
+	previous, err := a.turns(ctx, a.actor.id, pgtype.UUID{}, pgtype.UUID{}, 10)
 	if err != nil {
 		return err
 	}

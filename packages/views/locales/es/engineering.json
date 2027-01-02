@@ -653,6 +653,16 @@
     "saved": "Se aprobó {{page}}#{{section}}. Consulta las versiones de la cláusula en esa página.",
     "unavailable": "Datos de activación no disponibles"
   },
+  "wikiActivity": {
+    "title": "Investigación automática de la Wiki",
+    "revision": "Cambio de diseño",
+    "link": "Referencia rota",
+    "delivery": "Entrega vinculada",
+    "history": "Revisión de entregas anteriores",
+    "unknown": "Motivo desconocido",
+    "open": "Ver investigación",
+    "unavailable": "Investigación no disponible. Comprueba el acceso al proyecto y el responsable actual."
+  },
   "wikiAgent": {
     "name": "Agente de wiki",
     "title": "Consultar al agente de wiki",

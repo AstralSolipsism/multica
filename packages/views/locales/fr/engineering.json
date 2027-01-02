@@ -653,6 +653,16 @@
     "saved": "{{page}}#{{section}} approuvé. Consultez les versions de la clause sur cette page.",
     "unavailable": "Détails d’activation indisponibles"
   },
+  "wikiActivity": {
+    "title": "Enquête Wiki automatique",
+    "revision": "Modification de conception",
+    "link": "Référence invalide",
+    "delivery": "Livraison liée",
+    "history": "Revue des livraisons passées",
+    "unknown": "Déclencheur inconnu",
+    "open": "Voir l’enquête",
+    "unavailable": "Enquête indisponible. Vérifiez vos droits sur le projet et le responsable actuel."
+  },
   "wikiAgent": {
     "name": "Agent du wiki",
     "title": "Interroger l’agent du wiki",

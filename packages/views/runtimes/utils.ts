@@ -1069,6 +1069,7 @@ export interface TaskUsageSummary {
  */
 export function summarizeTaskUsage(
   usage: readonly Priceable[] | undefined,
+  pricing: "estimate" | "reported" = "estimate",
 ): TaskUsageSummary | null {
   if (!usage || usage.length === 0) return null;
 
@@ -1085,8 +1086,12 @@ export function summarizeTaskUsage(
     summary.output += slice.output_tokens;
     summary.cacheRead += slice.cache_read_tokens;
     summary.cacheWrite += slice.cache_write_tokens;
-    summary.cost += estimateCost(slice);
-    summary.cacheSavings += estimateCacheSavings(slice);
+    if (pricing === "reported") {
+      summary.cost += (slice.cost_usd_ticks ?? 0) / COST_USD_TICKS_PER_USD;
+    } else {
+      summary.cost += estimateCost(slice);
+      summary.cacheSavings += estimateCacheSavings(slice);
+    }
     if (slice.model && !models.includes(slice.model)) models.push(slice.model);
     if (slice.credits_micros != null) {
       const provider = slice.provider || "unknown";

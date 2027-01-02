@@ -653,6 +653,16 @@
     "saved": "{{page}}#{{section}} を承認しました。ページの条項の版で結果を確認できます。",
     "unavailable": "適用情報を取得できません"
   },
+  "wikiActivity": {
+    "title": "Wiki の自動調査",
+    "revision": "設計の変更",
+    "link": "無効な参照",
+    "delivery": "関連する成果物",
+    "history": "過去の成果物の確認",
+    "unknown": "トリガー不明",
+    "open": "調査を表示",
+    "unavailable": "この調査を表示できません。プロジェクトの権限と現在の管理担当者を確認してください。"
+  },
   "wikiAgent": {
     "name": "Wiki エージェント",
     "title": "Wiki エージェントに相談",

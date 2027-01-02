@@ -11,13 +11,15 @@ import { WorkspaceSlugProvider } from "@multica/core/paths";
 import { I18nProvider } from "@multica/core/i18n/react";
 import { signInForTest } from "../../../test/session";
 import enCommon from "../../../locales/en/common.json";
+import engineering from "../../../locales/en/engineering.json";
+import issues from "../../../locales/en/issues.json";
 import enAgents from "../../../locales/en/agents.json";
 import {
   NavigationProvider,
   type NavigationAdapter,
 } from "../../../navigation";
 
-const TEST_RESOURCES = { en: { common: enCommon, agents: enAgents } };
+const TEST_RESOURCES = { en: { common: enCommon, agents: enAgents, engineering, issues } };
 
 vi.mock("@multica/core/hooks", () => ({
   useWorkspaceId: () => "ws-1",
@@ -384,4 +386,29 @@ describe("AgentWorkSections failure label", () => {
     expect(label).not.toHaveClass("shrink-0");
     expect(await screen.findByText("Issue issue-1")).toBeInTheDocument();
   });
+});
+
+it("opens only automatic Wiki checks, without chat controls or inferred charges", async () => {
+  const check = { project_id: "shop", title: "Store", input_id: "input", reasons: ["revision"] };
+  const chat = { ...historyTask(1), chat_session_id: "private" };
+  snapshotRef.current = [{ ...chat, id: "live", status: "running", completed_at: null,
+    wiki_check: { ...check, input_id: "live" } }];
+  const failed = { ...chat, id: "failed", status: "failed", wiki_check: check,
+    usage: [{ provider: "openai", model: "gpt-4o", input_tokens: 100, output_tokens: 10, cache_read_tokens: 0, cache_write_tokens: 0 }] };
+  const previous = { ...failed, id: "old-attempt", wiki_check: { ...check, input_id: "live" } };
+  agentTasksRef.current = async () => ({
+    tasks: [chat, { ...historyTask(2), kind: "chat" }, previous, failed], nextCursor: null,
+  });
+  renderTab();
+  await screen.findByText("Failed");
+  expect(screen.getAllByRole("link").map(link => link.getAttribute("href"))).toEqual([
+    "/acme/projects/shop?tab=wiki&check_input=live", "/acme/projects/shop?tab=wiki&check_input=input",
+  ]);
+  const failedLink = screen.getByText("Failed").closest("a");
+  expect(failedLink).toHaveTextContent("Design changed");
+  expect(failedLink).toHaveTextContent("110 tokens");
+  expect(document.body.textContent).not.toContain("$");
+  expect(screen.queryByTestId("task-1")).toBeNull();
+  expect(screen.queryByTestId("task-2")).toBeNull();
+  expect(screen.queryByTestId("task-failed")).toBeNull();
 });

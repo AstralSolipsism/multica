@@ -454,3 +454,30 @@ it("shows a maintainer outside the reader's picker without exposing project cont
   expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
   expect(screen.queryByRole("listbox")).toBeNull();
 });
+
+it("shows failed check sources without presenting partial text as the conclusion", async () => {
+  const getWikiAgent = vi.fn().mockResolvedValue({ ...binding, turns: [{ ...investigation, status: "failed" }] });
+  setApiInstance({ getWikiAgent } as unknown as ApiClient);
+  renderWithI18n(<QueryClientProvider client={new QueryClient()}>
+    <WikiAgentPanel projectId="shop" records checkInput="input" />
+  </QueryClientProvider>);
+  await screen.findByText("Sources · rules#BR-4@v2 · delivery");
+  expect(screen.queryByText(investigation.answer)).toBeNull();
+});
+
+it("deep links to the requested automatic input even when an older server returns other turns", async () => {
+  const getWikiAgent = vi.fn().mockResolvedValue({ ...binding, turns: [question, investigation] });
+  setApiInstance({ getWikiAgent } as unknown as ApiClient);
+  const client = new QueryClient();
+  const panel = (input: string) => <QueryClientProvider client={client}>
+    <WikiAgentPanel projectId="shop" records checkInput={input} />
+  </QueryClientProvider>;
+  const view = renderWithI18n(panel("input"));
+  await screen.findByText(investigation.answer);
+  expect(getWikiAgent).toHaveBeenCalledWith("ws", "shop", expect.anything(), { checkInput: "input" });
+  expect(screen.queryByText(question.answer)).toBeNull();
+  view.rerender(panel("ask"));
+  await screen.findByRole("alert");
+  expect(screen.queryByText(investigation.answer)).toBeNull();
+  expect(screen.queryByText(question.answer)).toBeNull();
+});
