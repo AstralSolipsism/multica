@@ -26,16 +26,16 @@ vi.mock("@multica/core/permissions", async (load) => ({
 vi.mock("@multica/core/hooks", () => ({ useWorkspaceId: () => "ws" }));
 vi.mock("../../../common/actor-avatar", () => ({ ActorAvatar: () => null }));
 vi.mock("../../../modals/issue-picker-modal", () => ({
-  IssuePickerModal: ({ open, onSelect }: { open: boolean; onSelect: (item: object) => void }) =>
-    open ? <button onClick={() => onSelect({ id: "issue", identifier: "EX-4" })}>EX-4</button> : null,
+  IssuePickerModal: ({ open, onSelect, onOpenChange }: { open: boolean; onSelect: (item: object) => void; onOpenChange: (open: boolean) => void }) =>
+    open ? <button onClick={() => { onSelect({ id: "issue", identifier: "EX-4" }); onOpenChange(false); }}>EX-4</button> : null,
 }));
 
-it("pins the selected section and posts only the confirmed conclusion with its original sources", async () => {
+it.each([false, true])("pins the section and preserves the draft, target and sources across filters (check %s)", async check => {
   const askWikiAgent = vi.fn(async () => ({ task_id: "task" }));
   const createComment = vi.fn(async () => ({ id: "comment" }));
   const getWikiAgent = vi.fn(async () => ({
     wiki_agent_id: "agent", binding_epoch: 1, fact_sync_scope: [], turns: [{
-      id: "turn", question: "Private question", answer: "Full answer", status: "completed",
+      id: "turn", check, question: "Private question", answer: "Full answer", status: "completed",
       created_at: new Date().toISOString(), sources: ["rules#BR-4@v2", "shop.ledger"],
     }],
   }));
@@ -55,6 +55,19 @@ it("pins the selected section and posts only the confirmed conclusion with its o
   fireEvent.change(screen.getByLabelText("Conclusion"), { target: { value: "Only this" } });
   fireEvent.click(screen.getByRole("button", { name: "Choose project issue" }));
   fireEvent.click(screen.getByRole("button", { name: "EX-4" }));
+  const select = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
+  const expectDraft = () => {
+    expect(screen.getByLabelText("Conclusion")).toHaveValue("Only this");
+    expect(screen.getByRole("button", { name: "EX-4" })).toBeVisible();
+    expect(screen.getByText("Sources · rules#BR-4@v2 · shop.ledger")).toBeVisible();
+  };
+  select(check ? "Automatic checks" : "My questions");
+  expectDraft();
+  select(check ? "My questions" : "Automatic checks");
+  expect(screen.queryByLabelText("Conclusion")).toBeNull();
+  select("All");
+  expectDraft();
+  expect(askWikiAgent).toHaveBeenCalledOnce();
   expect(createComment).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole("button", { name: "Post comment" }));
   await waitFor(() => expect(createComment).toHaveBeenCalledOnce());

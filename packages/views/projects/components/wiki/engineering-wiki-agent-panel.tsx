@@ -53,12 +53,13 @@ export function WikiAgentPanel({ compact, ...props }: Props & { compact?: boolea
   </Sheet>;
 }
 
-function Conclusion({ projectId, turn }: { projectId?: string; turn: WikiTurn }) {
+function ConversationTurn({ projectId, turn, visible }: { projectId?: string; turn: WikiTurn; visible: boolean }) {
   const { t } = useT("engineering");
   const [draft, setDraft] = useState<string>();
   const [picking, setPicking] = useState(false);
   const [target, setTarget] = useState<Issue>();
   const comment = useCreateComment(target?.id ?? "");
+  if (!visible) return null;
   const sources = t(($) => $.wikiAgent.sources) + " · " + turn.sources.join(" · ");
   function reset() {
     setDraft(undefined);
@@ -71,7 +72,12 @@ function Conclusion({ projectId, turn }: { projectId?: string; turn: WikiTurn })
       toast.success(t(($) => $.wikiAgent.posted, { issue: target.identifier }));
     }, () => toast.error(t(($) => $.wikiAgent.error)));
   }
-  return <>
+  return <article className="space-y-3">
+    {!turn.check && <p className="ml-auto w-fit max-w-[90%] rounded-lg bg-muted px-3 py-2 whitespace-pre-wrap">{turn.question}</p>}
+    <div className="flex flex-wrap items-center gap-2 text-caption font-medium">
+      <MessageSquare className="size-4" />{t(($) => turn.check ? $.wikiAgent.check : $.wikiAgent.name)}
+      <WikiTurnMeta turn={turn} />
+    </div>
     {draft === undefined ? <p className="whitespace-pre-wrap leading-relaxed">{turn.answer}</p> :
       <Textarea aria-label={t(($) => $.wikiAgent.conclusion)} className="max-h-56" value={draft} onChange={e => setDraft(e.target.value)} />}
     <p className="text-caption text-muted-foreground">{sources}</p>
@@ -84,7 +90,7 @@ function Conclusion({ projectId, turn }: { projectId?: string; turn: WikiTurn })
       <IssuePickerModal open={picking} onOpenChange={setPicking} title={t(($) => $.wikiAgent.choose)} description={sources}
         excludeIds={[]} isSelectable={issue => issue.project_id === projectId} onSelect={setTarget} />
     </> : projectId && turn.answer.trim() && turn.status === "completed" && <Button size="xs" variant="outline" onClick={() => setDraft(turn.answer)}>{t(($) => $.wikiAgent.share)}</Button>}
-  </>;
+  </article>;
 }
 
 function Proposal({ wsId, projectId, proposal: p, canDecide, decide }: {
@@ -238,7 +244,7 @@ function Conversation({ projectId, request, initialQuestion, records }: Props) {
     messages: turns.filter(turn => turn.check || turn.sources[0] === "project:" + projectId), leads: [],
   };
   const checks = !!data.wiki_agent_id && filter === "checks";
-  const visible = messages.filter(turn => filter === "all" || (checks ? turn.check : !turn.check));
+  const matches = (turn: WikiTurn) => filter === "all" || turn.check === checks;
   const pending = (proposals.data ?? []).filter(p => p.status === "pending");
   return <>
     <div className="shrink-0 space-y-2 border-b px-4 py-2 text-caption">
@@ -266,18 +272,12 @@ function Conversation({ projectId, request, initialQuestion, records }: Props) {
         preview={input => <Suspense fallback={<Skeleton className="h-7" />}>
           <ImpactPreview projectId={projectId} request={input} />
         </Suspense>} /></div>}
-      <div key={filter} className={`flex shrink-0 gap-6 text-body wrap-anywhere animate-in fade-in-0 duration-150 ease-ui-out motion-reduce:animate-none ${checks ? "flex-col" : "flex-col-reverse"}`} role="log">
-        {data.wiki_agent_id && !visible.length && (checks || !leads.length) && <p className="text-caption text-muted-foreground">
+      <div className={`flex shrink-0 gap-6 text-body wrap-anywhere animate-in fade-in-0 duration-150 ease-ui-out motion-reduce:animate-none ${checks ? "flex-col" : "flex-col-reverse"}`} role="log">
+        {data.wiki_agent_id && !messages.some(matches) && (checks || !leads.length) && <p className="text-caption text-muted-foreground">
           {t(($) => checks ? $.wikiAgent.noChecks : $.wikiAgent.empty)}
         </p>}
-        {visible.map(turn => <article key={turn.id} className="space-y-3">
-          {!turn.check && <p className="ml-auto w-fit max-w-[90%] rounded-lg bg-muted px-3 py-2 whitespace-pre-wrap">{turn.question}</p>}
-          <div className="flex flex-wrap items-center gap-2 text-caption font-medium">
-            <MessageSquare className="size-4" />{t(($) => turn.check ? $.wikiAgent.check : $.wikiAgent.name)}
-            <WikiTurnMeta turn={turn} />
-          </div>
-          <Conclusion projectId={request ? projectId : undefined} turn={turn} />
-        </article>)}
+        {messages.map(turn => <ConversationTurn key={turn.id} projectId={request ? projectId : undefined}
+          turn={turn} visible={matches(turn)} />)}
         {data.wiki_agent_id && more && <div className="space-y-1 text-center text-caption">
           {history.isError && <p role="alert">{t(($) => $.wikiAgent.error)}</p>}
           <Button type="button" variant="outline" size="xs" disabled={history.isFetching} aria-busy={history.isFetching}
