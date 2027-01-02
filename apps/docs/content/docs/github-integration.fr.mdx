@@ -140,6 +140,12 @@ La matrice de traçabilité et la vérification de livraison indiquent les sourc
 
 Les nouveaux avis QA conservent la justification de l’habilitation au moment de la signature. Un changement de responsable ne concerne que les signatures à venir. Les anciens avis sans cette information restent soumis au workflow actuel.
 
+Avant la revue, exécutez `multica issue verdict list <issue-id> --output json`. Pour enregistrer votre avis, indiquez les valeurs examinées avec `--pr`, `--head-sha`, `--base-sha` et `--contract-snapshot-sha256`. Si l’empreinte est vide, utilisez `--contract-snapshot-sha256=""`. Si la comparaison ou le contrat a changé, réexaminez le périmètre concerné.
+
+Relisez la liste après l’enregistrement. Si vous obtenez `verdict_outcome_unknown`, comparez le signataire, l’étape, l’avis, les versions, les chemins et les preuves des nouvelles entrées avec votre envoi. Ne réessayez qu’après avoir confirmé l’absence d’enregistrement. Un avis enregistré peut déjà être obsolète. Vérifiez `latest`, `validity` et `source_mismatch`.
+
+Épingler ou résoudre un commentaire préserve la preuve signée. Toute modification du texte exige une nouvelle confirmation.
+
 Le responsable QA désigné ou un décideur du projet peut demander une nouvelle vérification de fichiers précis. Relevez l’identifiant de la demande avec `multica issue verdict list <issue-id>`. La validation QA indépendante doit citer la demande et couvrir tous les chemins indiqués. Répétez `--reviewed-path` pour chaque fichier. Chaque demande est suivie séparément de l’avis QA général.
 
 ```sh

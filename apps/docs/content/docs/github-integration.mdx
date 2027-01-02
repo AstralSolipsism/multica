@@ -140,6 +140,12 @@ The traceability matrix and release check show the sources for each PR. A genera
 
 New QA verdicts keep the signing authority recorded at the time. Changing the assignee only changes who can sign next. Older records without that information still use the current workflow.
 
+Before reviewing, run `multica issue verdict list <issue-id> --output json`. When you record your verdict, pass the reviewed `--pr`, `--head-sha`, `--base-sha` and `--contract-snapshot-sha256` from that snapshot. Use `--contract-snapshot-sha256=""` for an empty digest. If the comparison or contract changed, review the affected scope again.
+
+After recording, read the list again. If you see `verdict_outcome_unknown`, compare the new entries with the signer, stage, decision, versions, paths and evidence you submitted. Retry only after confirming the write did not commit. A matching entry may already be stale. Check `latest`, `validity` and `source_mismatch`.
+
+Pinning or resolving a comment preserves its signed evidence. Editing the comment requires renewed confirmation.
+
 The designated QA reviewer or a project decision-maker can request another check for specific files. Use the request ID from `multica issue verdict list <issue-id>`. An independent QA approval must reference that request and cover every requested path. Repeat `--reviewed-path` for multiple files. Each request is tracked separately from the general QA verdict.
 
 ```sh

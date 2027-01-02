@@ -15,7 +15,7 @@ import (
 func newLabrastroBaselineCommentCmd() *cobra.Command {
 	group := &cobra.Command{Use: "comment", Short: "Discuss wiki passages; only explicit @agent or @squad mentions wake agents"}
 	for _, action := range []string{"list", "show", "create", "bind", "reply", "edit", "delete", "resolve", "reopen"} {
-		cmd := &cobra.Command{Use: action + " <project-id>", Args: cobra.ExactArgs(1), RunE: runLabrastroBaselineComment}
+		cmd := &cobra.Command{Use: action + " <project-id>", Args: cobra.ExactArgs(1), PreRunE: validateTextOutput, RunE: runLabrastroBaselineComment}
 		cmd.Flags().String("output", "text", "Output format: text or json")
 		switch action {
 		case "list", "create":
@@ -58,9 +58,6 @@ func newLabrastroBaselineCommentCmd() *cobra.Command {
 
 func runLabrastroBaselineComment(cmd *cobra.Command, args []string) error {
 	action := cmd.Name()
-	if !contains([]string{"text", "json"}, mustString(cmd, "output")) {
-		return baselineFailure(2, "unsupported --output format")
-	}
 	if action == "list" && !contains([]string{"open", "resolved", "all"}, mustString(cmd, "state")) {
 		return baselineFailure(2, "--state must be open, resolved or all")
 	}

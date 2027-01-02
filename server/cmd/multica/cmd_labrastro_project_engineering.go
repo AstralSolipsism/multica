@@ -73,6 +73,13 @@ func newLabrastroProjectEngineeringCmd() *cobra.Command {
 	return cmd
 }
 
+func validateTextOutput(cmd *cobra.Command, _ []string) error {
+	if !contains([]string{"text", "json"}, mustString(cmd, "output")) {
+		return baselineFailure(2, "unsupported --output format")
+	}
+	return nil
+}
+
 func engineeringOutputFormat(cmd *cobra.Command) (string, error) {
 	output := mustString(cmd, "output")
 	if output != "text" && output != "table" && output != "json" {

@@ -24,7 +24,7 @@ func init() {
 func newBoundaryCheckCmd() *cobra.Command {
 	root := &cobra.Command{Use: "boundary-check", Short: "Compare new dependencies with a Wiki C4 model"}
 	for _, action := range []string{"run", "get"} {
-		c := &cobra.Command{Use: action + " <issue-id>", Args: cobra.ExactArgs(1), RunE: runBoundaryCheck}
+		c := &cobra.Command{Use: action + " <issue-id>", Args: cobra.ExactArgs(1), PreRunE: validateTextOutput, RunE: runBoundaryCheck}
 		c.Flags().String("pr", "", "Linked pull request ID or number")
 		c.Flags().String("c4-revision", "", "Wiki revision number or UUID (default: bound target or effective model)")
 		c.Flags().String("head-sha", "", "Patch head commit")

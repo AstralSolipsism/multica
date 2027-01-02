@@ -12,6 +12,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/multica-ai/multica/server/internal/engineering"
 	"github.com/multica-ai/multica/server/internal/engineering/boundaries"
 	"github.com/multica-ai/multica/server/internal/engineering/c4"
 	"github.com/multica-ai/multica/server/internal/engineering/clauses"
@@ -113,8 +114,6 @@ type verdictList struct {
 	Items             []verdictItem  `json:"items"`
 	Restricted        int            `json:"restricted_cross_project_count"`
 }
-
-var reviewStages = []string{"admission", "primary_review", "re_review", "qa"}
 
 type reviewWorkflow struct {
 	def     *issueworkflow.Definition
@@ -368,15 +367,12 @@ func (h *Handler) recordReviewVerdict(r *http.Request, issue db.Issue, req verdi
 	if err != nil {
 		return item, err
 	}
-	if !slices.Contains(reviewStages, req.Stage) || !slices.Contains([]string{"approved", "changes_requested", "exempted", "blocked"}, req.Verdict) {
-		return item, baselineError(422, "invalid_review_verdict")
+	decision := engineering.ReviewDecision{
+		Stage: req.Stage, Verdict: req.Verdict, RequestRecheck: req.RequestRecheck, AnswerRecheck: req.RecheckOf.Valid,
+		HasReason: strings.TrimSpace(req.Summary) != "" || len(req.Evidence) > 0, TestPassed: len(req.TestPassed) > 0,
 	}
-	if req.RequestRecheck && (!request || strings.TrimSpace(req.Summary) == "" && len(req.Evidence) == 0) ||
-		req.RecheckOf.Valid && (req.Stage != "qa" || req.Verdict != "approved") {
-		return item, baselineError(422, "invalid_qa_recheck")
-	}
-	if len(req.TestPassed) > 0 && (req.Stage == "admission" || req.Verdict != "approved") {
-		return item, baselineError(422, "invalid_review_evidence")
+	if code := decision.InvalidCode(); code != "" {
+		return item, baselineError(422, code)
 	}
 	paths, err := util.NormalizeSparsePaths(req.Paths)
 	if err != nil || len(paths) == 0 {
@@ -576,7 +572,7 @@ func (refs reviewReferences) resolve(ctx context.Context, q *db.Queries, ws pgty
 	}
 	for _, row := range rows {
 		for _, e := range refs[reviewRef{row.IssueID, row.ID}] {
-			e.Unavailable = e.Revision != row.Revision
+			e.Unavailable = e.Revision < row.UnchangedSince || e.Revision > row.Revision
 		}
 	}
 	return rows, nil
@@ -607,7 +603,7 @@ func (view verdictContext) assessVerdicts(ctx context.Context, q *db.Queries, hi
 			Patch: releasegate.Patch{Head: row.HeadSha, Base: row.BaseSha}, ID: row.ID, Kind: row.Kind, Number: row.PrNumber,
 			State: row.State, Repository: boundaryRepository(row.InstanceUrl, row.RepoOwner, row.RepoName), Validity: map[string]string{},
 		}
-		for _, stage := range reviewStages {
+		for _, stage := range engineering.ReviewStages() {
 			p.Validity[stage] = "missing"
 		}
 		var findings []boundaries.Finding

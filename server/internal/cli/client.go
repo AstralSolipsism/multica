@@ -571,8 +571,7 @@ func (c *APIClient) PostJSONRaw(ctx context.Context, path string, body any) ([]b
 	req.Header.Set("Content-Type", "application/json")
 	c.setHeaders(req)
 
-	resp, err := c.HTTPClient.Do(req)
-	err = wrapTransport(req, err)
+	resp, err := doAPIRequest(c.HTTPClient, req)
 	if err != nil {
 		return nil, nil, err
 	}

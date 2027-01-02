@@ -730,7 +730,7 @@ WITH RECURSIVE scoped AS (
     WHERE s.priority = 0 OR (s.priority IS NOT NULL AND r.id IS NULL)
     ORDER BY s.issue_id, s.priority, s.created_at DESC, s.id DESC
 )
-SELECT c.id, c.issue_id, c.author_type, c.author_id, c.content, c.type, c.created_at, c.updated_at, c.parent_id, c.workspace_id, c.resolved_at, c.resolved_by_type, c.resolved_by_id, c.source_task_id, c.quick_action_id, c.via_plugin_id, c.revision, c.recovery_settled_at, c.deleted_at, c.suppressed_agent_ids, c.pinned_at, c.pinned_by_type, c.pinned_by_id, c.actor_source, c.actor_source_label, c.question, c.question_answer, c.question_answered_at, c.question_answer_comment_id, c.reply_actions, picked.priority::int AS priority
+SELECT c.id, c.issue_id, c.author_type, c.author_id, c.content, c.type, c.created_at, c.updated_at, c.parent_id, c.workspace_id, c.resolved_at, c.resolved_by_type, c.resolved_by_id, c.source_task_id, c.quick_action_id, c.via_plugin_id, c.revision, c.recovery_settled_at, c.deleted_at, c.suppressed_agent_ids, c.pinned_at, c.pinned_by_type, c.pinned_by_id, c.actor_source, c.actor_source_label, c.question, c.question_answer, c.question_answered_at, c.question_answer_comment_id, c.reply_actions, c.review_unchanged_since, picked.priority::int AS priority
 FROM picked JOIN comment c ON c.id = picked.id
 `
 
@@ -792,6 +792,7 @@ func (q *Queries) LabrastroEngineeringPendingComments(ctx context.Context, arg L
 			&i.Comment.QuestionAnsweredAt,
 			&i.Comment.QuestionAnswerCommentID,
 			&i.Comment.ReplyActions,
+			&i.Comment.ReviewUnchangedSince,
 			&i.Priority,
 		); err != nil {
 			return nil, err

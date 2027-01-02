@@ -140,6 +140,12 @@ PR 是怎麼關聯上的，不影響結果：標題、分支名和正文裡的 `
 
 新 QA 結論會記錄簽署時的資格依據。更換負責人只影響日後誰能簽署。缺少這項依據的舊紀錄仍依目前的工作流程檢查。
 
+審閱前執行 `multica issue verdict list <issue-id> --output json`。登記時用 `--pr`、`--head-sha`、`--base-sha` 和 `--contract-snapshot-sha256` 指明審閱的 PR、提交版本和契約摘要。摘要為空時傳入 `--contract-snapshot-sha256=""`。提交版本或契約變更後，請重新核對受影響的範圍。
+
+登記後再次查詢。遇到 `verdict_outcome_unknown` 時，比對新增紀錄的簽署人、階段、結論、版本、路徑和證據，只有確認未寫入才能重試。已寫入的結論也可能過期，請核對 `latest`、`validity` 和 `source_mismatch`。
+
+置頂或折疊留言時保留原有的測試確認。編輯內文後需要重新確認。
+
 指定的 QA 或專案決策者可要求重新檢查特定檔案。使用 `multica issue verdict list <issue-id>` 查詢要求 ID。獨立 QA 核准時須引用該要求並涵蓋所有指定路徑。多個檔案可重複使用 `--reviewed-path`。每次複查與整體驗收分開記錄。
 
 ```sh
