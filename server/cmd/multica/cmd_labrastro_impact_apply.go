@@ -15,6 +15,8 @@ func newImpactApplyCmd() *cobra.Command {
 		Short: "Apply selected actions from a saved Wiki impact preview",
 		Long: `Copy source_revision_id, basis_revision_id and only the selected actions from impact-preview --output json into a JSON object. Set title on a create_gap_issue action to customize the issue title.
 
+For a project decider's explicit instruction to the Wiki Agent, include decision_input_id from the current project conversation. Approval alone does not request follow-up.
+
 results lists applied and replayed actions with their issue identifiers and any comment IDs.
 skipped_actions identifies each omission by its zero-based action_index. An inapplicable selection is no longer available.
 For an undelivered reminder (no_thread), start or reopen a discussion on the indicated issue. Review the same preview and resubmit only that action with the original revision IDs. Reusing a recorded key never sends another reminder.`,

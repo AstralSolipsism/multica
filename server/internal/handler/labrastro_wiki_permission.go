@@ -44,7 +44,7 @@ func (a *wikiAgentRequest) permissions(ctx context.Context) (wikiPermissions, er
 // A grant can be used in the same utterance. Other in-flight turns cannot
 // acquire rights from a later grant, even after a revoke/grant cycle.
 func (p wikiPermissions) checkTurn(task db.AgentTaskQueue, t followup.WikiTurn) error {
-	if t.Check || t.Proposal != nil {
+	if !t.ProjectConversation || t.Stopped || t.Check || t.Proposal != nil {
 		return baselineError(403, "wiki_agent_proposal_required")
 	}
 	if p.Revision != t.PermissionRevision && p.last.InputID != task.ChatInputTaskID {
@@ -81,7 +81,7 @@ func (h *Handler) setWikiPermissions(w http.ResponseWriter, r *http.Request, a *
 		if err != nil {
 			return err
 		}
-		if !t.ProjectConversation || p.checkTurn(task, t) != nil || task.ChatInputTaskID != req.Input {
+		if p.checkTurn(task, t) != nil || task.ChatInputTaskID != req.Input {
 			return baselineError(403, "invalid_permission_source")
 		}
 		member, err = a.instructionMember(ctx, task, req.Input)
