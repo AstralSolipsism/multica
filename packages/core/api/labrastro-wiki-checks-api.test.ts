@@ -2,7 +2,7 @@
 import { QueryClient } from "@tanstack/react-query";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiClient } from "./client";
-import { dropRevokedWikiChecks, workspaceWikiChecksKey } from "../projects/wiki-checks-queries";
+import { dropRevokedWikiChecks, workspaceWikiChecksKey, workspaceWikiChecksOptions } from "../projects/wiki-checks-queries";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -109,5 +109,42 @@ describe("listWorkspaceWikiChecks", () => {
         body: expect.objectContaining({ code: "response_unreadable" }),
       });
     }
+  });
+
+  it("polls at 2s only for non-terminal latest_check statuses and 15s when check_task_id is retained on terminal/empty rows", () => {
+    const opts = workspaceWikiChecksOptions("ws-1", "u-1");
+    const interval = opts.refetchInterval as (query: { state: { data?: { items: unknown[] } } }) => number | false;
+    const makeItem = (status: string | null, checkTaskId: string | null) => ({
+      project_id: "p1",
+      project_title: "P1",
+      wiki_agent_id: "a1",
+      binding_epoch: 1,
+      checkin_enabled: false,
+      checkin_interval_seconds: 14400,
+      check_task_id: checkTaskId,
+      failures: 0,
+      needs_attention: false,
+      can_manage: false,
+      latest_check: status
+        ? {
+            task_id: "t1",
+            input_id: "i1",
+            status,
+            attempt: 1,
+            created_at: "2027-01-02T08:00:00Z",
+            sources: ["rules#BR-1@v1"],
+            conclusion: "",
+          }
+        : null,
+    });
+
+    expect(interval({ state: { data: undefined } })).toBe(false);
+    expect(interval({ state: { data: { items: [] } } })).toBe(false);
+    expect(interval({ state: { data: { items: [makeItem("running", "task-1")] } } })).toBe(2000);
+    expect(interval({ state: { data: { items: [makeItem("queued", null)] } } })).toBe(2000);
+    expect(interval({ state: { data: { items: [makeItem("completed", "task-1")] } } })).toBe(15000);
+    expect(interval({ state: { data: { items: [makeItem("failed", "task-1")] } } })).toBe(15000);
+    expect(interval({ state: { data: { items: [makeItem("cancelled", "task-1")] } } })).toBe(15000);
+    expect(interval({ state: { data: { items: [makeItem(null, "task-1")] } } })).toBe(15000);
   });
 });

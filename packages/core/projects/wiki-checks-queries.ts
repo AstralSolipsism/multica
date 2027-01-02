@@ -26,7 +26,6 @@ export function workspaceWikiChecksOptions(wsId: string, viewer?: string) {
       const items = q.state.data?.items;
       if (!items || items.length === 0) return false;
       const hasActive = items.some((item) => {
-        if (item.check_task_id) return true;
         const status = item.latest_check?.status;
         return Boolean(status && !TERMINAL_WIKI_CHECK_STATUSES.has(status));
       });
