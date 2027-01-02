@@ -3,19 +3,23 @@
 import { createContext, useContext, useState, useSyncExternalStore, type ReactNode } from "react";
 import { hashKey, useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
+import { errorCode } from "@multica/core/api";
 import { useAuthStore } from "@multica/core/auth";
 import { useWikiAgentActions } from "@multica/core/projects/mutations";
-import { wikiAgentOptions, type WikiAgent, type WikiTurn } from "@multica/core/projects/queries";
+import { wikiAgentOptions, type WikiAgent, type WikiSettings, type WikiTurn } from "@multica/core/projects/queries";
 import type { Project } from "@multica/core/types";
 import { useActorName } from "@multica/core/workspace/hooks";
+import {
+  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
+  AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
+} from "@multica/ui/components/ui/alert-dialog";
 import { Button } from "@multica/ui/components/ui/button";
 import { Input } from "@multica/ui/components/ui/input";
 import { Skeleton } from "@multica/ui/components/ui/skeleton";
 import { useLocale, useT, useTimeAgo } from "../../../i18n";
-import { PanelDisclosure } from "../../../layout/panel-nav";
-import { LeadAgentLoadError, LeadAgentSelectorList, useProjectLeadAgents } from "../lead-agent-selector-list";
+import { ProjectAgentPicker } from "../lead-agent-selector-list";
 
-type WikiProject = Pick<Project, "id" | "workspace_id" | "visibility" | "archived_at">;
+type WikiProject = Pick<Project, "id" | "workspace_id" | "title" | "visibility" | "archived_at">;
 type WikiSettingsHost = { project: WikiProject; open: () => void; records?: ReactNode };
 export const WikiSettingsContext = createContext<WikiSettingsHost | null>(null);
 const intervals = [0, 1800, 3600, 14400, 86400] as const;
@@ -37,8 +41,8 @@ function MaintainerName({ id }: { id: string }) {
   return <span className="min-w-0 truncate font-medium" title={name}>{name}</span>;
 }
 
-export function WikiMaintainerSummary({ data, projectId, settings, records, children }: {
-  data: WikiAgent; projectId: string; settings?: boolean; records?: boolean; children?: ReactNode;
+export function WikiMaintainerSummary({ data, projectId, settings, records, picker, children }: {
+  data: WikiAgent; projectId: string; settings?: boolean; records?: boolean; picker?: ReactNode; children?: ReactNode;
 }) {
   const { t } = useT("engineering");
   const host = useContext(WikiSettingsContext);
@@ -47,7 +51,7 @@ export function WikiMaintainerSummary({ data, projectId, settings, records, chil
   return <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-caption">
     <div className="flex min-w-0 items-center gap-3">
       {settings ? <h2 className="shrink-0 text-label font-medium">{title}</h2> : <span className="shrink-0 text-muted-foreground">{title}</span>}
-      {data.wiki_agent_id ? <MaintainerName id={data.wiki_agent_id} /> : <span>{t(($) => $.wikiAgent.unbound)}</span>}
+      {picker ?? (data.wiki_agent_id ? <MaintainerName id={data.wiki_agent_id} /> : <span>{t(($) => $.wikiAgent.unbound)}</span>)}
     </div>
     {active && <div className="ml-auto flex items-center gap-2">
       {data.wiki_agent_id && children}
@@ -80,13 +84,18 @@ function Binding({ host, settings, children }: {
     <Button size="xs" variant="outline" onClick={() => void config.refetch()}>{t(($) => $.actions.retry)}</Button>
   </div>;
   if (!data) return <Skeleton aria-busy="true" aria-label={title} className="h-6 w-40" />;
-  const editable = data.can_manage && !project.archived_at;
-  return <>
-    <WikiMaintainerSummary data={data} projectId={project.id} settings={settings}>{children ?? records}</WikiMaintainerSummary>
+  const details = <>
     {settings && <p className="text-muted-foreground">{t(($) => $.wikiAgent.checkScope)}</p>}
     {!children && data.wiki_agent_id && !project.archived_at && <CheckActivity data={data} settings={settings} />}
-    {settings && editable &&
-      <Editor key={JSON.stringify([project.id, viewer, data.binding_epoch])} project={project} data={data} />}
+  </>;
+  if (settings && data.can_manage && !project.archived_at) {
+    return <Editor key={JSON.stringify([project.id, viewer, data.binding_epoch])} project={project} data={data} records={records}>
+      {details}
+    </Editor>;
+  }
+  return <>
+    <WikiMaintainerSummary data={data} projectId={project.id} settings={settings}>{children ?? records}</WikiMaintainerSummary>
+    {details}
   </>;
 }
 
@@ -139,62 +148,108 @@ function CheckActivity({ data, settings }: { data: WikiAgent; settings?: boolean
   </div>;
 }
 
-function Editor({ project, data }: { project: WikiProject; data: WikiAgent }) {
+function Editor({ project, data, records, children }: {
+  project: WikiProject; data: WikiAgent; records?: ReactNode; children: ReactNode;
+}) {
   const { t } = useT("engineering");
   const { t: projects } = useT("projects");
-  const wsId = project.workspace_id;
-  const { configure } = useWikiAgentActions(wsId, project.id);
-  const { options, isPending, isLoading, retryLoad, onlyOutsideProject } = useProjectLeadAgents(wsId, project);
-  const [agent, setAgent] = useState(data.wiki_agent_id);
-  const [scope, setScope] = useState(data.fact_sync_scope.join(", "));
-  const [interval, setCadence] = useState(data.checkin_enabled ? data.checkin_interval_seconds : 0);
+  const { getActorName, isActorLoading } = useActorName();
+  const { configure } = useWikiAgentActions(project.workspace_id, project.id);
+  const [target, setTarget] = useState<string | null>(null);
+  const [confirming, setConfirming] = useState(false);
+  const [draftScope, setScope] = useState<string>();
+  const [cadence, setCadence] = useState<number>();
+  const current = data.wiki_agent_id ? { id: data.wiki_agent_id, name: getActorName("agent", data.wiki_agent_id) } : undefined;
   const scopeExample = "rules#BR-4, API-*";
-  const removing = !agent && !!data.wiki_agent_id;
+  const savedScope = data.fact_sync_scope.join(", ");
+  const savedCadence = data.checkin_enabled ? data.checkin_interval_seconds : 0;
+  const scope = draftScope ?? savedScope;
+  const interval = cadence ?? savedCadence;
+  const dirty = scope !== savedScope || interval !== savedCadence;
+  const pending = configure.isPending;
 
-  function select(id: string | null) {
-    setAgent(id);
-    const current = id === data.wiki_agent_id;
-    setScope(current ? data.fact_sync_scope.join(", ") : "");
-    setCadence(current && data.checkin_enabled ? data.checkin_interval_seconds : 0);
+  function reset() {
+    setScope(undefined);
+    setCadence(undefined);
   }
 
-  function save() {
-    void configure.mutateAsync({
-      wiki_agent_id: agent, fact_sync_scope: scope.split(",").map(s => s.trim()).filter(Boolean),
-      checkin_enabled: interval > 0, checkin_interval_seconds: interval || data.checkin_interval_seconds,
-    }).then(() => toast.success(t(($) => $.messages.configSaved)), () => toast.error(t(($) => $.wikiAgent.error)));
+  function confirm(id: string | null) {
+    setTarget(id);
+    setConfirming(true);
   }
 
-  return <fieldset className="min-w-0 space-y-3" disabled={configure.isPending}>
-    <p className="text-muted-foreground">{t(($) => $.wikiAgent.projectScope)}</p>
-    {retryLoad ? <LeadAgentLoadError onRetry={retryLoad} /> : isPending || isLoading ? <Skeleton className="h-16" aria-busy="true" /> :
-      <div className="rounded-md border">
-        <LeadAgentSelectorList wsId={wsId} options={options} selectedId={agent} onSelect={select} listMaxHeightClassName="max-h-40"
-          listLabel={t(($) => $.wikiAgent.maintainer)} recentLeads={false}
-          emptyHint={projects(($) => onlyOutsideProject ? $.workbench.lead_chooser_none_in_project : $.workbench.lead_chooser_no_agents)} />
-      </div>}
-    <PanelDisclosure open={!!agent}>
-      <div className="space-y-3">
-        <label className="block space-y-1">
-          <span>{t(($) => $.wikiAgent.scope)}</span>
-          <Input value={scope} onChange={e => setScope(e.target.value)} placeholder={scopeExample} />
-        </label>
-        <div className="flex flex-wrap items-center gap-1" role="group" aria-label={t(($) => $.wikiAgent.history)}>
-          {t(($) => $.wikiAgent.history)}
+  function save(changes: Omit<WikiSettings, "binding_epoch">) {
+    setConfirming(false);
+    void configure.mutateAsync({ binding_epoch: data.binding_epoch, ...changes }).then(() => {
+      reset();
+      toast.success(t(($) => $.messages.configSaved));
+    }, error => toast.error(t(($) => errorCode(error) === "wiki_settings_conflict" ? $.wikiAgent.conflict : $.wikiAgent.error)));
+  }
+
+  // An untouched scope must round-trip on the server, including legacy entries.
+  function saveSettings() {
+    const changes: Omit<WikiSettings, "binding_epoch"> = {};
+    if (scope !== savedScope) {
+      changes.fact_sync_scope = scope.split(",").map(s => s.trim()).filter(Boolean);
+    }
+    if ((interval > 0) !== data.checkin_enabled) changes.checkin_enabled = interval > 0;
+    if (interval && interval !== savedCadence) changes.checkin_interval_seconds = interval;
+    save(changes);
+  }
+
+  const action = t(($) => current ? $.wikiAgent.change : $.wikiAgent.assign);
+  const picker = current && isActorLoading("agent") ? <Skeleton className="h-6 w-24" aria-busy="true" /> :
+    <ProjectAgentPicker
+      wsId={project.workspace_id} project={project} current={current} disabled={pending}
+      label={action} hint={t(($) => $.wikiAgent.projectScope)} listLabel={t(($) => $.wikiAgent.maintainer)}
+      onSelect={confirm}
+    />;
+
+  return <>
+    <WikiMaintainerSummary data={data} projectId={project.id} settings picker={picker}>{records}</WikiMaintainerSummary>
+    {children}
+    {current && <fieldset className="min-w-0 space-y-3" disabled={pending}>
+      <label className="block space-y-1">
+        <span>{t(($) => $.wikiAgent.scope)}</span>
+        <Input value={scope} placeholder={scopeExample}
+          onChange={e => setScope(e.target.value === savedScope ? undefined : e.target.value)} />
+      </label>
+      <div className="flex flex-wrap items-center gap-1" role="group" aria-label={t(($) => $.wikiAgent.history)}>
+        {t(($) => $.wikiAgent.history)}
+        <div className="flex flex-wrap gap-1">
           {intervals.map(n =>
-            <Button size="xs" key={n} variant={interval === n ? "secondary" : "ghost"} aria-pressed={interval === n} onClick={() => setCadence(n)}>
+            <Button size="xs" key={n} variant={interval === n ? "secondary" : "ghost"} aria-pressed={interval === n}
+              onClick={() => setCadence(n === savedCadence ? undefined : n)}>
               {n ? projects(($) => $.wakeup.intervals[n]) : t(($) => $.wikiAgent.off)}
             </Button>)}
         </div>
       </div>
-    </PanelDisclosure>
-    <div className="flex flex-wrap items-center justify-end gap-2">
-      {data.wiki_agent_id && !removing &&
-        <Button className="mr-auto" variant="ghost" size="xs" onClick={() => select(null)}>{t(($) => $.wikiAgent.remove)}</Button>}
-      {data.wiki_agent_id && <Button variant="outline" size="xs" onClick={() => select(data.wiki_agent_id)}>{t(($) => $.actions.cancel)}</Button>}
-      <Button size="xs" variant={removing ? "destructive" : "default"} disabled={configure.isPending || (!agent && !removing)} onClick={save}>
-        {removing ? t(($) => $.wikiAgent.confirmRemove) : t(($) => $.actions.save)}
-      </Button>
-    </div>
-  </fieldset>;
+      <div className="flex flex-wrap items-center justify-end gap-2">
+        <Button className="mr-auto" variant="ghost" size="xs" onClick={() => confirm(null)}>{t(($) => $.wikiAgent.remove)}</Button>
+        <Button variant="outline" size="xs" disabled={!dirty} onClick={reset}>{t(($) => $.actions.cancel)}</Button>
+        <Button size="xs" disabled={!dirty && !data.needs_attention} onClick={saveSettings}>{t(($) => $.actions.save)}</Button>
+      </div>
+    </fieldset>}
+    <AlertDialog open={confirming} onOpenChange={setConfirming}>
+      <AlertDialogContent className="max-h-[90%] overflow-y-auto">
+        <AlertDialogHeader>
+          <AlertDialogTitle>{project.title} · {t(($) => $.wikiAgent.maintainer)}</AlertDialogTitle>
+          <AlertDialogDescription>
+            <span className="mb-2 block font-medium text-foreground">
+              {current?.name ?? t(($) => $.wikiAgent.unbound)} → {target ? getActorName("agent", target) : t(($) => $.wikiAgent.unbound)}
+            </span>
+            {t(($) => $.wikiAgent.projectScope)}
+            {current && <span className="mt-2 block">{t(($) => $.wikiAgent.handover)}</span>}
+            <span className="mt-2 block">{t(($) => target ? $.wikiAgent.newSettings : $.wikiAgent.stopChecks)}</span>
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel>{t(($) => $.actions.cancel)}</AlertDialogCancel>
+          <AlertDialogAction disabled={pending} variant={target ? "default" : "destructive"} onClick={() => save({ wiki_agent_id: target })}>
+            {target ? action : t(($) => $.wikiAgent.confirmRemove)}
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  </>;
 }
