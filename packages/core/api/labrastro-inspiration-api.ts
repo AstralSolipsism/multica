@@ -77,6 +77,8 @@ export const inspirationKeys = {
   all: (wsId: string) => ["inspiration", wsId] as const,
   status: (wsId: string) => [...inspirationKeys.all(wsId), "status"] as const,
   items: (wsId: string) => [...inspirationKeys.all(wsId), "items"] as const,
+  gallery: (wsId: string) => [...inspirationKeys.items(wsId), "gallery"] as const,
+  mount: (wsId: string) => [...inspirationKeys.items(wsId), "mount"] as const,
   item: (wsId: string, platform: string, platformItemId: string) =>
     [...inspirationKeys.items(wsId), "detail", platform, platformItemId] as const,
   concepts: (wsId: string) => [...inspirationKeys.all(wsId), "concepts"] as const,

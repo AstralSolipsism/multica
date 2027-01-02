@@ -443,7 +443,8 @@ describe("InspirationPlayerSurface", () => {
     await user.click(screen.getByRole("button", { name: "open" }));
 
     expect(await screen.findByTitle("设计/构图")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "修改" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "修改分类" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "修改用途" })).not.toBeInTheDocument();
     expect(screen.getByText("未标注")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "参考素材" })).not.toBeInTheDocument();
   });
@@ -458,56 +459,100 @@ describe("InspirationPlayerSurface", () => {
     expect(screen.getByText("已人工确认")).toHaveAttribute("title", "重新归类不会覆盖");
   });
 
-  it("protects the last purpose and refreshes on save and undo without scrolling the post again", async () => {
-    const initial: InspirationItemDetail = {
-      ...detail, content_type: "post", slice: null, paragraphs: ["Intro"], purposes: ["technique"],
-    };
-    const changed: InspirationItemDetail = { ...initial, purposes: ["reference", "technique"], purposes_pinned: true };
-    vi.mocked(api.getInspirationItem).mockResolvedValueOnce(initial).mockResolvedValueOnce(changed).mockResolvedValue(initial);
-    vi.mocked(api.updateInspirationItemPurposes).mockResolvedValue({ operation_id: "op-purpose" });
+  it("keeps purposes read-only until edited and discards the draft on Escape or cancel", async () => {
+    vi.mocked(api.getInspirationItem).mockResolvedValue({ ...detail, purposes: ["technique"] });
     const user = userEvent.setup();
-    render(playerTree(initial, undefined, "ws-1", false, { isAdmin: true }));
+    render(playerTree(card, undefined, "ws-1", false, { isAdmin: true }));
     await user.click(screen.getByText("open"));
-    const technique = await screen.findByRole("button", { name: "技法经验" });
-    await waitFor(() => expect(Element.prototype.scrollIntoView).toHaveBeenCalledTimes(1));
+    await user.click(await screen.findByText("技法经验"));
+    expect(screen.queryByRole("button", { name: "技法经验" })).toBeNull();
+    expect(screen.queryByText("参考素材")).toBeNull();
+    const edit = () => screen.getByRole("button", { name: "修改用途" });
+    await user.click(edit());
+    const technique = screen.getByRole("button", { name: "技法经验" });
     const reference = screen.getByRole("button", { name: "参考素材" });
+    expect(reference).toHaveFocus();
     expect(technique).toHaveAttribute("aria-disabled", "true");
     expect(technique).toHaveAccessibleDescription(zhHansInspiration.player.purposes_min);
     await user.click(technique);
-    expect(api.updateInspirationItemPurposes).not.toHaveBeenCalled();
+    expect(technique).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: "保存" })).toBeDisabled();
     await user.click(reference);
-    expect(await screen.findByText("已人工确认")).toBeInTheDocument();
+    await user.click(technique);
+    expect(reference).toHaveAttribute("aria-disabled", "true");
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(edit()).toHaveFocus());
+    await user.click(edit());
+    expect(screen.getByRole("button", { name: "参考素材" })).toHaveAttribute("aria-pressed", "false");
+    await user.click(screen.getByRole("button", { name: "参考素材" }));
+    await user.click(screen.getByRole("button", { name: "取消" }));
+    expect(screen.queryByText("参考素材")).toBeNull();
+    expect(api.updateInspirationItemPurposes).not.toHaveBeenCalled();
+  });
+
+  it("shows the saved purposes before the PUT resolves and undoes without scrolling the post again", async () => {
+    const initial: InspirationItemDetail = {
+      ...detail, content_type: "post", slice: null, paragraphs: ["Intro"], purposes: ["technique"],
+    };
+    vi.mocked(api.getInspirationItem).mockResolvedValue(initial);
+    const write = Promise.withResolvers<{ operation_id: string }>();
+    vi.mocked(api.updateInspirationItemPurposes).mockReturnValue(write.promise);
+    const client = new QueryClient();
+    render(playerTree(initial, client, "ws-1", false, { isAdmin: true }));
+    fireEvent.click(screen.getByText("open"));
+    fireEvent.click(await screen.findByRole("button", { name: "修改用途" }));
+    await waitFor(() => expect(Element.prototype.scrollIntoView).toHaveBeenCalledTimes(1));
+    fireEvent.click(screen.getByRole("button", { name: "参考素材" }));
+    fireEvent.click(screen.getByRole("button", { name: "保存" }));
+    expect(screen.getByText("已人工确认")).toBeInTheDocument();
+    expect(screen.getByText("参考素材")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "保存" })).toBeNull();
+    const edit = screen.getByRole("button", { name: "修改用途" });
+    await waitFor(() => expect(edit).toHaveFocus());
+    fireEvent.click(edit);
+    expect(screen.queryByRole("button", { name: "参考素材" })).toBeNull();
     expect(api.updateInspirationItemPurposes).toHaveBeenCalledWith("ws-1", "douyin", "one", ["reference", "technique"]);
-    expect(reference).toHaveAttribute("aria-pressed", "true");
-    expect(technique).not.toHaveAttribute("aria-disabled", "true");
-    expect(toast.success).toHaveBeenCalledWith("已更新用途：参考素材和技法经验", expect.objectContaining({ duration: 8000 }));
+    expect(client.getQueryData(inspirationKeys.item("ws-1", "douyin", "one"))).toMatchObject({
+      purposes: ["reference", "technique"], purposes_pinned: true,
+    });
+    expect(toast.success).not.toHaveBeenCalled();
+    write.resolve({ operation_id: "op-purpose" });
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith(
+      "已更新用途：参考素材和技法经验", expect.objectContaining({ duration: 8000 }),
+    ));
     toast.success.mock.calls[0]![1].action.onClick();
-    await waitFor(() => expect(reference).toHaveAttribute("aria-pressed", "false"));
-    expect(screen.queryByText("已人工确认")).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByText("已人工确认")).not.toBeInTheDocument());
+    expect(screen.queryByText("参考素材")).toBeNull();
     expect(api.undoInspirationOperation).toHaveBeenCalledWith("ws-1", "op-purpose");
     await new Promise(requestAnimationFrame);
     expect(Element.prototype.scrollIntoView).toHaveBeenCalledTimes(1);
   });
 
-  it("allows a first purpose, prevents duplicate writes and keeps the original on failure", async () => {
+  it.each([false, true])("rolls back a first purpose on failure (drawer reopened: %s)", async (reopen) => {
     const write = Promise.withResolvers<{ operation_id: string }>();
     vi.mocked(api.updateInspirationItemPurposes).mockReturnValue(write.promise);
     render(playerTree(card, undefined, "ws-1", false, { isAdmin: true }));
     fireEvent.click(screen.getByText("open"));
-    const reference = await screen.findByRole("button", { name: "参考素材" });
-    const technique = screen.getByRole("button", { name: "技法经验" });
-    fireEvent.click(reference);
-    await waitFor(() => expect(reference).toBeDisabled());
-    expect(technique).toBeDisabled();
-    expect(reference).toHaveAttribute("aria-pressed", "false");
-    fireEvent.click(technique);
-    expect(api.updateInspirationItemPurposes).toHaveBeenCalledTimes(1);
-    expect(api.updateInspirationItemPurposes).toHaveBeenCalledWith("ws-1", "douyin", "one", ["reference"]);
+    fireEvent.click(await screen.findByRole("button", { name: "修改用途" }));
+    expect(screen.getByRole("button", { name: "保存" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "参考素材" }));
+    fireEvent.click(screen.getByRole("button", { name: "保存" }));
+    await waitFor(() => expect(api.updateInspirationItemPurposes).toHaveBeenCalledTimes(1));
+    if (reopen) {
+      fireEvent.click(screen.getByRole("button", { name: "关闭详情" }));
+      fireEvent.click(screen.getByText("open"));
+      fireEvent.click(screen.getByRole("button", { name: "修改用途" }));
+      expect(screen.queryByRole("button", { name: "保存" })).toBeNull();
+      expect(api.getInspirationItem).toHaveBeenCalledTimes(1);
+    }
+    expect(screen.getByText("已人工确认")).toBeInTheDocument();
     write.reject(new Error("offline"));
-    expect(await screen.findByRole("alert")).toHaveTextContent(zhHansInspiration.player.purposes_failed);
-    expect(reference).toBeEnabled();
-    expect(reference).toHaveAttribute("aria-pressed", "false");
+    expect(await screen.findByText("未标注")).toBeInTheDocument();
+    if (reopen) expect(toast.error).toHaveBeenCalledWith(zhHansInspiration.player.purposes_failed);
+    else expect(await screen.findByRole("alert")).toHaveTextContent(zhHansInspiration.player.purposes_failed);
     expect(screen.queryByText("已人工确认")).not.toBeInTheDocument();
+    expect(screen.queryByText("参考素材")).toBeNull();
+    expect(toast.success).not.toHaveBeenCalled();
   });
 
   it("updates categories inline, refreshes the drawer and offers working undo", async () => {
@@ -520,11 +565,11 @@ describe("InspirationPlayerSurface", () => {
     const user = userEvent.setup();
     render(playerTree(categorizedDetail, undefined, "ws-1", false, { categories: categoryOptions, isAdmin: true }));
     await user.click(screen.getByRole("button", { name: "open" }));
-    await user.click(await screen.findByRole("button", { name: "修改" }));
+    await user.click(await screen.findByRole("button", { name: "修改分类" }));
     await user.click(screen.getByRole("checkbox", { name: "旅行" }));
     await user.click(screen.getByRole("button", { name: "保存" }));
 
-    await screen.findByRole("button", { name: "修改" });
+    await screen.findByRole("button", { name: "修改分类" });
     expect(api.updateInspirationItemCategories).toHaveBeenCalledWith("ws-1", "douyin", "one", ["设计/构图", "旅行"]);
     expect(screen.getByTitle("设计/构图")).toBeInTheDocument();
     expect(screen.getByTitle("旅行")).toBeInTheDocument();
@@ -546,11 +591,11 @@ describe("InspirationPlayerSurface", () => {
     const user = userEvent.setup();
     render(playerTree(categorizedDetail, undefined, "ws-1", false, { categories: categoryOptions, isAdmin: true }));
     await user.click(screen.getByRole("button", { name: "open" }));
-    await user.click(await screen.findByRole("button", { name: "修改" }));
+    await user.click(await screen.findByRole("button", { name: "修改分类" }));
     await user.click(screen.getByRole("checkbox", { name: "设计" }));
     await user.click(screen.getByRole("button", { name: "保存" }));
 
-    await screen.findByRole("button", { name: "修改" });
+    await screen.findByRole("button", { name: "修改分类" });
     expect(api.updateInspirationItemCategories).toHaveBeenCalledWith(
       "ws-1", "douyin", "one", ["设计/构图", "设计"],
     );
@@ -573,11 +618,11 @@ describe("InspirationPlayerSurface", () => {
     const user = userEvent.setup();
     render(playerTree(categorizedDetail, queryClient, "ws-1", false, { categories: categoryOptions, isAdmin: true }));
     await user.click(screen.getByRole("button", { name: "open" }));
-    await user.click(await screen.findByRole("button", { name: "修改" }));
+    await user.click(await screen.findByRole("button", { name: "修改分类" }));
     await user.click(screen.getByRole("checkbox", { name: "旅行" }));
     await user.click(screen.getByRole("button", { name: "保存" }));
 
-    await screen.findByRole("button", { name: "修改" });
+    await screen.findByRole("button", { name: "修改分类" });
     await waitFor(() => expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: inspirationKeys.all("ws-1") }));
     expect(screen.queryByText("保存失败，分类未改变。请重试。")).not.toBeInTheDocument();
     expect(screen.queryByTitle("旅行")).not.toBeInTheDocument();
@@ -603,7 +648,7 @@ describe("InspirationPlayerSurface", () => {
     render(playerTree(categorizedDetail, undefined, "ws-1", false, { categories: manyCategories, isAdmin: true }));
     await user.click(screen.getByRole("button", { name: "open" }));
     // Move focus before the first frame, then type without clicking the input again.
-    fireEvent.click(await screen.findByRole("button", { name: "修改" }));
+    fireEvent.click(await screen.findByRole("button", { name: "修改分类" }));
     const remove = screen.getByRole("button", { name: "移除分类 设计/构图" });
     expect(remove).toHaveFocus();
     const search = screen.getByRole("textbox", { name: "搜索分类" });
@@ -624,7 +669,7 @@ describe("InspirationPlayerSurface", () => {
     expect(screen.getByRole("checkbox", { name: "旅行" })).toBeChecked();
     expect(screen.getByRole("button", { name: "重试" })).toBeInTheDocument();
     await user.keyboard("{Escape}");
-    await waitFor(() => expect(screen.getByRole("button", { name: "修改" })).toHaveFocus());
+    await waitFor(() => expect(screen.getByRole("button", { name: "修改分类" })).toHaveFocus());
   });
 
   it("labels all timeline sources and filters only the selected source", async () => {

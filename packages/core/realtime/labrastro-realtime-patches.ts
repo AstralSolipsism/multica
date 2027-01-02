@@ -17,6 +17,7 @@ import { workspaceKeys } from "../workspace/queries";
 import { youShouldKnowKeys } from "../you-should-know/queries";
 import { chatKeys } from "../chat/queries";
 import { inspirationKeys } from "../api/labrastro-inspiration-api";
+import { refreshInspirationPurposes } from "../inspiration/purposes";
 import type { WSEventPayload, WSMessage } from "../types/events";
 import { markForCoalescedRefresh } from "./coalesced-refresh";
 import { refreshClauseReferences } from "../projects/traceability-queries";
@@ -271,9 +272,20 @@ export function createLabrastroRealtimeMessageHandler(
       return true;
     }
     if (msg.type === "inspiration:updated") {
-      const payload = msg.payload as { workspace_id?: string };
+      const payload = msg.payload as WSEventPayload<typeof msg.type>;
       const wsId = payload.workspace_id || getCurrentWsId();
-      if (wsId) void qc.invalidateQueries({ queryKey: inspirationKeys.all(wsId) });
+      if (!wsId) return true;
+      const parts = typeof payload.detail === "string" ? payload.detail.split("/") : [];
+      const [resource, platform, itemId, field] = parts;
+      if (parts.length === 4 && resource === "items" && platform && itemId && field === "purposes") {
+        // A pending local write reconciles on settle, including any concurrent event.
+        const mutationKey = inspirationKeys.item(wsId, platform, itemId);
+        if (!qc.isMutating({ mutationKey, exact: true })) {
+          refreshInspirationPurposes(qc, wsId, platform, itemId);
+        }
+      } else {
+        void qc.invalidateQueries({ queryKey: inspirationKeys.all(wsId) });
+      }
       return true;
     }
     // Keep the shared sync handlers active for all of these events.

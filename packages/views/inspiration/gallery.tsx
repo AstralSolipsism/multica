@@ -90,7 +90,7 @@ export function InspirationGallery({
   const query = search.trim();
   const { openItem } = useInspirationPlayer();
   const itemsQuery = useInfiniteQuery({
-    queryKey: [...inspirationKeys.items(workspaceId), "gallery", selectedCategory, contentType, purpose, query],
+    queryKey: [...inspirationKeys.gallery(workspaceId), selectedCategory, contentType, purpose, query],
     queryFn: ({ signal, pageParam }) => api.listInspirationItems(workspaceId, {
       category: selectedCategory ?? undefined,
       content_type: contentType === "all" ? undefined : contentType,
@@ -165,7 +165,10 @@ export function InspirationGallery({
   }, [categories, countPage, i18n.language, itemsQuery.isPending, selectedCategory, selectCategory, showCounts]);
 
   const currentCategory = categories.find((category) => category.path === selectedCategory);
-  const items = itemsQuery.data?.pages.flatMap((page) => page.items) ?? [];
+  // Keep server offsets intact if an optimistic edit removes a card from this filter.
+  const items = itemsQuery.data?.pages.flatMap((page) =>
+    purpose ? page.items.filter((item) => item.purposes.includes(purpose)) : page.items,
+  ) ?? [];
 
   return (
     <div className="grid min-h-0 flex-1 md:grid-cols-[220px_minmax(0,1fr)]">

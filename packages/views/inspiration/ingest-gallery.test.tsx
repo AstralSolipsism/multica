@@ -16,6 +16,7 @@ import {
   inspirationKeys,
 } from "@multica/core/api";
 import type * as CoreApi from "@multica/core/api";
+import { patchInspirationPurposes } from "@multica/core/inspiration/purposes";
 import zhHansInspiration from "../locales/zh-Hans/inspiration.json";
 import contract from "../../core/api/__fixtures__/inspiration-contract.v1.json";
 import { InspirationGallery } from "./gallery";
@@ -180,6 +181,34 @@ describe("InspirationIngestControl", () => {
 });
 
 describe("InspirationGallery and covers", () => {
+  it("hides an optimistic edit outside the purpose filter without shifting the next offset", async () => {
+    const client = new QueryClient();
+    const detail = InspirationItemDetailSchema.parse(contract.comments_ready);
+    const page = InspirationItemListSchema.parse(contract.items_purpose_ai);
+    const video = page.items[0]!;
+    const post = page.items[1]!;
+    vi.mocked(api.listInspirationItems)
+      .mockResolvedValueOnce({ total: 0, items: [] })
+      .mockResolvedValueOnce({ ...page, items: [video] })
+      .mockResolvedValueOnce({ ...page, items: [post] });
+    renderWithQuery(
+      <InspirationGallery workspaceId="ws-1" categories={[]} isAdmin={false} onOpenReview={vi.fn()} onFocusChange={vi.fn()} />,
+      client,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "参考素材" }));
+    expect(await screen.findByText(video.title)).toBeInTheDocument();
+
+    const rollback = await patchInspirationPurposes(client, "ws-1", detail, ["technique"]);
+    await waitFor(() => expect(screen.queryByText(video.title)).not.toBeInTheDocument());
+    fireEvent.click(screen.getByRole("button", { name: "加载更多" }));
+    expect(await screen.findByText(post.title)).toBeInTheDocument();
+    expect(api.listInspirationItems).toHaveBeenLastCalledWith("ws-1", expect.objectContaining({ purpose: "reference", offset: 1 }));
+
+    rollback();
+    expect(await screen.findByText(video.title)).toBeInTheDocument();
+    expect(screen.getByText(post.title)).toBeInTheDocument();
+  });
+
   it("identifies a local video and opens it for playback", async () => {
     const item = InspirationCardSchema.parse(contract.item_local);
     vi.mocked(api.listInspirationItems).mockResolvedValue({ items: [item], total: 1 });
