@@ -255,6 +255,9 @@ func (h *Handler) setWikiAgent(w http.ResponseWriter, r *http.Request, a *wikiAg
 	if !decodeEngineering(w, r, &req) {
 		return nil
 	}
+	if req.BaseScope != nil && req.Scope == nil {
+		return baselineError(400, "invalid_request")
+	}
 	ctx, c := r.Context(), a.binding
 	manager := a.actor.id
 	var chat db.WikiSettingsChatInputRow
@@ -302,6 +305,14 @@ func (h *Handler) setWikiAgent(w http.ResponseWriter, r *http.Request, a *wikiAg
 		next.FactSyncScope = []byte("[]")
 		next.CheckinEnabled = false
 	}
+	// Legacy pages may already be visible in the Wiki tree. Both the scope
+	// catalog and the initial scan need their current sections indexed.
+	firstScan := changed && next.WikiAgentID.Valid && !c.LastCheckedAt.Valid
+	if firstScan || (req.Scope != nil && len(*req.Scope) > 0) {
+		if err := a.seedClauses(ctx); err != nil {
+			return err
+		}
+	}
 	if req.Scope != nil {
 		if err := a.checkFactScope(ctx, req, changed); err != nil {
 			return err
@@ -346,12 +357,9 @@ func (h *Handler) setWikiAgent(w http.ResponseWriter, r *http.Request, a *wikiAg
 	if err != nil {
 		return err
 	}
-	if changed && saved.WikiAgentID.Valid && !saved.LastCheckedAt.Valid {
+	if firstScan {
 		// Mark the pre-existing rule set before releasing the project lock. A
 		// concurrent save between binding and the first scan must still be seen.
-		if err = a.seedClauses(ctx); err != nil {
-			return err
-		}
 		signals, err := a.wikiSemanticSignals(ctx, saved, nil)
 		if err != nil {
 			return err

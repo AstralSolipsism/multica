@@ -53,8 +53,9 @@ delegation and latest corrections with chat history. Run project wiki-agent get
 for each project. If can_manage, use its current_input_id and binding_epoch
 in one patch per project and message. Use --if-unbound for vacancies only.
 For receipt edits, resolve page and section names with project baseline map.
-Send the original JSON array with --base-fact-sync-scope. Keep unmatched rules
-unless asked to remove them. Check the result and read back with get.
+Send the original JSON array with --base-fact-sync-scope. Repeat
+--fact-sync-scope once per entry, keeping commas and spaces in each value.
+Keep unmatched rules unless asked to remove them. Read back with get.
 On conflict review what changed before acting.
 Replacing a maintainer clears the old scope and disables checks unless
 explicitly set. This command does not grant decision or execution rights.
@@ -68,7 +69,7 @@ a coordinated CLI and daemon upgrade. Keep the authorization and concurrency fla
 	set.Bool("if-unbound", false, "Skip projects with a maintainer, even if assigned since the read")
 	set.String("agent", "", "Agent name or ID")
 	set.Bool("clear", false, "Unbind and revoke the current agent")
-	set.StringSlice("fact-sync-scope", nil, "Sections for merged delivery receipts only. Resolve names with baseline map. Empty disables receipt writes")
+	set.StringArray("fact-sync-scope", nil, "One receipt section per flag. Repeat for multiple entries. Use --fact-sync-scope= to clear")
 	set.String("base-fact-sync-scope", "", "Original fact_sync_scope JSON array from get to guard against concurrent edits")
 	set.Bool("checkin-enabled", false, "Periodically look for unregistered deliveries")
 	set.Int32("checkin-interval-seconds", 0, "1800, 3600, 14400 or 86400")
@@ -173,8 +174,7 @@ func runWikiAgent(cmd *cobra.Command, args []string) error {
 			body["wiki_agent_id"] = id
 		}
 		if flags.Changed("fact-sync-scope") {
-			scope, _ := flags.GetStringSlice("fact-sync-scope")
-			body["fact_sync_scope"] = append([]string{}, scope...)
+			body["fact_sync_scope"], _ = flags.GetStringArray("fact-sync-scope")
 		}
 		if flags.Changed("base-fact-sync-scope") {
 			var base []string

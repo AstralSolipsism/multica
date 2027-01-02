@@ -65,9 +65,11 @@ messages in their chat.
 - Linked deliveries already appear in traceability. For a request to record
   receipts in the Wiki, resolve page and section names with `project baseline map`.
   Use exact `page#anchor` entries for the requested sections. Keep existing
-  rules, including unmatched ones, unless asked to remove them. Send the original
-  `fact_sync_scope` JSON array from `get` as `--base-fact-sync-scope` alongside
-  `--fact-sync-scope`. Clearing the scope stops only receipt writes.
+  rules, including unmatched ones, unless asked to remove them. Pass the original
+  `fact_sync_scope` JSON array from `get` as `--base-fact-sync-scope`. Repeat
+  `--fact-sync-scope` once per entry in the resulting scope, preserving commas
+  and spaces inside each value. Use `--fact-sync-scope=` alone with the original
+  array to clear the scope. This stops only receipt writes.
 - On conflict (409), read current settings and recheck the member's instruction.
   Never advance the epoch just to overwrite a concurrent change.
 - After a timeout, server failure or unreadable response, run

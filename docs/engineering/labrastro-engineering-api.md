@@ -138,7 +138,11 @@ When changing scope, send the original array as `base_fact_sync_scope`
 (CLI `--base-fact-sync-scope` with the JSON array from `get`). A mismatch
 returns 409. So does an unguarded whole-form save that repeats the same
 maintainer with a different scope. Scope-only patches remain compatible.
-Omit both fields for unrelated edits. New rules must match a live section.
+Sending the original array without `fact_sync_scope` returns 400. Omit both
+fields for unrelated edits. Repeat the CLI flag once per entry, for example
+`--fact-sync-scope ' A,B ' --fact-sync-scope 'rules#BR-4'`. Commas are literal
+within a value. Use `--fact-sync-scope=` to clear the selection.
+New rules must match a live section.
 The picker writes exact `page#anchor` values. Existing bare anchors and
 trailing-star prefixes match case-sensitively on the anchor or qualified
 name. Keep unmatched values unchanged until explicitly removed.

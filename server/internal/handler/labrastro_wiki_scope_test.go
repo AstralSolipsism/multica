@@ -9,6 +9,26 @@ import (
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
 )
 
+func TestWikiReceiptScopeLegacyPage(t *testing.T) {
+	a := newWikiSettingsProject(t)
+	a.create("session", "Rules", "rules", nil, nil, "## [BR-4] Delivery\nOriginal\n### [BR-5] Child\nKeep")
+	for _, patch := range []map[string]any{
+		{"wiki_agent_id": a.agent, "fact_sync_scope": []string{"rules#BR-4"}},
+		{"binding_epoch": 1, "fact_sync_scope": []string{"rules#BR-5"}},
+	} {
+		// Keep the current Markdown revision as it was before clause indexing.
+		dbfx.Exec(t, "DELETE FROM project_baseline_clause_version WHERE project_id=$1", a.project)
+		dbfx.Exec(t, "DELETE FROM project_baseline_clause WHERE project_id=$1", a.project)
+		var saved struct {
+			Scope []string `json:"fact_sync_scope"`
+		}
+		a.call("session", "PATCH", "", patch).Want(200).JSON(&saved)
+		if !slices.Equal(saved.Scope, patch["fact_sync_scope"].([]string)) || dbfx.Count(t, "SELECT count(*) FROM project_baseline_clause WHERE project_id=$1", a.project) != 2 {
+			t.Fatal(saved)
+		}
+	}
+}
+
 func TestWikiReceiptScopeConcurrency(t *testing.T) {
 	a := newWikiAgentFixture(t)
 	a.start()
@@ -32,6 +52,7 @@ func TestWikiReceiptScopeConcurrency(t *testing.T) {
 		return a.call("session", "PATCH", "", values)
 	}
 	patch(map[string]any{"fact_sync_scope": empty}).Want(200)
+	wantBaselineWikiCode(t, patch(map[string]any{"base_fact_sync_scope": empty}), 400, "invalid_request")
 	stale := map[string]any{"wiki_agent_id": a.agent, "fact_sync_scope": scope, "checkin_enabled": true, "checkin_interval_seconds": 3600}
 	wantBaselineWikiCode(t, patch(stale), 409, "wiki_settings_conflict")
 	wantBaselineWikiCode(t, patch(map[string]any{"base_fact_sync_scope": scope, "fact_sync_scope": []string{"rules#BR-5"}}), 409, "wiki_settings_conflict")
