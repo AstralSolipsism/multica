@@ -21,7 +21,11 @@ type wikiCheckSource struct {
 	Reasons   []string `json:"reasons"`
 }
 
-func (h *Handler) hydrateWikiChecks(r *http.Request, workspaceID pgtype.UUID, tasks []db.AgentTaskQueue, resp []AgentTaskResponse, includeUsage bool) error {
+// Agent history and the workspace snapshot share the same project visibility rules.
+func (h *Handler) applyProjectTaskVisibility(r *http.Request, workspaceID string, tasks []db.AgentTaskQueue, resp []AgentTaskResponse, includeUsage bool) error {
+	if err := h.redactHiddenProjectTasks(r, workspaceID, tasks, resp); err != nil {
+		return err
+	}
 	var ids []pgtype.UUID
 	index := make(map[pgtype.UUID]int)
 	for i := range tasks {
@@ -40,12 +44,12 @@ func (h *Handler) hydrateWikiChecks(r *http.Request, workspaceID pgtype.UUID, ta
 	if actor, err := engineeringActor(r); err != nil || actor.kind != "member" {
 		return nil
 	}
-	hidden, err := h.hiddenProjects(r, workspaceID.String())
+	hidden, err := h.hiddenProjects(r, workspaceID)
 	if err != nil {
 		return err
 	}
 	rows, err := h.Queries.ListWikiCheckSources(r.Context(), db.ListWikiCheckSourcesParams{
-		WorkspaceID: workspaceID, TaskIds: ids, HiddenIds: hidden.Param(),
+		WorkspaceID: parseUUID(workspaceID), TaskIds: ids, HiddenIds: hidden.Param(),
 	})
 	if err != nil {
 		return err
@@ -75,6 +79,10 @@ func (h *Handler) hydrateWikiChecks(r *http.Request, workspaceID pgtype.UUID, ta
 			ids = append(ids, row.ID)
 		}
 	}
-	h.hydrateVisibleTaskUsage(r.Context(), ids, resp)
+	if len(ids) > 0 {
+		// Display-only usage is optional. Explicit accounting requests load
+		// the whole page in ListAgentTasks and propagate any read error.
+		_ = h.hydrateAgentTaskUsage(r.Context(), ids, resp)
+	}
 	return nil
 }

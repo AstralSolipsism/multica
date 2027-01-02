@@ -3579,16 +3579,12 @@ func (h *Handler) ListAgentTasks(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.hydrateTaskSupplementMetadata(r.Context(), r, agent.WorkspaceID, tasks, resp)
-	if err := h.redactHiddenProjectTasks(r, workspaceID, tasks, resp); err != nil {
+	if err := h.applyProjectTaskVisibility(r, workspaceID, tasks, resp, includeUsage); err != nil {
 		if writeQueryCancellation(w, r, err) {
 			return
 		}
 		slog.Warn("list agent tasks: resolve project access failed", append(logger.RequestAttrs(r), "error", err, "agent_id", id)...)
 		writeError(w, http.StatusInternalServerError, "failed to list agent tasks")
-		return
-	}
-	if err := h.hydrateWikiChecks(r, agent.WorkspaceID, tasks, resp, includeUsage); err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to resolve Wiki checks")
 		return
 	}
 	h.hydrateTaskAttributions(r.Context(), attributionsOf(resp))
@@ -3978,13 +3974,9 @@ func (h *Handler) ListWorkspaceAgentTaskSnapshot(w http.ResponseWriter, r *http.
 		writeError(w, http.StatusInternalServerError, "failed to list agent task snapshot")
 		return
 	}
-	if err := h.redactHiddenProjectTasks(r, workspaceID, kept, resp); err != nil {
+	if err := h.applyProjectTaskVisibility(r, workspaceID, kept, resp, false); err != nil {
 		slog.Warn("agent task snapshot: resolve project access failed", append(logger.RequestAttrs(r), "error", err)...)
 		writeError(w, http.StatusInternalServerError, "failed to list agent task snapshot")
-		return
-	}
-	if err := h.hydrateWikiChecks(r, parseUUID(workspaceID), kept, resp, false); err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to resolve Wiki checks")
 		return
 	}
 	trimAgentTaskSnapshotResults(resp)

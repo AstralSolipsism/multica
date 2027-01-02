@@ -7756,11 +7756,7 @@ func (h *Handler) ListTasksByIssue(w http.ResponseWriter, r *http.Request) {
 	// for a column that is near-empty on runs that have not finished.
 	if !activeOnly {
 		if scope == "subtree" {
-			ids := make([]pgtype.UUID, len(tasks))
-			for i := range tasks {
-				ids[i] = tasks[i].ID
-			}
-			h.hydrateVisibleTaskUsage(r.Context(), ids, resp)
+			h.hydrateSubtreeTaskUsage(r.Context(), tasks, resp)
 		} else {
 			h.hydrateTaskUsage(r.Context(), issue.ID, resp)
 		}
@@ -7781,10 +7777,14 @@ func (h *Handler) ListTasksByIssue(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, resp)
 }
 
-// Fetch optional usage in one batch for the visible subset of runs.
-func (h *Handler) hydrateVisibleTaskUsage(ctx context.Context, ids []pgtype.UUID, resp []AgentTaskResponse) {
-	if len(ids) == 0 {
+// Usage is fetched only for the authorized, visible subtree runs in one batch.
+func (h *Handler) hydrateSubtreeTaskUsage(ctx context.Context, tasks []db.AgentTaskQueue, resp []AgentTaskResponse) {
+	if len(tasks) == 0 {
 		return
+	}
+	ids := make([]pgtype.UUID, len(tasks))
+	for i, task := range tasks {
+		ids[i] = task.ID
 	}
 	rows, err := h.Queries.ListTaskUsageByIDs(ctx, ids)
 	if err != nil {

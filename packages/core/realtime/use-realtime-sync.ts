@@ -39,7 +39,6 @@ import type { SidebarIssuesRequest } from "../issues/sidebar-list";
 import { refreshIssueUnread } from "../issues/unread";
 import { refreshSubscribedIssues, subscribedIssueKeys } from "../issues/subscribed";
 import { refreshProjectActivity } from "../projects/activity-refresh";
-import { wikiAgentKey } from "../projects/wiki-agent-queries";
 import { dropRevokedProject, projectKeys } from "../projects/queries";
 import { projectResourceKeys } from "../projects/resource-queries";
 import { pinKeys } from "../pins/queries";
@@ -1496,8 +1495,9 @@ export function useRealtimeSync(
         const chatSessionId = typeof payload?.chat_session_id === "string" && payload.chat_session_id ? payload.chat_session_id : null;
         const wsId = getCurrentWsId();
         // Per-agent run history (Activity tab "Recent work") follows the run's
-        // lifecycle. Check usage refreshes with the outcome, not on every
-        // usage delta. Events without an agent id refresh all histories.
+        // lifecycle. It shows no usage, so task:usage skips it, and a run only
+        // changes its own agent's history. An event without an agent id still
+        // refreshes every agent's.
         if (wsId && msg.type !== "task:usage") {
           debouncedRefresh(`agent-tasks:${agentId ?? "all"}`, () => {
             qc.invalidateQueries({
@@ -1758,14 +1758,7 @@ export function useRealtimeSync(
     const unsubProjectAccessRevoked = ws.on("project:access_revoked", (payload) => {
       const wsId = getCurrentWsId();
       const projectId = (payload as { project_id?: unknown } | null)?.project_id;
-      if (wsId && typeof projectId === "string" && projectId) {
-        dropRevokedProject(qc, wsId, projectId);
-        // Discard cached check titles and answers before refetching, including
-        // on hidden tabs and when a refresh fails.
-        for (const queryKey of [wikiAgentKey(wsId, projectId), agentTaskSnapshotKeys.all(wsId), agentTasksKeys.all(wsId)]) {
-          void qc.resetQueries({ queryKey });
-        }
-      }
+      if (wsId && typeof projectId === "string" && projectId) dropRevokedProject(qc, wsId, projectId);
       invalidateWorkspaceScopedQueries(qc);
     });
 
