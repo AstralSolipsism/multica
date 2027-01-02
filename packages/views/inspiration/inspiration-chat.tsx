@@ -760,7 +760,6 @@ export function InspirationChat({
       <ChatInput
         onSend={sendMessage}
         uploadEnabled
-        disabled={!!action}
         isRunning={!!pendingTaskId && !action}
         canStopSubmitting={action === "sending"}
         onStop={stop}

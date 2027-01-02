@@ -6,6 +6,7 @@ import { createQueryClient } from "@multica/core";
 import { createAuthStore, registerAuthStore } from "@multica/core/auth";
 import { createChatStore, registerChatStore, useChatStore } from "@multica/core/chat";
 import { I18nProvider } from "@multica/core/i18n/react";
+import type { CancelTaskResponse } from "@multica/core/types";
 import { getTestResources } from "../test/i18n";
 import zhHansInspiration from "../locales/zh-Hans/inspiration.json";
 import {
@@ -56,13 +57,7 @@ vi.mock("@multica/core/api", async (importOriginal) => ({
     sendChatMessage: vi.fn(),
     getPendingChatTask: vi.fn(async () => ({})),
     listChatDraftRestores: vi.fn(async () => ({ restores: [] })),
-    cancelTaskById: vi.fn(async () => ({
-      id: "task",
-      cancelled_chat_message: {
-        chat_session_id: "session", message_id: "message", restore_to_input: true,
-        content: 'hello\n<!--kb-ctx:{"view":"gallery"}-->',
-      },
-    })),
+    cancelTaskById: vi.fn(),
     ingestInspiration: vi.fn(),
     listInspirationItems: vi.fn(),
     listInspirationIngestJobs: vi.fn(),
@@ -983,34 +978,55 @@ describe("InspirationChat", () => {
     />;
   }
 
-  it("docks the launcher and window on the left in review and caps the composer against the dialog", () => {
+  it.each([true, false])("keeps the docked edge fixed when resizing (review=%s)", (review) => {
     localStorage.setItem("inspiration-chat:ws-1:window", JSON.stringify({
       x: 600, y: 40, width: 380, height: 600, moved: true,
     }));
-    renderWithQuery(chat("ws-1", true));
+    renderWithQuery(chat("ws-1", review));
     const launcher = screen.getByRole("button", { name: "打开与KB Agent的对话" });
-    expect(launcher.parentElement).toHaveClass("left-5");
+    expect(launcher.parentElement).toHaveClass(review ? "left-5" : "right-5");
     fireEvent.click(launcher);
     const dialog = screen.getByRole("dialog");
-    expect(dialog).toHaveStyle({ left: "20px" });
+    expect(dialog).toHaveStyle({ left: review ? "20px" : "600px" });
     expect(dialog).toHaveClass("@container", "flex-col");
     expect(dialog.querySelector('[data-mc="chat-input"]')?.parentElement?.parentElement).toBe(dialog);
     const width = parseFloat(dialog.style.width);
+    const dockEdge = () => parseFloat(dialog.style.left) + (review ? 0 : parseFloat(dialog.style.width));
+    const before = dockEdge();
     fireEvent.keyDown(screen.getByRole("button", { name: "调整对话窗口大小，使用方向键" }), { key: "ArrowRight" });
-    expect(dialog).toHaveStyle({ left: "20px", width: `${width + 16}px` });
+    expect(dialog).toHaveStyle({ width: `${width + 16}px` });
+    expect(dockEdge()).toBe(before);
   });
 
-  it.each(["running", "submitting"])("stops a turn (%s) and restores the draft without its focus marker", async (phase) => {
+  async function submitDraft() {
     vi.spyOn(document, "hasFocus").mockReturnValue(true);
-    const sent = { task_id: "task", message_id: "message", created_at: "2026-01-01T00:00:00Z" };
-    const request = Promise.withResolvers<typeof sent>();
-    vi.mocked(api.sendChatMessage).mockReturnValueOnce(request.promise);
     useChatStore.getState().setInputDraft("inspiration-chat:ws-1", "hello");
     const user = userEvent.setup();
     renderWithQuery(chat("ws-1"));
     await user.click(screen.getByRole("button", { name: "打开与KB Agent的对话" }));
     await waitFor(() => expect(document.querySelector(".tiptap")).toHaveTextContent("hello"));
     await user.click(screen.getByRole("button", { name: "发送" }));
+    return user;
+  }
+
+  it("keeps the unsent draft when stopped during session creation", async () => {
+    const session = Promise.withResolvers<{ id: string }>();
+    vi.mocked(api.createChatSession, { partial: true }).mockReturnValueOnce(session.promise);
+    const user = await submitDraft();
+    await user.click(await screen.findByRole("button", { name: "停止" }));
+    session.resolve({ id: "session" });
+    await waitFor(() => expect(screen.getByRole("button", { name: "发送" })).toBeEnabled());
+    expect(api.sendChatMessage).not.toHaveBeenCalled();
+    expect(document.querySelector(".tiptap")?.textContent).toBe("hello");
+  });
+
+  it.each(["running", "submitting"])("stops a turn (%s) and restores the draft without its focus marker", async (phase) => {
+    const sent = { task_id: "task", message_id: "message", created_at: "2026-01-01T00:00:00Z" };
+    const request = Promise.withResolvers<typeof sent>();
+    const cancel = Promise.withResolvers<Partial<CancelTaskResponse>>();
+    vi.mocked(api.sendChatMessage).mockReturnValueOnce(request.promise);
+    vi.mocked(api.cancelTaskById, { partial: true }).mockReturnValueOnce(cancel.promise);
+    const user = await submitDraft();
     await waitFor(() => expect(api.sendChatMessage).toHaveBeenCalledTimes(1));
     expect(vi.mocked(api.sendChatMessage).mock.calls[0]?.[1]).toBe('hello\n<!--kb-ctx:{"view":"gallery"}-->');
     if (phase === "running") {
@@ -1027,6 +1043,15 @@ describe("InspirationChat", () => {
     }
     if (phase === "submitting") request.resolve(sent);
     await waitFor(() => expect(api.cancelTaskById).toHaveBeenCalledWith("task", { workspace: { workspaceId: "ws-1" } }));
+    expect(document.querySelector(".tiptap [data-placeholder]")).toHaveAttribute("data-placeholder", "给 KB Agent 发消息...");
+    expect(screen.getByRole("button", { name: "添加" })).toBeVisible();
+    cancel.resolve({
+      id: "task",
+      cancelled_chat_message: {
+        chat_session_id: "session", message_id: "message", restore_to_input: true,
+        content: 'hello\n<!--kb-ctx:{"view":"gallery"}-->',
+      },
+    });
     await waitFor(() => expect(screen.getByRole("button", { name: "发送" })).toBeEnabled());
     expect(document.querySelector(".tiptap")?.textContent).toBe("hello");
   });
