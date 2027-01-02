@@ -17,7 +17,7 @@ import { Button } from "@multica/ui/components/ui/button";
 import { Input } from "@multica/ui/components/ui/input";
 import { Skeleton } from "@multica/ui/components/ui/skeleton";
 import { useLocale, useT, useTimeAgo } from "../../../i18n";
-import { ProjectAgentPicker } from "../project-workbench-lead-picker";
+import { ProjectAgentPicker } from "../lead-agent-selector-list";
 
 type WikiProject = Pick<Project, "id" | "workspace_id" | "title" | "visibility" | "archived_at">;
 type WikiSettingsHost = { project: WikiProject; open: () => void; records?: ReactNode };
