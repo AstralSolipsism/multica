@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import userEvent from "@testing-library/user-event";
 import { onlineManager, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
+import { createChatStore, registerChatStore } from "@multica/core/chat";
 import { I18nProvider } from "@multica/core/i18n/react";
 import contract from "../../core/api/__fixtures__/inspiration-contract.v1.json";
 import zhHansInspiration from "../locales/zh-Hans/inspiration.json";
@@ -28,6 +29,7 @@ import {
 import { InspirationChat } from "./inspiration-chat";
 
 vi.mock("../common/use-viewing-timezone", () => ({ useViewingTimezone: () => "Asia/Shanghai" }));
+vi.mock("@multica/core/hooks", () => ({ useWorkspaceId: () => "ws-1" }));
 vi.mock("../chat/components/chat-input", () => ({ ChatInput: () => null }));
 vi.mock("../chat/components/chat-window-messages", () => ({
   ChatWindowMessages: ({ renderContent }: {
@@ -785,6 +787,7 @@ describe("InspirationPlayerSurface", () => {
   });
 
   it("uses full playback from the real inspiration chat anchor action", async () => {
+    registerChatStore(createChatStore({ storage: localStorage }));
     const managementAgent: InspirationManagementAgent = {
       agent_id: "agent-1",
       agent: { id: "agent-1", name: "KB Agent", avatar_url: null },
