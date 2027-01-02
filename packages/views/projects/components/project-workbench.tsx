@@ -176,6 +176,9 @@ interface ProjectWorkbenchProps {
   /** Mobile viewport (<768px): single-pane stack without ResizablePanelGroup so touch scrolling is never intercepted. */
   isMobile?: boolean;
   openConversation?: boolean;
+  /** Open the viewer's own project check-in popover once the main chat mounts. */
+  openCheckin?: boolean;
+  onCheckinOpened?: () => void;
   /** Start on full-page tasks on initial mount (e.g. cold-loading ?layout=board&tab=overview). */
   initialTasks?: boolean;
   /** Switch to full-page tasks whenever requested by URL. */
@@ -351,6 +354,8 @@ export function ProjectWorkbench({
   menu: otherActions,
   isMobile = false,
   openConversation = false,
+  openCheckin = false,
+  onCheckinOpened,
   initialTasks,
   openTasks,
   openPanel,
@@ -1375,6 +1380,8 @@ export function ProjectWorkbench({
         actionsHost={chatActions}
         compact={compact}
         menu={menu}
+        openCheckin={openCheckin}
+        onCheckinOpened={onCheckinOpened}
         visible={!expanded && (!compact || !showRight)}
         rightPanelOpen={showRight}
         toggleRef={toggleRef}

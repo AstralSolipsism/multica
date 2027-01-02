@@ -3,6 +3,8 @@ import { api } from "../api";
 import { engineeringProjectKeys } from "./engineering-query-keys";
 import { useRecentContextStore } from "../chat/recent-context-store";
 import type { ListProjectsResponse } from "../types";
+import type { WorkspaceWikiCheckList } from "../api/labrastro-wiki-checks-api";
+import { workspaceWikiChecksKey } from "./wiki-checks-queries";
 import { isProjectRefused } from "./retry";
 
 export const projectKeys = {
@@ -51,6 +53,15 @@ function dropProjectReads(client: QueryClient, wsId: string, id: string) {
       ? { ...old, projects: old.projects.filter((p) => p.id !== id), total: old.total - 1 }
       : old,
   );
+  const wikiChecksRoot = workspaceWikiChecksKey(wsId);
+  for (const [key, data] of client.getQueriesData<WorkspaceWikiCheckList>({ queryKey: wikiChecksRoot })) {
+    if (data?.items.some((item) => item.project_id === id)) {
+      client.setQueryData<WorkspaceWikiCheckList>(key, {
+        items: data.items.filter((item) => item.project_id !== id),
+      });
+    }
+  }
+  void client.invalidateQueries({ queryKey: wikiChecksRoot });
   useRecentContextStore.getState().forgetContext(wsId, { type: "project", id });
   return detail;
 }

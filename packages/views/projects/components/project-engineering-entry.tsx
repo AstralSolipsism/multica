@@ -81,13 +81,17 @@ function EngineeringWorkspaceView({ children }: { children: (workspaceSlug: stri
   return <>{children(useRequiredWorkspaceSlug())}</>;
 }
 
-const WIKI_PARAMS = ["page", "section", "thread", "history", "rev", "view"] as const;
+const WIKI_PARAMS = ["page", "section", "thread", "history", "rev", "view", "wiki_records"] as const;
 const STAR_MAP_PARAMS = ["focus", "intent"] as const;
 const RETIRED_PARAMS = ["stage", "group", "feed"] as const;
 
 export function cleanProjectTabParams(params: URLSearchParams, next: ProjectTab | "chat"): URLSearchParams {
   const cleaned = new URLSearchParams(params);
-  if (next !== "overview") cleaned.delete("milestone");
+  if (next !== "overview") {
+    cleaned.delete("milestone");
+    cleaned.delete("engineering_settings");
+  }
+  if (next !== "chat") cleaned.delete("checkin");
   if (next === "wiki" || next === "star_map") {
     for (const key of ["chat", "alert", "layout", "mode"]) cleaned.delete(key);
     if (params.get("tab") !== "wiki") cleaned.delete("view");
@@ -190,6 +194,33 @@ export function useProjectEngineeringShell({
   const updateEngineering = useUpdateProjectEngineering();
   const [settingsOpen, setSettingsOpen] = useState(false);
   const openSettings = useCallback(() => setSettingsOpen(true), []);
+  const requestedSettings = navigation.searchParams.get("engineering_settings") === "1";
+  const settingsAutoOpenedRef = useRef<string | null>(null);
+  const requestedWikiRecords = tab === "wiki" && navigation.searchParams.get("wiki_records") === "1";
+  const searchString = navigation.searchParams.toString();
+  useEffect(() => {
+    if (!requestedSettings || !enabled || !config) return;
+    const key = `${projectId}:${searchString}`;
+    if (settingsAutoOpenedRef.current === key) return;
+    settingsAutoOpenedRef.current = key;
+    setSettingsOpen(true);
+  }, [config, enabled, projectId, requestedSettings, searchString]);
+  const handleSettingsOpenChange = useCallback((open: boolean) => {
+    setSettingsOpen(open);
+    if (!open && navigation.searchParams.has("engineering_settings")) {
+      const params = new URLSearchParams(navigation.searchParams);
+      params.delete("engineering_settings");
+      const qs = params.toString();
+      navigation.replace(qs ? `${navigation.pathname}?${qs}` : navigation.pathname);
+    }
+  }, [navigation]);
+  const handleCloseWikiRecords = useCallback(() => {
+    if (!navigation.searchParams.has("wiki_records")) return;
+    const params = new URLSearchParams(navigation.searchParams);
+    params.delete("wiki_records");
+    const qs = params.toString();
+    navigation.replace(qs ? `${navigation.pathname}?${qs}` : navigation.pathname);
+  }, [navigation]);
   const wikiSettingsHost = useMemo(() => project ? {
     project, open: openSettings,
     records: <Suspense fallback={null}><WikiAgentPanel records projectId={project.id} projectTitle={project.title} /></Suspense>,
@@ -341,7 +372,7 @@ export function useProjectEngineeringShell({
       stagesError={graphQuery.isError}
       pending={updateEngineering.isPending || setMilestones.isPending}
       open={settingsOpen}
-      onOpenChange={setSettingsOpen}
+      onOpenChange={handleSettingsOpenChange}
       skillBindings={skillBindings}
       skillsLoading={agentsQuery.isLoading}
       skillsError={agentsQuery.isError}
@@ -466,6 +497,9 @@ export function useProjectEngineeringShell({
     ) : null,
     headerTrailing: enabled ? (
       <WikiSettingsContext.Provider value={wikiSettingsHost}>
+        {requestedWikiRecords && project && <Suspense fallback={null}>
+          <WikiAgentPanel records open onOpenChange={(open) => { if (!open) handleCloseWikiRecords(); }} projectId={projectId} projectTitle={project.title} />
+        </Suspense>}
         {tab !== "wiki" && project && !project.archived_at && <Suspense fallback={null}>
           <WikiAgentPanel compact projectId={projectId} projectTitle={project.title} />
         </Suspense>}

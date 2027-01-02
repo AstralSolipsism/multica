@@ -856,5 +856,16 @@
     "audit": "放行依據",
     "attested": "已採信測試確認",
     "history": "歷史意見"
+  },
+  "wikiAutomation": {
+    "sectionTitle": "專案 Wiki 檢查",
+    "leadSectionTitle": "我的專案巡檢",
+    "projectWorkTitle": "專案週期工作",
+    "chip": "Wiki 檢查",
+    "lastScanColumn": "最近掃描",
+    "noInvestigation": "未見智慧體調查 · 不代表無異常",
+    "manageSettings": "管理設定",
+    "openCheckin": "開啟巡檢",
+    "loadError": "無法載入專案 Wiki 檢查。"
   }
 }

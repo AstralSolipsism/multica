@@ -665,4 +665,22 @@ describe("Manual project check-ins", () => {
     expect(screen.getByRole("switch")).toHaveAttribute("aria-disabled", "true");
     expect(api.runProjectCheckin).not.toHaveBeenCalled();
   });
+
+  it("opens the check-in panel automatically on mount when requested without writing", async () => {
+    api.getProjectCheckin.mockResolvedValue({ ...started, status: "reported", message_id: "reply", brief: "Ready." });
+    const client = new QueryClient({ defaultOptions: { mutations: { retry: false } } });
+    const card: CheckinCard = createPopoverHandle();
+    const onAutoOpened = vi.fn();
+    render(
+      <QueryClientProvider client={client}>
+        <I18nProvider locale="en" resources={{ en: { autopilots, projects, chat, common, issues, inbox } }}>
+          <ProjectWakeupControl card={card} project={project} wakeups={[]} openOnMount onAutoOpened={onAutoOpened} />
+        </I18nProvider>
+      </QueryClientProvider>,
+    );
+    expect(await screen.findByTestId("project-wakeup-panel")).toBeVisible();
+    expect(onAutoOpened).toHaveBeenCalledTimes(1);
+    expect(api.runProjectCheckin).not.toHaveBeenCalled();
+    expect(api.updateProject).not.toHaveBeenCalled();
+  });
 });

@@ -856,5 +856,16 @@
     "audit": "放行依据",
     "attested": "测试确认已采信",
     "history": "历史意见"
+  },
+  "wikiAutomation": {
+    "sectionTitle": "项目 Wiki 检查",
+    "leadSectionTitle": "我的项目巡检",
+    "projectWorkTitle": "项目周期工作",
+    "chip": "Wiki 检查",
+    "lastScanColumn": "最近扫描",
+    "noInvestigation": "未见智能体调查 · 不代表无异常",
+    "manageSettings": "管理设置",
+    "openCheckin": "打开巡检",
+    "loadError": "无法加载项目 Wiki 检查。"
   }
 }

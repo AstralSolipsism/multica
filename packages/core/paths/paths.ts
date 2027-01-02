@@ -59,7 +59,7 @@ export function isMyAgentsSearch(searchParams: URLSearchParams): boolean {
 
 export interface ProjectDetailTarget {
   milestone?: number;
-  tab?: "overview" | "star_map" | "issues" | "wiki" | "activity";
+  tab?: "overview" | "star_map" | "issues" | "wiki" | "activity" | "chat";
   page?: string;
   section?: string;
   thread?: string;
@@ -67,6 +67,9 @@ export interface ProjectDetailTarget {
   rev?: number;
   focus?: string;
   intent?: "line" | "chain";
+  checkin?: boolean;
+  engineeringSettings?: boolean;
+  wikiRecords?: boolean;
 }
 
 function workspaceScoped(slug: string) {
@@ -96,6 +99,9 @@ function workspaceScoped(slug: string) {
       if (target.rev !== undefined) query.set("rev", String(target.rev));
       if (target.focus !== undefined) query.set("focus", target.focus);
       if (target.intent !== undefined) query.set("intent", target.intent);
+      if (target.checkin) query.set("checkin", "1");
+      if (target.engineeringSettings) query.set("engineering_settings", "1");
+      if (target.wikiRecords) query.set("wiki_records", "1");
       const search = query.toString();
       return search ? `${path}?${search}` : path;
     },

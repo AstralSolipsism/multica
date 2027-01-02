@@ -54,6 +54,8 @@ interface ProjectWorkbenchChatProps {
   rightPanelOpen?: boolean;
   toggleRef?: Ref<HTMLButtonElement>;
   onToggleRightPanel?: () => void;
+  openCheckin?: boolean;
+  onCheckinOpened?: () => void;
 }
 
 /**
@@ -163,6 +165,8 @@ export function ProjectWorkbenchChat({
   rightPanelOpen = true,
   toggleRef,
   onToggleRightPanel,
+  openCheckin = false,
+  onCheckinOpened,
 }: ProjectWorkbenchChatProps) {
   const wsId = useWorkspaceId();
   const qc = useQueryClient();
@@ -301,6 +305,8 @@ export function ProjectWorkbenchChat({
             card={checkinCard}
             project={project}
             wakeups={conversation.wakeups}
+            openOnMount={openCheckin}
+            onAutoOpened={onCheckinOpened}
           />
           <ProjectWorkbenchLeadPicker
             project={project}

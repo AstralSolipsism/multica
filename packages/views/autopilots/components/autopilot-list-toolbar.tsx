@@ -60,12 +60,15 @@ export function AutopilotFilterMenu({
   filters,
   onToggleFilter,
   allRows,
+  extraAssignees = [],
 }: {
   filters: AutopilotListFilters;
   onToggleFilter: (key: keyof AutopilotListFilters, value: string) => void;
   /** Rows within the current scope, unfiltered — option lists and counts
    *  derive from this set. */
   allRows: Autopilot[];
+  /** Additional assignees from project periodic work (Lead / Wiki maintainer). */
+  extraAssignees?: { type: string; id: string }[];
 }) {
   const { t } = useT("autopilots");
   const { getActorName } = useActorName();
@@ -107,6 +110,12 @@ export function AutopilotFilterMenu({
     );
     for (const kind of row.trigger_kinds ?? []) {
       triggerKindCounts.set(kind, (triggerKindCounts.get(kind) ?? 0) + 1);
+    }
+  }
+  for (const extra of extraAssignees) {
+    const aKey = actorFilterValue(extra.type, extra.id);
+    if (!assigneeOptions.has(aKey)) {
+      assigneeOptions.set(aKey, { type: extra.type, id: extra.id, count: 1 });
     }
   }
 

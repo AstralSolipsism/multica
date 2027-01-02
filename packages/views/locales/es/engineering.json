@@ -856,5 +856,16 @@
     "audit": "Pruebas de entrega",
     "attested": "Confirmación de prueba aceptada",
     "history": "Decisiones anteriores"
+  },
+  "wikiAutomation": {
+    "sectionTitle": "Revisiones Wiki de proyectos",
+    "leadSectionTitle": "Mis seguimientos de proyecto",
+    "projectWorkTitle": "Trabajo periódico de proyectos",
+    "chip": "Revisión Wiki",
+    "lastScanColumn": "Último escaneo",
+    "noInvestigation": "Sin investigación del agente aún · no implica que no haya problemas",
+    "manageSettings": "Gestionar ajustes",
+    "openCheckin": "Abrir seguimiento",
+    "loadError": "No se pudieron cargar las revisiones Wiki de proyectos."
   }
 }

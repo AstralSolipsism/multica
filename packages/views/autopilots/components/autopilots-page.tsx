@@ -11,6 +11,8 @@ import {
   Zap,
 } from "@multica/ui/icons";
 import { useQuery } from "@tanstack/react-query";
+import { useAuthStore } from "@multica/core/auth";
+import { parseWorkspaceAutomationSettings } from "@multica/core/autopilots";
 import { autopilotListOptions } from "@multica/core/autopilots/queries";
 import {
   useAutopilotsViewStore,
@@ -21,7 +23,8 @@ import {
 } from "@multica/core/autopilots/stores";
 import { isRunSkippedByLimit } from "@multica/core/billing";
 import { useWorkspaceId } from "@multica/core/hooks";
-import { useWorkspacePaths } from "@multica/core/paths";
+import { useCurrentWorkspace, useWorkspacePaths } from "@multica/core/paths";
+import { projectListOptions, workspaceWikiChecksOptions } from "@multica/core/projects/queries";
 import { useActorName } from "@multica/core/workspace/hooks";
 import type { Autopilot } from "@multica/core/types";
 import { Badge } from "@multica/ui/components/ui/badge";
@@ -62,6 +65,16 @@ import {
   AutopilotBatchToolbar,
   AutopilotRowActions,
 } from "./autopilot-list-actions";
+import { PAGE_GUTTER } from "../../layout/page-header";
+import { AutomationList, AutomationSection } from "./automation-row";
+import {
+  CheckinRoutine,
+  WikiChecksSection,
+  collectProjectPeriodicActors,
+  hasCheckin,
+  matchesCheckinFilters,
+  matchesWikiCheckFilters,
+} from "./project-periodic-work";
 import { isWakeupsTab } from "./wakeups-tab";
 import { AutopilotsIntro } from "./autopilots-intro";
 import { useAutopilotCreate } from "./use-autopilot-create";
@@ -271,8 +284,11 @@ export function AutopilotsPage() {
 function AutopilotList() {
   const { t } = useT("autopilots");
   const { t: tLayout } = useT("layout");
+  const { t: tEng } = useT("engineering");
   const locale = useLocale();
   const wsId = useWorkspaceId();
+  const viewer = useAuthStore((s) => s.user?.id ?? "");
+  const workspaceQuiet = parseWorkspaceAutomationSettings(useCurrentWorkspace()?.settings).quietHours;
   const wsPaths = useWorkspacePaths();
   const {
     data: autopilots = [],
@@ -281,6 +297,19 @@ function AutopilotList() {
     refetch: refetchList,
   } = useQuery({
     ...autopilotListOptions(wsId),
+    enabled: !!wsId,
+  });
+  const { data: projects = [], isPending: projectsPending } = useQuery({
+    ...projectListOptions(wsId),
+    enabled: !!wsId,
+  });
+  const {
+    data: wikiChecksData,
+    isPending: wikiChecksPending,
+    isError: wikiChecksError,
+    refetch: refetchWikiChecks,
+  } = useQuery({
+    ...workspaceWikiChecksOptions(wsId, viewer),
     enabled: !!wsId,
   });
   const limit = useAutopilotLimit(wsId);
@@ -455,7 +484,62 @@ function AutopilotList() {
   const selectedRows = rows.filter((a) => selectedIds.has(a.id));
 
   const totalCount = autopilots.length;
-  const showEmpty = !isLoading && !listError && totalCount === 0;
+  const allCheckins = useMemo(() => projects.filter(hasCheckin), [projects]);
+  const allWikiChecks = useMemo(() => wikiChecksData?.items ?? [], [wikiChecksData]);
+  const extraAssignees = useMemo(
+    () => collectProjectPeriodicActors(allCheckins, allWikiChecks),
+    [allCheckins, allWikiChecks],
+  );
+  const filteredCheckins = useMemo(
+    () =>
+      allCheckins.filter((p) => {
+        if (scope === "active" && !p.checkin_enabled) return false;
+        if (scope === "paused" && p.checkin_enabled) return false;
+        return matchesCheckinFilters(p, filters);
+      }),
+    [allCheckins, scope, filters],
+  );
+  const filteredWikiChecks = useMemo(
+    () =>
+      allWikiChecks.filter((item) => {
+        if (scope === "active" && item.needs_attention) return false;
+        if (scope === "paused" && !item.needs_attention) return false;
+        return matchesWikiCheckFilters(item, filters);
+      }),
+    [allWikiChecks, scope, filters],
+  );
+  const projectPeriodicTotal = allCheckins.length + allWikiChecks.length;
+  const hasVisibleProjectWork =
+    filteredCheckins.length > 0 || filteredWikiChecks.length > 0 || wikiChecksError;
+  const showEmpty =
+    !isLoading &&
+    !projectsPending &&
+    !wikiChecksPending &&
+    !listError &&
+    totalCount === 0 &&
+    projectPeriodicTotal === 0 &&
+    !wikiChecksError;
+  const projectWorkSections = (
+    <div className="flex flex-col gap-8">
+      {filteredCheckins.length > 0 && (
+        <AutomationSection
+          label={tEng(($) => $.wikiAutomation.leadSectionTitle)}
+          count={filteredCheckins.length}
+          timeLabel={t(($) => $.page.table.next_run)}
+          hasSwitch
+        >
+          {filteredCheckins.map((project) => (
+            <CheckinRoutine key={project.id} project={project} workspaceQuiet={workspaceQuiet} />
+          ))}
+        </AutomationSection>
+      )}
+      <WikiChecksSection
+        items={filteredWikiChecks}
+        error={wikiChecksError}
+        onRetry={() => void refetchWikiChecks()}
+      />
+    </div>
+  );
 
   return (
     // relative: positioning anchor for the batch toolbar (page-centered,
@@ -481,6 +565,7 @@ function AutopilotList() {
               filters={filters}
               onToggleFilter={toggleFilter}
               allRows={scopeRows}
+              extraAssignees={extraAssignees}
             />
             {narrowed && <CollectionResetButton onClick={clearFilters} />}
           </>
@@ -501,7 +586,7 @@ function AutopilotList() {
         }
       />
 
-      {!listError && !isLoading && !showEmpty && (
+      {!listError && !isLoading && totalCount > 0 && (
         <AutopilotLimitBanner wsId={wsId} limit={limit} />
       )}
 
@@ -526,6 +611,37 @@ function AutopilotList() {
         />
       ) : showEmpty ? (
         <AutopilotsIntro onCreate={openCreate} />
+      ) : totalCount === 0 && !isLoading ? (
+        hasVisibleProjectWork ? (
+          <AutomationList>{projectWorkSections}</AutomationList>
+        ) : (
+          <CollectionNoMatches
+            title={t(($) => $.page.no_matches)}
+            onReset={clearFilters}
+            hasFilters={narrowed}
+          />
+        )
+      ) : hasVisibleProjectWork ? (
+        <div className="min-h-0 flex-1 overflow-y-auto">
+          <CollectionList
+            embedded
+            label={scopeLabels[scope]}
+            columns={columns}
+            hiddenColumns={hiddenColumns}
+            rows={rows}
+            loading={isLoading}
+            getRowId={(a) => a.id}
+            getRowHref={(a) => wsPaths.autopilotDetail(a.id)}
+            getRowTitle={(a) => a.title}
+            rowMenu={(a) => <AutopilotRowActions row={a} />}
+            sort={sort}
+            selection={{ selectedIds, onChange: setSelectedIds }}
+            empty={null}
+          />
+          <div className={`border-t border-surface-border @container/automation mx-auto w-full max-w-[1072px] py-8 ${PAGE_GUTTER}`}>
+            {projectWorkSections}
+          </div>
+        </div>
       ) : (
         <CollectionList
           label={scopeLabels[scope]}

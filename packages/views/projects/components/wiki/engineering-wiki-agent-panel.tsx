@@ -34,15 +34,16 @@ const ImpactPreview = lazy(async () => ({ default: (await import("./engineering-
 type Props = { projectId: string; request?: ImpactRequest; projectTitle?: string; initialQuestion?: string; records?: boolean };
 type Actions = ReturnType<typeof useWikiAgentActions>;
 
-export function WikiAgentPanel({ compact, ...props }: Props & { compact?: boolean }) {
+export function WikiAgentPanel({ compact, open, onOpenChange, ...props }: Props & { compact?: boolean; open?: boolean; onOpenChange?: (open: boolean) => void }) {
   const { t } = useT("engineering");
   const title = t(($) => props.records ? $.wikiAgent.records : $.wikiAgent.title);
   const r = props.request;
   const ref = r && [r.page_slug, r.section, r.component_fqn, r.edge_source, r.edge_target].filter(Boolean).join(" · ");
-  return <Sheet>
-    <SheetTrigger render={<Button type="button" variant={compact ? "ghost" : "outline"} size={compact ? "icon-xs" : "xs"} aria-label={title} title={title} />}>
+  const controlled = open !== undefined;
+  return <Sheet open={open} onOpenChange={onOpenChange}>
+    {!controlled && <SheetTrigger render={<Button type="button" variant={compact ? "ghost" : "outline"} size={compact ? "icon-xs" : "xs"} aria-label={title} title={title} />}>
       <MessageSquare aria-hidden="true" />{!compact && title}
-    </SheetTrigger>
+    </SheetTrigger>}
     <SheetContent className="gap-0 data-[side=right]:w-full data-[side=right]:sm:max-w-4xl">
       <SheetHeader className="border-b pr-12">
         <SheetTitle>{props.records ? t(($) => $.wikiAgent.name) : title}</SheetTitle>

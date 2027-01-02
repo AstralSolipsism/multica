@@ -1,6 +1,6 @@
 "use client";
 
-import { useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { AlarmClock, ArrowRight, ChevronDown } from "@multica/ui/icons";
 import { AnimatedHeight } from "@multica/ui/components/ui/animated-height";
 import { Button } from "@multica/ui/components/ui/button";
@@ -33,10 +33,23 @@ interface WakeupProps {
  * The project's check-in and the follow-ups still owed in this conversation.
  * The card is one popover: check-in dividers in the chat open it through the same handle.
  */
-export function ProjectWakeupControl({ card, project: saved, wakeups }: WakeupProps & { card: CheckinCard }) {
+export function ProjectWakeupControl({
+  card,
+  project: saved,
+  wakeups,
+  openOnMount = false,
+  onAutoOpened,
+}: WakeupProps & {
+  card: CheckinCard;
+  openOnMount?: boolean;
+  onAutoOpened?: () => void;
+}) {
   const project = useProjectWithPendingUpdates(saved);
   const { t } = useT("projects");
   const locale = useLocale();
+  const triggerId = useId();
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const autoOpenedForSessionRef = useRef<string | null>(null);
   // Closing the popover to check something in the chat must not lose the text.
   const [draft, setDraft] = useState<string>();
   const open = openWakeups(wakeups);
@@ -47,10 +60,24 @@ export function ProjectWakeupControl({ card, project: saved, wakeups }: WakeupPr
   const label = [cadence, followups].filter(Boolean).join(" · ") || checkin;
   const zh = locale.startsWith("zh");
 
+  useEffect(() => {
+    if (!openOnMount || !project.chat_session_id) return;
+    if (autoOpenedForSessionRef.current === project.chat_session_id) return;
+    autoOpenedForSessionRef.current = project.chat_session_id;
+    const handle = card as { open?: (triggerId: string | null) => void };
+    if (typeof handle.open === "function") {
+      handle.open(triggerId);
+    } else {
+      triggerRef.current?.click();
+    }
+    onAutoOpened?.();
+  }, [card, onAutoOpened, openOnMount, project.chat_session_id, triggerId]);
+
   return (
     <>
       <div className="@container/checkin min-w-6 flex-1">
         <PopoverTrigger
+          id={triggerId}
           handle={card}
           payload="start"
           aria-label={label}
@@ -58,6 +85,7 @@ export function ProjectWakeupControl({ card, project: saved, wakeups }: WakeupPr
           data-testid="project-wakeup-trigger"
           render={
             <Button
+              ref={triggerRef}
               variant="ghost"
               size="sm"
               className="max-w-full gap-1 rounded-md px-1 text-caption font-normal text-muted-foreground data-[popup-open]:bg-surface-selected data-[popup-open]:text-foreground"

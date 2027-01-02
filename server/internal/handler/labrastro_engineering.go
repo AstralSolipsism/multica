@@ -268,6 +268,7 @@ func (h *Handler) RegisterLabrastroEngineeringRoutes(r chi.Router) {
 	h.RegisterLabrastroImpactApplyRoutes(r)
 	h.RegisterLabrastroImpactPreviewRoutes(r)
 	h.RegisterLabrastroWikiAgentRoutes(r)
+	h.RegisterLabrastroWikiCheckSummaryRoutes(r)
 	h.RegisterLabrastroIntentCheckRoutes(r)
 	if h.Bus != nil {
 		h.Bus.Subscribe(protocol.EventIssueUpdated, h.pruneMovedIssueMilestones)
