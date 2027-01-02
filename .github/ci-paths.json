@@ -56,6 +56,8 @@
   ],
   "backend": [
     "server/**",
+    "scripts/check-cli-compat.sh",
+    "scripts/upstream-sync/ledger.json",
     "scripts/check-gofmt.sh",
     "scripts/check-gofmt.test.sh",
     "scripts/gofmt-upstream-exceptions.txt",

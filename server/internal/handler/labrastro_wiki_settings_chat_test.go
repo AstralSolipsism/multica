@@ -168,17 +168,21 @@ func TestWikiSettingsOnlyUnbound(t *testing.T) {
 	}
 }
 
-func newWikiSettingsInput(t *testing.T) (*wikiAgentFixture, string, SendChatMessageResponse) {
+func newWikiSettingsInput(t *testing.T, lead bool) (*wikiAgentFixture, string, SendChatMessageResponse) {
 	t.Helper()
 	a := newWikiSettingsProject(t)
 	session := dbfx.ChatSession(t, a.agent, testutil.Cols{"explicitly_created_at": testutil.Raw("now()")})
+	if lead {
+		dbfx.Exec(t, "UPDATE chat_session SET project_id=$1,is_project_main=true WHERE id=$2", a.project, session)
+		dbfx.Exec(t, "UPDATE project SET lead_agent_id=$1,chat_session_id=$2 WHERE id=$3", a.agent, session, a.project)
+	}
 	dbfx.Cleanup(t, testutil.DeleteTasksWhere("chat_session_id=$1"), session)
 	sent := sendChatGuidance(t, session, map[string]any{"content": "Assign the maintainer."})
 	return a, session, sent
 }
 
 func TestWikiSettingsRequiresLiveInputAndBinding(t *testing.T) {
-	a, session, sent := newWikiSettingsInput(t)
+	a, session, sent := newWikiSettingsInput(t, false)
 	markTaskRunning(t, t.Context(), sent.TaskID)
 	patch := map[string]any{"wiki_agent_id": a.agent, "decision_input_id": sent.MessageID, "binding_epoch": 0}
 	dbfx.Exec(t, "UPDATE agent_task_queue SET status='running',initiator_user_id=$1,originator_user_id=$1,accountable_user_id=$1 WHERE id=$2", testUserID, a.task)
@@ -219,7 +223,7 @@ func TestWikiSettingsRequiresLiveInputAndBinding(t *testing.T) {
 func TestWikiSettingsRejectsIneligibleSources(t *testing.T) {
 	for _, source := range []string{"queued", "completed", "cancelled", "archived-project", "archived-chat", "project-channel", "external-channel", "tip"} {
 		t.Run(source, func(t *testing.T) {
-			a, session, sent := newWikiSettingsInput(t)
+			a, session, sent := newWikiSettingsInput(t, false)
 			a.token = inboxTaskCredential(t, sent.TaskID, a.agent, testWorkspaceID, testUserID)
 			patch := map[string]any{"wiki_agent_id": a.agent, "decision_input_id": sent.MessageID, "binding_epoch": 0}
 			if source == "queued" {

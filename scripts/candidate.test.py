@@ -51,9 +51,15 @@ def fixture(root):
         target = root / "server/cmd" / name / "main.go"
         target.parent.mkdir(parents=True)
         body = '''package main
-import ("encoding/json"; "os"; "runtime")
+import ("encoding/json"; "fmt"; "os"; "runtime"; "strings")
 var version,commit,date string
-func main() { json.NewEncoder(os.Stdout).Encode(map[string]string{"version":version,"commit":commit,"date":date,"go":runtime.Version(),"os":runtime.GOOS,"arch":runtime.GOARCH}) }
+func main() {
+    if os.Args[len(os.Args)-1] == "--help" {
+        path, _, _ := strings.Cut(strings.Join(os.Args[1:], " "), " --")
+        fmt.Println("multica", path, "[flags]")
+        return
+    }
+    json.NewEncoder(os.Stdout).Encode(map[string]string{"version":version,"commit":commit,"date":date,"go":runtime.Version(),"os":runtime.GOOS,"arch":runtime.GOARCH}) }
 ''' if name == "multica" else f'''package main
 import "fmt"
 var version,commit,date string
@@ -159,6 +165,9 @@ def main():
             meta = c.identity()
             inputs = build_inputs(root, meta)
             c.load_inputs(inputs, meta, CTX)
+            # A zero exit with help for a different command is not support.
+            reject(lambda: c.verify_cli_options([root / "dist/binaries/linux-amd64", "version"], root),
+                   "CLI did not resolve")
             receipt_path = inputs / "candidate-123-1-cli/receipt.json"
             original = c.read(receipt_path)
             for field, value in (("run_id", "999"), ("run_attempt", "2"), ("version", "1.2.3-labrastro.2"), ("repository", "other/repo"), ("result", "skipped")):
