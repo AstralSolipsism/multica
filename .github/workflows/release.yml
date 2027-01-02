@@ -142,7 +142,13 @@ jobs:
       - run: npm ci --prefix server --ignore-scripts
       - run: go run ./cmd/migrate up
         working-directory: server
-      - run: bash scripts/test-go.sh --race
+      - run: bash scripts/check-cli-compat.sh
+      - name: Exercise the candidate CLI against the isolated handler database
+        env:
+          LABRASTRO_TEST_CLI: ${{ runner.temp }}/multica
+        run: |
+          (cd server && go build -race -o "$LABRASTRO_TEST_CLI" ./cmd/multica)
+          bash scripts/test-go.sh --race
       - run: go tool govulncheck ./...
         working-directory: server
       - run: bash scripts/install.test.sh

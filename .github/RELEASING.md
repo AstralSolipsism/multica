@@ -473,7 +473,7 @@ production. Passing it explicitly requires an `https://` origin (see
 | Job | Required work and handoff |
 | --- | --- |
 | `verify`, `prepare` | Static guards/actionlint/GoReleaser check; fresh full fork checkout, exact tag/SHA/main preflight; resolve and validate the asset prefix; refuse any existing Release; preserve successful candidate preflight |
-| `qa-go` | Isolated PostgreSQL/Redis, migrations, guarded race tests, live `govulncheck`, Bash installer regressions |
+| `qa-go` | Isolated PostgreSQL/Redis, migrations, upstream CLI comparison, guarded race tests including Wiki CLI recovery, live `govulncheck`, Bash installer regressions |
 | `qa-web` | Locked pnpm install; Web/Desktop/shared typechecks and tests without Turbo result reuse; packaging/feed, backend, image-contract and aggregate regressions |
 | `cli` | GoReleaser `release --clean --skip=publish`, explicitly selected candidate tag; all six targets and both naming schemes |
 | `backend` | Existing `make candidate-backend`, independent archive verification; QEMU required for cross-target version execution |
@@ -513,6 +513,27 @@ Keep `candidate-preflight.json` from the successful candidate together with
 its workflow and validation evidence. Any later `.github/release-history/<tag>.json`
 must derive from that real preflight and pass independent review into fork
 main. Never commit test receipts or infer acceptance merely from tag existence.
+
+### CLI and daemon compatibility
+
+- CI and `qa-go` run `bash scripts/check-cli-compat.sh` against the commit in
+  `scripts/upstream-sync/ledger.json`. The Go suite checks the engineering
+  examples against Cobra. To replay the Wiki write, lost response, receipt,
+  replay and concurrent edit tests, set `DATABASE_URL` to a disposable migrated
+  database and `LABRASTRO_TEST_CLI` to the absolute candidate binary path.
+  Run `go test -count=1 -run TestWikiSettingsCLI -v ./internal/handler` from
+  `server/`. Check that all three scenarios ran.
+- Assembly probes Wiki, review and release-check flags on both unpacked Linux
+  binaries using help only. Other targets receive binary metadata checks.
+- Before changing either the service or a Runtime, compare the incoming
+  built-in references with the CLI actually used by each managed profile.
+  Check `multica version --output json`, the running daemon revision, the
+  download checksum and the command help. On an unknown flag, stop affected
+  writes and upgrade CLI and daemon together. Preserve message IDs, epochs,
+  vacancy conditions and review versions. Never fall back to an audited check
+  for a preview. After restart confirm the process version and heartbeat,
+  then verify the authorized read path and its JSON in a fresh task.
+  Keep unverified and unmanaged profiles separate.
 
 ## Failure recovery
 
