@@ -15,6 +15,10 @@ export const workspaceWikiChecksKey = (wsId: string, viewer?: string) =>
 
 const TERMINAL_WIKI_CHECK_STATUSES = new Set(["completed", "failed", "cancelled"]);
 
+export function isWikiCheckActiveStatus(status: string | null | undefined): boolean {
+  return Boolean(status && !TERMINAL_WIKI_CHECK_STATUSES.has(status));
+}
+
 export function workspaceWikiChecksOptions(wsId: string, viewer?: string) {
   return queryOptions({
     queryKey: workspaceWikiChecksKey(wsId, viewer),
@@ -25,10 +29,7 @@ export function workspaceWikiChecksOptions(wsId: string, viewer?: string) {
     refetchInterval: (q) => {
       const items = q.state.data?.items;
       if (!items || items.length === 0) return false;
-      const hasActive = items.some((item) => {
-        const status = item.latest_check?.status;
-        return Boolean(status && !TERMINAL_WIKI_CHECK_STATUSES.has(status));
-      });
+      const hasActive = items.some((item) => isWikiCheckActiveStatus(item.latest_check?.status));
       return hasActive ? 2000 : 15000;
     },
   });

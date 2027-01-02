@@ -659,4 +659,18 @@ describe("ProjectDetail engineering shell", () => {
     renderProjectDetail("tab=overview");
     expect(await screen.findByText(/Ask an agent/)).toBeInTheDocument();
   });
+
+  it("reopens engineering settings on renewed navigation to the same URL", async () => {
+    mocks.engineering = engineeringResponse(true);
+    const target = "tab=overview&engineering_settings=1";
+    const page = renderProjectDetail(target);
+    const dialog = await screen.findByRole("dialog", { name: "Engineering settings" });
+    expect(mocks.replace).toHaveBeenCalledWith("/test-workspace/projects/project-1?tab=overview");
+    page.navigate("tab=overview");
+    fireEvent.keyDown(dialog, { key: "Escape", code: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Engineering settings" })).toBeNull());
+    mocks.replace.mockClear();
+    page.navigate(target);
+    expect(await screen.findByRole("dialog", { name: "Engineering settings" })).toBeVisible();
+  });
 });

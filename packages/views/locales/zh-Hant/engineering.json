@@ -884,7 +884,6 @@
   "wikiAutomation": {
     "sectionTitle": "專案 Wiki 檢查",
     "leadSectionTitle": "我的專案巡檢",
-    "projectWorkTitle": "專案週期工作",
     "chip": "Wiki 檢查",
     "lastScanColumn": "最近掃描",
     "noInvestigation": "未見 AI 代理調查 · 不代表無異常",

@@ -102,25 +102,6 @@ export function cleanProjectTabParams(params: URLSearchParams, next: ProjectTab 
   return cleaned;
 }
 
-export function useProjectCheckinAutoOpen(projectId: string): {
-  openOnMount: boolean;
-  onAutoOpened: () => void;
-} {
-  const navigation = useNavigation();
-  const openedRef = useRef<string | null>(null);
-  const requested = navigation.searchParams?.get("checkin") === "1";
-  const openOnMount = requested && openedRef.current !== projectId;
-  const onAutoOpened = useCallback(() => {
-    openedRef.current = projectId;
-    if (!navigation.searchParams?.has("checkin")) return;
-    const params = new URLSearchParams(navigation.searchParams);
-    params.delete("checkin");
-    const qs = params.toString();
-    navigation.replace(qs ? `${navigation.pathname}?${qs}` : navigation.pathname);
-  }, [navigation, projectId]);
-  return { openOnMount, onAutoOpened };
-}
-
 export interface ProjectEngineeringShellInput {
   project: Project | undefined;
   projectId: string;
@@ -215,18 +196,7 @@ export function useProjectEngineeringShell({
   const [settingsOpen, setSettingsOpen] = useState(false);
   const openSettings = useCallback(() => setSettingsOpen(true), []);
   const requestedSettings = navigation.searchParams.get("engineering_settings") === "1";
-  const settingsAutoOpenedRef = useRef<string | null>(null);
   const requestedWikiRecords = !checkInput && tab === "wiki" && navigation.searchParams.get("wiki_records") === "1";
-  const searchString = navigation.searchParams.toString();
-  const handleSettingsOpenChange = useCallback((open: boolean) => {
-    setSettingsOpen(open);
-    if (!open && navigation.searchParams.has("engineering_settings")) {
-      const params = new URLSearchParams(navigation.searchParams);
-      params.delete("engineering_settings");
-      const qs = params.toString();
-      navigation.replace(qs ? `${navigation.pathname}?${qs}` : navigation.pathname);
-    }
-  }, [navigation]);
   const handleCloseWikiRecords = useCallback(() => {
     if (!navigation.searchParams.has("wiki_records")) return;
     const params = new URLSearchParams(navigation.searchParams);
@@ -246,15 +216,12 @@ export function useProjectEngineeringShell({
   const { isDecider } = engineeringPermissions(userId, membersQuery.data ?? [], project, agentsQuery.data ?? []);
   useEffect(() => {
     if (!requestedSettings || !enabled || !config || !isDecider) return;
-    const key = `${projectId}:${searchString}`;
-    if (settingsAutoOpenedRef.current === key) return;
-    settingsAutoOpenedRef.current = key;
     setSettingsOpen(true);
     const params = new URLSearchParams(navigation.searchParams);
     params.delete("engineering_settings");
     const qs = params.toString();
     navigation.replace(qs ? `${navigation.pathname}?${qs}` : navigation.pathname);
-  }, [config, enabled, isDecider, navigation, projectId, requestedSettings, searchString]);
+  }, [config, enabled, isDecider, navigation, requestedSettings]);
   const skillBindings = useMemo(() => strixnovaSkillBindings(agentsQuery.data ?? []), [agentsQuery.data]);
 
   useEffect(() => {
@@ -396,7 +363,7 @@ export function useProjectEngineeringShell({
       stagesError={graphQuery.isError}
       pending={updateEngineering.isPending || setMilestones.isPending}
       open={settingsOpen}
-      onOpenChange={handleSettingsOpenChange}
+      onOpenChange={setSettingsOpen}
       skillBindings={skillBindings}
       skillsLoading={agentsQuery.isLoading}
       skillsError={agentsQuery.isError}

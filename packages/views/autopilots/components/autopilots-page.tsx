@@ -630,27 +630,6 @@ function AutopilotList() {
             hasFilters={narrowed}
           />
         )
-      ) : hasVisibleProjectWork ? (
-        <div className="min-h-0 flex-1 overflow-y-auto">
-          <CollectionList
-            embedded
-            label={scopeLabels[scope]}
-            columns={columns}
-            hiddenColumns={hiddenColumns}
-            rows={rows}
-            loading={isLoading}
-            getRowId={(a) => a.id}
-            getRowHref={(a) => wsPaths.autopilotDetail(a.id)}
-            getRowTitle={(a) => a.title}
-            rowMenu={(a) => <AutopilotRowActions row={a} />}
-            sort={sort}
-            selection={{ selectedIds, onChange: setSelectedIds }}
-            empty={null}
-          />
-          <div className={`border-t border-surface-border @container/automation mx-auto w-full max-w-[1072px] py-8 ${PAGE_GUTTER}`}>
-            {projectWorkSections}
-          </div>
-        </div>
       ) : (
         <CollectionList
           label={scopeLabels[scope]}
@@ -665,11 +644,20 @@ function AutopilotList() {
           sort={sort}
           selection={{ selectedIds, onChange: setSelectedIds }}
           empty={
-            <CollectionNoMatches
-              title={t(($) => $.page.no_matches)}
-              onReset={clearFilters}
-              hasFilters={narrowed}
-            />
+            hasVisibleProjectWork ? null : (
+              <CollectionNoMatches
+                title={t(($) => $.page.no_matches)}
+                onReset={clearFilters}
+                hasFilters={narrowed}
+              />
+            )
+          }
+          footer={
+            hasVisibleProjectWork ? (
+              <div className={`border-t border-surface-border @container/automation mx-auto w-full max-w-[1072px] py-8 ${PAGE_GUTTER}`}>
+                {projectWorkSections}
+              </div>
+            ) : null
           }
         />
       )}

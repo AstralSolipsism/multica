@@ -7,6 +7,7 @@ import { createPopoverHandle } from "@multica/ui/components/ui/popover";
 import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ChatWakeupDivider, CheckinCardContext, type CheckinCard } from "../../chat/components/chat-wakeups";
+import { NavigationProvider } from "../../navigation";
 import * as timezones from "../../common/timezone-select";
 import autopilots from "../../locales/en/autopilots.json";
 import chat from "../../locales/en/chat.json";
@@ -666,20 +667,43 @@ describe("Manual project check-ins", () => {
     expect(api.runProjectCheckin).not.toHaveBeenCalled();
   });
 
-  it("opens the check-in panel automatically on mount when requested without writing", async () => {
+  it("opens check-in from navigation param, consumes it, and reopens on renewed request without writing", async () => {
     api.getProjectCheckin.mockResolvedValue({ ...started, status: "reported", message_id: "reply", brief: "Ready." });
     const client = new QueryClient({ defaultOptions: { mutations: { retry: false } } });
     const card: CheckinCard = createPopoverHandle();
-    const onAutoOpened = vi.fn();
-    render(
+    const replace = vi.fn();
+    const view = (search: string) => (
       <QueryClientProvider client={client}>
         <I18nProvider locale="en" resources={{ en: { autopilots, projects, chat, common, issues, inbox } }}>
-          <ProjectWakeupControl card={card} project={project} wakeups={[]} openOnMount onAutoOpened={onAutoOpened} />
+          <NavigationProvider
+            value={{
+              pathname: "/ws/projects/p1",
+              searchParams: new URLSearchParams(search),
+              hash: "",
+              push: vi.fn(),
+              replace,
+              back: vi.fn(),
+              getShareableUrl: (p) => p,
+            }}
+          >
+            <ProjectWakeupControl card={card} project={project} wakeups={[]} />
+          </NavigationProvider>
         </I18nProvider>
-      </QueryClientProvider>,
+      </QueryClientProvider>
     );
+
+    const page = render(view("tab=chat&checkin=1"));
     expect(await screen.findByTestId("project-wakeup-panel")).toBeVisible();
-    expect(onAutoOpened).toHaveBeenCalledTimes(1);
+    expect(replace).toHaveBeenCalledWith("/ws/projects/p1?tab=chat");
+
+    page.rerender(view("tab=chat"));
+    act(() => card.close());
+    await waitFor(() => expect(card.isOpen).toBe(false));
+
+    replace.mockClear();
+    page.rerender(view("tab=chat&checkin=1"));
+    await waitFor(() => expect(card.isOpen).toBe(true));
+    expect(replace).toHaveBeenCalledWith("/ws/projects/p1?tab=chat");
     expect(api.runProjectCheckin).not.toHaveBeenCalled();
     expect(api.updateProject).not.toHaveBeenCalled();
   });

@@ -884,7 +884,6 @@
   "wikiAutomation": {
     "sectionTitle": "プロジェクト Wiki チェック",
     "leadSectionTitle": "自分のプロジェクト定期確認",
-    "projectWorkTitle": "プロジェクトの定期作業",
     "chip": "Wiki チェック",
     "lastScanColumn": "最新スキャン",
     "noInvestigation": "エージェント調査はまだありません（異常なしを意味しません）",

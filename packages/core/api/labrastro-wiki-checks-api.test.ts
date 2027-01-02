@@ -1,8 +1,7 @@
 // @vitest-environment node
-import { QueryClient } from "@tanstack/react-query";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiClient } from "./client";
-import { dropRevokedWikiChecks, workspaceWikiChecksKey, workspaceWikiChecksOptions } from "../projects/wiki-checks-queries";
+import { workspaceWikiChecksOptions } from "../projects/wiki-checks-queries";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -54,42 +53,6 @@ describe("listWorkspaceWikiChecks", () => {
     const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
     expect(url).toBe("https://wiki.test/api/engineering/wiki-checks");
     expect((init.headers as Record<string, string>)["X-Workspace-ID"]).toBe("ws-1");
-  });
-
-  it("removes revoked projects from cached workspace wiki checks immediately", () => {
-    const qc = new QueryClient();
-    const key = workspaceWikiChecksKey("ws-1", "user-1");
-    qc.setQueryData(key, {
-      items: [
-        {
-          project_id: "proj-revoked",
-          project_title: "Secret",
-          wiki_agent_id: "a1",
-          binding_epoch: 1,
-          checkin_enabled: false,
-          checkin_interval_seconds: 14400,
-          failures: 0,
-          needs_attention: false,
-          can_manage: false,
-        },
-        {
-          project_id: "proj-visible",
-          project_title: "Public",
-          wiki_agent_id: "a2",
-          binding_epoch: 1,
-          checkin_enabled: true,
-          checkin_interval_seconds: 3600,
-          failures: 0,
-          needs_attention: false,
-          can_manage: true,
-        },
-      ],
-    });
-
-    dropRevokedWikiChecks(qc, "ws-1", "proj-revoked");
-
-    const updated = qc.getQueryData<{ items: { project_id: string }[] }>(key);
-    expect(updated?.items.map((item) => item.project_id)).toEqual(["proj-visible"]);
   });
 
   it("parses valid empty lists and rejects malformed payloads as response_unreadable", async () => {

@@ -6,7 +6,7 @@ import { agentTaskSnapshotKeys, agentTasksKeys } from "../agents/queries";
 import { getCurrentWsId } from "../platform/workspace-storage";
 import { projectKeys } from "../projects/queries";
 import { wikiAgentKey } from "../projects/wiki-agent-queries";
-import { dropRevokedWikiChecks, workspaceWikiChecksKey } from "../projects/wiki-checks-queries";
+import { dropRevokedWikiChecks } from "../projects/wiki-checks-queries";
 import { quotaSourceKeys } from "../runtimes/labrastro-quota-queries";
 import { runtimeKeys } from "../runtimes/queries";
 import { skillPackageKeys } from "../skills/package-queries";
@@ -301,22 +301,6 @@ export function createLabrastroRealtimeMessageHandler(
           void qc.invalidateQueries({
             queryKey: projectKeys.engineeringRoot(wsId),
             predicate: ({ queryKey }) => queryKey[4] === "boundary-check" && queryKey[5] === issue.id,
-          });
-        }
-        return false;
-      }
-      case "task:queued":
-      case "task:running":
-      case "task:completed":
-      case "task:failed":
-      case "task:cancelled": {
-        const wsId = getCurrentWsId();
-        if (
-          wsId &&
-          qc.getQueryCache().findAll({ queryKey: workspaceWikiChecksKey(wsId), type: "active" }).length > 0
-        ) {
-          debouncedRefresh(`wiki-checks:${wsId}`, () => {
-            void qc.invalidateQueries({ queryKey: workspaceWikiChecksKey(wsId) });
           });
         }
         return false;

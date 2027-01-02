@@ -884,7 +884,6 @@
   "wikiAutomation": {
     "sectionTitle": "Проверки Wiki проектов",
     "leadSectionTitle": "Мои регулярные проверки проектов",
-    "projectWorkTitle": "Периодическая работа по проектам",
     "chip": "Проверка Wiki",
     "lastScanColumn": "Последнее сканирование",
     "noInvestigation": "Исследование агента ещё не запускалось · это не означает отсутствие проблем",

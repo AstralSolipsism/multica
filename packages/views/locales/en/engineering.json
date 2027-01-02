@@ -884,7 +884,6 @@
   "wikiAutomation": {
     "sectionTitle": "Project Wiki checks",
     "leadSectionTitle": "My project check-ins",
-    "projectWorkTitle": "Project periodic work",
     "chip": "Wiki check",
     "lastScanColumn": "Last scan",
     "noInvestigation": "No agent investigation yet · does not mean no issues",

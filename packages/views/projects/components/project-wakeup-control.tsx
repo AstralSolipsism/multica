@@ -11,7 +11,7 @@ import { useProjectWithPendingUpdates } from "@multica/core/projects/mutations";
 import type { ChatWakeup, Project } from "@multica/core/types";
 import { openWakeups, type CheckinCard } from "../../chat/components/chat-wakeups";
 import { useLocale, useT } from "../../i18n";
-import { AppLink } from "../../navigation";
+import { AppLink, useOptionalNavigation } from "../../navigation";
 import {
   BRIEF_PAGE,
   CheckinBriefPage,
@@ -33,23 +33,13 @@ interface WakeupProps {
  * The project's check-in and the follow-ups still owed in this conversation.
  * The card is one popover: check-in dividers in the chat open it through the same handle.
  */
-export function ProjectWakeupControl({
-  card,
-  project: saved,
-  wakeups,
-  openOnMount = false,
-  onAutoOpened,
-}: WakeupProps & {
-  card: CheckinCard;
-  openOnMount?: boolean;
-  onAutoOpened?: () => void;
-}) {
+export function ProjectWakeupControl({ card, project: saved, wakeups }: WakeupProps & { card: CheckinCard }) {
   const project = useProjectWithPendingUpdates(saved);
   const { t } = useT("projects");
   const locale = useLocale();
   const triggerId = useId();
-  const triggerRef = useRef<HTMLButtonElement>(null);
-  const autoOpenedForSessionRef = useRef<string | null>(null);
+  const navigation = useOptionalNavigation();
+  const requestedCheckin = navigation?.searchParams?.get("checkin") === "1";
   // Closing the popover to check something in the chat must not lose the text.
   const [draft, setDraft] = useState<string>();
   const open = openWakeups(wakeups);
@@ -61,17 +51,13 @@ export function ProjectWakeupControl({
   const zh = locale.startsWith("zh");
 
   useEffect(() => {
-    if (!openOnMount || !project.chat_session_id) return;
-    if (autoOpenedForSessionRef.current === project.chat_session_id) return;
-    autoOpenedForSessionRef.current = project.chat_session_id;
-    const handle = card as { open?: (triggerId: string | null) => void };
-    if (typeof handle.open === "function") {
-      handle.open(triggerId);
-    } else {
-      triggerRef.current?.click();
-    }
-    onAutoOpened?.();
-  }, [card, onAutoOpened, openOnMount, project.chat_session_id, triggerId]);
+    if (!requestedCheckin || !project.chat_session_id || !navigation) return;
+    card.open(triggerId);
+    const params = new URLSearchParams(navigation.searchParams);
+    params.delete("checkin");
+    const qs = params.toString();
+    navigation.replace(qs ? `${navigation.pathname}?${qs}` : navigation.pathname);
+  }, [card, navigation, project.chat_session_id, requestedCheckin, triggerId]);
 
   return (
     <>
@@ -85,7 +71,6 @@ export function ProjectWakeupControl({
           data-testid="project-wakeup-trigger"
           render={
             <Button
-              ref={triggerRef}
               variant="ghost"
               size="sm"
               className="max-w-full gap-1 rounded-md px-1 text-caption font-normal text-muted-foreground data-[popup-open]:bg-surface-selected data-[popup-open]:text-foreground"

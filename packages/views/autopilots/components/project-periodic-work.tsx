@@ -13,6 +13,7 @@ import type { AutopilotListFilters } from "@multica/core/autopilots/stores";
 import { useWorkspacePaths } from "@multica/core/paths";
 import { useRunProjectCheckin, useUpdateProject } from "@multica/core/projects/mutations";
 import {
+  isWikiCheckActiveStatus,
   projectCheckinHref,
   projectEngineeringSettingsHref,
   projectWikiRecordsHref,
@@ -31,13 +32,6 @@ import { quietHoursException, useScheduleReadback } from "./routine-summary";
 import { getDefaultScheduleConfig } from "./schedule-editor/model";
 
 const WIKI_INTERVALS = [1800, 3600, 14400, 86400] as const;
-const ACTIVE_CHECK_STATUSES = new Set([
-  "queued",
-  "deferred",
-  "dispatched",
-  "waiting_local_directory",
-  "running",
-]);
 
 /** A project belongs in the list once its check-in was ever turned on. */
 export function hasCheckin(project: Project): boolean {
@@ -45,26 +39,23 @@ export function hasCheckin(project: Project): boolean {
   return Boolean(project.checkin_enabled || project.checkin_paused_reason || project.checkin_last_checked_at);
 }
 
-// A check-in runs on a schedule under the project's lead; it has no mode or
-// creator, so filtering by either leaves it out.
-export function matchesCheckinFilters(project: Project, filters: AutopilotListFilters): boolean {
+// Project periodic work runs on a schedule under an agent; it has no ordinary
+// autopilot execution mode or creator.
+function matchesPeriodicActorFilters(agentId: string | null | undefined, filters: AutopilotListFilters): boolean {
   if (filters.modes.length > 0 || filters.creators.length > 0) return false;
   if (filters.triggerKinds.length > 0 && !filters.triggerKinds.includes("schedule")) return false;
   return (
     filters.assignees.length === 0 ||
-    (!!project.lead_agent_id && filters.assignees.includes(actorFilterValue("agent", project.lead_agent_id)))
+    (!!agentId && filters.assignees.includes(actorFilterValue("agent", agentId)))
   );
 }
 
-// Project Wiki checks run on the project schedule under the Wiki maintainer;
-// they have no ordinary autopilot execution mode or creator.
+export function matchesCheckinFilters(project: Project, filters: AutopilotListFilters): boolean {
+  return matchesPeriodicActorFilters(project.lead_agent_id, filters);
+}
+
 export function matchesWikiCheckFilters(item: WorkspaceWikiCheckItem, filters: AutopilotListFilters): boolean {
-  if (filters.modes.length > 0 || filters.creators.length > 0) return false;
-  if (filters.triggerKinds.length > 0 && !filters.triggerKinds.includes("schedule")) return false;
-  return (
-    filters.assignees.length === 0 ||
-    filters.assignees.includes(actorFilterValue("agent", item.wiki_agent_id))
-  );
+  return matchesPeriodicActorFilters(item.wiki_agent_id, filters);
 }
 
 export interface ProjectPeriodicFilterRow {
@@ -92,18 +83,16 @@ export function collectProjectPeriodicFilterRows(
   return out;
 }
 
-export function Chip({ tone = "muted", children }: { tone?: "muted" | "brand" | "warning" | "destructive"; children: ReactNode }) {
+export function Chip({ tone = "muted", children }: { tone?: "muted" | "brand" | "destructive"; children: ReactNode }) {
   return (
     <span
       className={cn(
         "inline-flex h-5 shrink-0 items-center gap-1 whitespace-nowrap rounded-sm px-1.5 text-micro tabular-nums",
         tone === "brand"
           ? "bg-brand/10 text-brand"
-          : tone === "warning"
-            ? "bg-warning/15 text-warning"
-            : tone === "destructive"
-              ? "bg-destructive/15 text-destructive"
-              : "bg-muted text-muted-foreground",
+          : tone === "destructive"
+            ? "bg-destructive/15 text-destructive"
+            : "bg-muted text-muted-foreground",
       )}
     >
       {children}
@@ -333,7 +322,7 @@ export function WikiCheckRoutine({ item }: { item: WorkspaceWikiCheckItem }) {
     );
   } else {
     const statusText = wikiCheckStatusLabel(latest.status, tEng, tAgents);
-    const active = ACTIVE_CHECK_STATUSES.has(latest.status);
+    const active = isWikiCheckActiveStatus(latest.status);
     const failed = latest.status === "failed";
     const completed = latest.status === "completed";
     const conclusion = completed ? latest.conclusion.trim() : "";

@@ -884,7 +884,6 @@
   "wikiAutomation": {
     "sectionTitle": "Contrôles Wiki de projet",
     "leadSectionTitle": "Mes points de projet",
-    "projectWorkTitle": "Travail périodique de projet",
     "chip": "Contrôle Wiki",
     "lastScanColumn": "Dernier balayage",
     "noInvestigation": "Aucune analyse d’agent pour l’instant · ne garantit pas l’absence d’anomalie",

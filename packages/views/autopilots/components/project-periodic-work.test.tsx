@@ -95,6 +95,27 @@ function makeCheckinProject(overrides: Partial<Project> = {}): Project {
   } as unknown as Project;
 }
 
+function makeAutopilot(overrides: Partial<Autopilot> = {}): Autopilot {
+  return {
+    id: "auto-1",
+    title: "Daily Digest",
+    status: "active",
+    workspace_id: "ws",
+    description: "",
+    assignee_type: "agent",
+    assignee_id: "agent-atlas",
+    execution_mode: "run_only",
+    created_by_type: "member",
+    created_by_id: "user-1",
+    trigger_kinds: ["schedule"],
+    last_run_at: null,
+    next_run_at: null,
+    created_at: "2026-01-01T00:00:00Z",
+    updated_at: "2026-01-01T00:00:00Z",
+    ...overrides,
+  } as unknown as Autopilot;
+}
+
 function makeWikiCheck(overrides: Partial<WorkspaceWikiCheckItem> = {}): WorkspaceWikiCheckItem {
   return {
     project_id: "proj-wiki-1",
@@ -261,25 +282,7 @@ describe("Project periodic work in Automation (1.0 & Classic)", () => {
 
   it("keeps ordinary autopilots and project periodic work separate in Classic layout", async () => {
     vi.mocked(api.listAutopilots).mockResolvedValue({
-      autopilots: [
-        {
-          id: "auto-1",
-          title: "Daily Digest",
-          status: "active",
-          workspace_id: "ws",
-          description: "",
-          assignee_type: "agent",
-          assignee_id: "agent-atlas",
-          execution_mode: "run_only",
-          created_by_type: "member",
-          created_by_id: "user-1",
-          trigger_kinds: ["schedule"],
-          last_run_at: null,
-          next_run_at: null,
-          created_at: "2026-01-01T00:00:00Z",
-          updated_at: "2026-01-01T00:00:00Z",
-        } as unknown as Autopilot,
-      ],
+      autopilots: [makeAutopilot()],
       total: 1,
     });
     vi.mocked(api.listProjects).mockResolvedValue({ projects: [makeCheckinProject()], total: 1 });
@@ -295,27 +298,28 @@ describe("Project periodic work in Automation (1.0 & Classic)", () => {
     expect(screen.getByRole("region", { name: "Project Wiki checks 1" })).toBeVisible();
   });
 
+  it.each([false, true])("keeps native J shortcut and scroll root on Classic list when wiki=%s", async (withWiki) => {
+    vi.mocked(api.listAutopilots).mockResolvedValue({
+      autopilots: [makeAutopilot()],
+      total: 1,
+    });
+    vi.mocked(api.listWorkspaceWikiChecks).mockResolvedValue({ items: withWiki ? [makeWikiCheck()] : [] });
+
+    mount(false);
+    await screen.findByText("Daily Digest");
+    if (withWiki) await screen.findByText("Glyphaera");
+
+    const grid = screen.getByRole("grid");
+    Object.defineProperty(grid, "getClientRects", { value: () => [grid.getBoundingClientRect()] });
+    expect(document.activeElement).toBe(document.body);
+    await userEvent.keyboard("j");
+    expect(document.activeElement).toBe(grid);
+    expect(grid.closest("[data-tab-scroll-root]")).not.toBeNull();
+  });
+
   it("accumulates assignee and schedule filter counts across autopilots and project periodic work", async () => {
     vi.mocked(api.listAutopilots).mockResolvedValue({
-      autopilots: [
-        {
-          id: "auto-nova",
-          title: "Nova Digest",
-          status: "active",
-          workspace_id: "ws",
-          description: "",
-          assignee_type: "agent",
-          assignee_id: "agent-nova",
-          execution_mode: "run_only",
-          created_by_type: "member",
-          created_by_id: "user-1",
-          trigger_kinds: ["schedule"],
-          last_run_at: null,
-          next_run_at: null,
-          created_at: "2026-01-01T00:00:00Z",
-          updated_at: "2026-01-01T00:00:00Z",
-        } as unknown as Autopilot,
-      ],
+      autopilots: [makeAutopilot({ id: "auto-nova", title: "Nova Digest", assignee_id: "agent-nova" })],
       total: 1,
     });
     vi.mocked(api.listProjects).mockResolvedValue({
