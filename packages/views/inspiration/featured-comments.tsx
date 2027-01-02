@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState, type ReactNode } from "react";
+import { createContext, useContext, useRef, useState, type ReactNode, type RefObject } from "react";
 import type { InspirationComments, InspirationItemDetail } from "@multica/core/api";
 import { ActorAvatar } from "@multica/ui/components/common/actor-avatar";
 import { useIsTruncated } from "@multica/ui/components/common/truncated-tooltip";
@@ -24,26 +24,26 @@ type ItemProps = { workspaceId: string; detail: InspirationItemDetail };
 type Refresh = ReturnType<typeof useCommentRefresh>;
 const COLLAPSED_LINES = 6;
 
+export const CommentPreviewContainer = createContext<RefObject<HTMLDivElement | null> | undefined>(undefined);
+
 export function FeaturedComments({
-  workspaceId, detail, comments, lineCount, children,
-}: ItemProps & { comments: InspirationComments; lineCount: number; children: ReactNode }) {
+  workspaceId, detail, lineCount, children,
+}: ItemProps & { lineCount: number; children: ReactNode }) {
   const { t } = useT("inspiration");
-  const refresh = useCommentRefresh(workspaceId, detail, comments);
-  const status = <CommentStatus comments={comments} refresh={refresh} />;
-  if (!comments.floors.length) {
-    return <><div className="mt-5">{status}</div>{children}</>;
-  }
+  const { comments } = detail;
+  const refresh = useCommentRefresh(workspaceId, detail);
+  const showComments = !lineCount && (detail.content_type === "post" || !!comments);
 
   return (
-    <Tabs className="mt-5 gap-3" defaultValue={lineCount ? "timeline" : "comments"}>
-      <TabsList variant="line" activateOnFocus className="w-full justify-start border-b border-border p-0 group-data-horizontal/tabs:h-11">
+    <Tabs className="mt-5 gap-3" defaultValue={showComments ? "comments" : "timeline"}>
+      <TabsList variant="line" activateOnFocus className="sticky top-0 z-10 w-full justify-start border-b border-border bg-card p-0 group-data-horizontal/tabs:h-11">
         <TabsTrigger value="timeline" className="flex-none text-label font-semibold">
           {t(($) => $.player.timeline)} <span className="tabular-nums opacity-75">{lineCount}</span>
         </TabsTrigger>
         <TabsTrigger value="comments" className="min-w-0 flex-initial text-label font-semibold">
           <span className="truncate">{t(($) => $.comments.title)}</span>{" "}
-          <span className="tabular-nums opacity-75">{comments.total}</span>
-          {comments.status === "failed" && !refresh.busy ? (
+          <span className="tabular-nums opacity-75">{comments?.total ?? 0}</span>
+          {comments?.status === "failed" && !refresh.busy ? (
             <span className="size-1.5 shrink-0 rounded-full bg-warning" aria-label={t(($) => $.comments.failed)} role="img" />
           ) : null}
         </TabsTrigger>
@@ -55,19 +55,23 @@ export function FeaturedComments({
         {children}
       </TabsContent>
       <TabsContent value="comments" className="min-w-0">
-        {status}
-        <section className="mt-3 rounded-lg bg-muted p-3">
-          <h4 className="mb-1.5 flex flex-wrap items-center gap-1.5 text-label font-semibold">
-            <Sparkles className="size-4 text-brand" aria-hidden />{t(($) => $.comments.points)}
-            <span className="text-caption font-normal text-muted-foreground">
-              {t(($) => $.comments.based_on, { count: comments.total })}
-            </span>
-          </h4>
-          <ul className="list-disc space-y-1 pl-5 text-body wrap-anywhere marker:text-muted-foreground">
-            {comments.ai_points.map((point, index) => <li key={index}>{point}</li>)}
-          </ul>
-        </section>
-        <Floors workspaceId={workspaceId} detail={detail} floors={comments.floors} />
+        {comments ? <CommentStatus comments={comments} refresh={refresh} /> : (
+          <p className="rounded-lg bg-muted p-3 text-body text-muted-foreground">{t(($) => $.comments.empty)}</p>
+        )}
+        {!!comments?.ai_points.length && (
+          <section className="mt-3 rounded-lg bg-muted p-3">
+            <h4 className="mb-1.5 flex flex-wrap items-center gap-1.5 text-label font-semibold">
+              <Sparkles className="size-4 text-brand" aria-hidden />{t(($) => $.comments.points)}
+              <span className="text-caption font-normal text-muted-foreground">
+                {t(($) => $.comments.based_on, { count: comments.total })}
+              </span>
+            </h4>
+            <ul className="list-disc space-y-1 pl-5 text-body wrap-anywhere marker:text-muted-foreground">
+              {comments.ai_points.map((point, index) => <li key={index}>{point}</li>)}
+            </ul>
+          </section>
+        )}
+        {comments && <Floors workspaceId={workspaceId} detail={detail} floors={comments.floors} />}
       </TabsContent>
     </Tabs>
   );
@@ -248,13 +252,16 @@ function Comment({ comment, likes, reply, ...item }: ItemProps & {
 
 function CommentImages({ workspaceId, detail, images }: ItemProps & { images: Floor["images"] }) {
   const { t } = useT("inspiration");
-  const container = useRef<HTMLDivElement>(null);
+  const container = useContext(CommentPreviewContainer);
   return (
-    <div ref={container} className={cn("mt-2 grid gap-1.5", images.length === 1 ? "max-w-[220px]" : "max-w-80 grid-cols-3")}>
+    <div className={cn("mt-2 grid gap-1.5", images.length === 1 ? "max-w-[220px]" : "max-w-80 grid-cols-3")}>
       {images.map(({ thumb, display }, index) => {
         const alt = t(($) => $.comments.image, { index: index + 1, total: images.length });
         return (
-          <Dialog key={thumb}>
+          <Dialog key={thumb} onOpenChange={(open) => {
+            // Move focus off the exiting button before the parent tries to restore a removed child.
+            if (!open) container?.current?.focus({ preventScroll: true });
+          }}>
             <DialogTrigger
               aria-label={alt}
               className={cn("relative cursor-zoom-in rounded-lg focus-visible:outline-2 focus-visible:outline-ring", images.length === 1 ? "aspect-4/3" : "aspect-square")}
@@ -262,14 +269,14 @@ function CommentImages({ workspaceId, detail, images }: ItemProps & { images: Fl
               <PostImage workspaceId={workspaceId} item={detail} variant={thumb} alt={alt} className="absolute inset-0 aspect-auto size-full object-cover" />
             </DialogTrigger>
             <DialogPortal container={container}>
-              <DialogOverlay className="absolute bg-black/80" />
+              <DialogOverlay forceRender className="absolute rounded-xl bg-black/80 max-[600px]:rounded-none" />
               <DialogPopup
                 showCloseButton={false}
                 finalFocus={() => true}
-                className="absolute grid-rows-[minmax(0,1fr)] bg-transparent p-0 shadow-none ring-0 sm:max-w-[calc(100%-2rem)]"
+                className="absolute w-fit overflow-visible bg-transparent p-0 shadow-none ring-0 sm:max-w-[calc(100%-2rem)]"
               >
                 <DialogTitle className="sr-only">{alt}</DialogTitle>
-                <PostImage workspaceId={workspaceId} item={detail} variant={display} alt={alt} className="min-h-0 max-h-full object-contain" />
+                <PostImage workspaceId={workspaceId} item={detail} variant={display} alt={alt} className="max-h-[min(740px,calc(100dvh-6rem))] w-auto border-0 bg-transparent object-contain" />
                 <DialogClose render={<Button size="icon" className="absolute top-2 right-2 bg-black/70 text-white hover:bg-black/90 max-sm:size-11" aria-label={t(($) => $.comments.close)} />}>
                   <X aria-hidden />
                 </DialogClose>

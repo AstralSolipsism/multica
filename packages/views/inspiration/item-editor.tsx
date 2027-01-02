@@ -1,6 +1,6 @@
 "use client";
 
-import type { ReactNode, Ref } from "react";
+import { createContext, useContext, useEffect, type ReactNode, type Ref } from "react";
 import { Button } from "@multica/ui/components/ui/button";
 import { Pencil } from "@multica/ui/icons";
 import { useT } from "../i18n";
@@ -35,11 +35,18 @@ function focusItemEditor(panel: HTMLDivElement | null) {
   panel?.querySelector<HTMLElement>("button:not([disabled]), input:not([disabled])")?.focus();
 }
 
+export const ItemEditorCancels = createContext<Set<() => void> | null>(null);
+
 export function ItemEditor({ busy, onCancel, children }: {
   busy?: boolean;
   onCancel: () => void;
   children: ReactNode;
 }) {
+  const cancels = useContext(ItemEditorCancels);
+  useEffect(() => {
+    cancels?.add(onCancel);
+    return () => { cancels?.delete(onCancel); };
+  }, [cancels, onCancel]);
   return (
     <div
       ref={focusItemEditor}

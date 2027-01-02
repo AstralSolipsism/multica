@@ -216,7 +216,7 @@ describe("InspirationGallery and covers", () => {
       <InspirationGallery workspaceId="ws-1" categories={[]} isAdmin={false} onOpenReview={vi.fn()} onFocusChange={vi.fn()} />,
     );
     fireEvent.click(await screen.findByText("本地"));
-    expect(openItem).toHaveBeenCalledWith(item, { autoplay: true });
+    expect(openItem).toHaveBeenCalledWith(item, { autoplay: true, list: [item] });
   });
 
   const galleryCategories = [
@@ -391,7 +391,7 @@ describe("InspirationGallery and covers", () => {
     );
 
     fireEvent.click(await screen.findByRole("button", { name: "播放视频切片：镜头构图" }));
-    expect(openItem).toHaveBeenCalledWith({ ...item, slice }, { autoplay: true });
+    expect(openItem).toHaveBeenCalledWith({ ...item, slice }, { autoplay: true, list: [{ ...item, slice }] });
   });
 
   it("keeps a healthy cover and focused card mounted while a failed cover resets", async () => {

@@ -178,7 +178,9 @@ export function InspirationSubmissions({ workspaceId, onOpenConcept }: { workspa
                   </div>
                   <div className="flex shrink-0 flex-wrap gap-2">
                     {ingestRecord && (
-                      <Button type="button" size="sm" variant="outline" onClick={() => openItem(record.item)}>
+                      <Button type="button" size="sm" variant="outline" onClick={() => openItem(record.item, {
+                        list: visibleItems.filter(isInspirationIngestSubmission).map((entry) => entry.item),
+                      })}>
                         <Play aria-hidden /> {t(($) => $.submissions.view_content)}
                       </Button>
                     )}

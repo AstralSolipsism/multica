@@ -423,7 +423,7 @@ describe("InspirationGallery", () => {
     fireEvent.click(screen.getByRole("button", { name: "播放视频切片：乙方命中" }));
     expect(openItem).toHaveBeenCalledWith(expect.objectContaining({
       slice: { start_seconds: 12.5, end_seconds: 17.5, preferred_media: "video" },
-    }), { autoplay: true });
+    }), { autoplay: true, list: [expect.objectContaining({ slice: expect.any(Object) })] });
     client.clear();
   });
 
@@ -456,7 +456,7 @@ describe("InspirationGallery", () => {
     fireEvent.click(screen.getByRole("button", { name: "播放视频切片：乙命中" }));
     expect(openItem).toHaveBeenCalledWith(expect.objectContaining({
       slice: { start_seconds: 12.5, end_seconds: 17.5, preferred_media: "video" },
-    }), { autoplay: true });
+    }), { autoplay: true, list: [expect.objectContaining({ slice: expect.any(Object) })] });
   });
 
   it("opens a video search hit at its transcript anchor", async () => {
@@ -470,7 +470,7 @@ describe("InspirationGallery", () => {
 
     expect(openItem).toHaveBeenCalledWith(expect.objectContaining({
       slice: { start_seconds: 12.5, end_seconds: 17.5, preferred_media: "video" },
-    }), { autoplay: true });
+    }), { autoplay: true, list: [expect.objectContaining({ slice: expect.any(Object) })] });
   });
 
   it.each([
@@ -487,7 +487,7 @@ describe("InspirationGallery", () => {
 
     expect(openItem).toHaveBeenCalledWith(expect.objectContaining({
       slice: { start_seconds: 12.5, end_seconds: 90, preferred_media: "video" },
-    }), { autoplay: true });
+    }), { autoplay: true, list: [expect.objectContaining({ slice: expect.any(Object) })] });
   });
 
   it("opens a post search hit at its highlighted paragraph", async () => {
@@ -507,7 +507,7 @@ describe("InspirationGallery", () => {
 
     expect(openItem).toHaveBeenCalledWith(expect.objectContaining({
       post: expect.objectContaining({ highlight_paragraph: 2 }),
-    }), { autoplay: false });
+    }), { autoplay: false, list: [expect.objectContaining({ post: expect.objectContaining({ highlight_paragraph: 2 }) })] });
   });
 
   it("starts a fresh offset-zero query when category and content filters change", async () => {
@@ -767,9 +767,11 @@ describe("InspirationReview", () => {
     expect(screen.getByText("申请片段 1–20 秒 · 视频切片")).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "预览 挂载视频" }));
-    expect(openItem).toHaveBeenCalledWith(expect.objectContaining({ slice: expect.objectContaining({ start_seconds: 1, end_seconds: 20 }) }));
+    const mounted = expect.objectContaining({ slice: expect.objectContaining({ start_seconds: 1, end_seconds: 20 }) });
+    const list = [expect.objectContaining({ title: "待审批视频" }), evidence, mounted];
+    expect(openItem).toHaveBeenCalledWith(mounted, { list });
     await user.click(screen.getByRole("button", { name: "证据条目" }));
-    expect(openItem).toHaveBeenCalledWith(evidence);
+    expect(openItem).toHaveBeenCalledWith(evidence, { list });
 
     const row = screen.getByRole("heading", { name: "待审批视频" }).closest("article") as HTMLElement;
     await user.click(within(row).getByRole("button", { name: "美术 / 光影42%" }));

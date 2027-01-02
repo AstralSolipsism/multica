@@ -21,17 +21,22 @@ import {
   type InspirationCategory,
   type InspirationItemDetail,
 } from "@multica/core/api";
+import { isEditableShortcutTarget } from "@multica/core/shortcuts";
+import { Dialog, DialogClose, DialogOverlay, DialogPopup, DialogPortal, SafeAreaLayer } from "@multica/ui/components/ui/dialog";
+import { Skeleton } from "@multica/ui/components/ui/skeleton";
 import { Button } from "@multica/ui/components/ui/button";
 import { Checkbox } from "@multica/ui/components/ui/checkbox";
 import { Input } from "@multica/ui/components/ui/input";
 import {
   AlertCircle,
+  ChevronLeft,
+  ChevronRight,
   ExternalLink,
   Eye,
   Info,
-  Loader2,
   MessageSquareText,
   Mic,
+  Minimize2,
   Pause,
   Play,
   RotateCcw,
@@ -43,7 +48,7 @@ import { cn } from "@multica/ui/lib/utils";
 import { useT } from "../i18n";
 import { externalHttpUrl } from "../platform/open-external";
 import { InspirationCover, PlatformBadge, PostImage } from "./item-cover";
-import { FeaturedComments } from "./featured-comments";
+import { CommentPreviewContainer, FeaturedComments } from "./featured-comments";
 import { inspirationErrorMessage, inspirationUnavailable } from "./errors";
 import { formatInspirationDuration, sameItemAnchor } from "./format";
 import {
@@ -53,15 +58,27 @@ import {
   inspirationCategoryRootHue,
 } from "./category-tags";
 import { PurposeSection } from "./purpose-tags";
-import { ItemEditButton, ItemEditor } from "./item-editor";
+import { ItemEditButton, ItemEditor, ItemEditorCancels } from "./item-editor";
 import { useItemUndoToastOptions } from "./use-inspiration-undo";
-import type { InspirationPlayerContextValue } from "./types";
+import type { InspirationPlayerContextValue, OpenItemOptions } from "./types";
 
 interface InspirationSeekRequest {
   seconds: number;
 }
 
+interface Selection {
+  list?: InspirationCard[];
+  wiki?: boolean;
+  item: InspirationCard;
+  index: number;
+  closing?: "stop" | "minimize";
+}
+
 interface InternalPlayerValue {
+  selection: Selection | null;
+  dismiss: (action: "stop" | "minimize") => void;
+  finishClose: () => void;
+  startPlayback: (item: InspirationCard, preview?: boolean) => void;
   workspaceId: string;
   mediaRef: RefObject<HTMLMediaElement | null>;
   playRequestRef: RefObject<number>;
@@ -85,8 +102,7 @@ function withFullVideoSlice(item: InspirationCard): InspirationCard {
   };
 }
 
-function mediaKey(item: InspirationCard | null) {
-  if (!item) return null;
+function mediaKey(item: InspirationCard) {
   return JSON.stringify([
     item.item_key,
     item.slice?.start_seconds,
@@ -103,39 +119,55 @@ export function InspirationPlayerProvider({
   children: ReactNode;
 }) {
   const [activeItem, setActiveItem] = useState<InspirationCard | null>(null);
-  const [drawerItem, setDrawerItem] = useState<InspirationCard | null>(null);
+  const [selection, setSelection] = useState<Selection | null>(null);
   const [isPlaying, setIsPlaying] = useState(false);
   const [fullPlayback, setFullPlayback] = useState(false);
   const [seekRequest, setSeekRequest] = useState<InspirationSeekRequest | null>(null);
   const mediaRef = useRef<HTMLMediaElement | null>(null);
   const playRequestRef = useRef(0);
-  const seekRequestRef = useRef<InspirationSeekRequest | null>(null);
-  const activeMediaKey = mediaKey(activeItem);
 
-  const play = useCallback((item: InspirationCard, options?: { preview?: boolean }) => {
-    if (item.content_type !== "video") return;
+  const startPlayback = useCallback((item: InspirationCard, preview = false) => {
     setActiveItem(withFullVideoSlice(item));
-    setFullPlayback(!options?.preview);
-    seekRequestRef.current = null;
+    setFullPlayback(!preview);
     setSeekRequest(null);
     setIsPlaying(true);
   }, []);
-  const openItem = useCallback((item: InspirationCard, options?: { autoplay?: boolean }) => {
-    const opened = withFullVideoSlice(item);
-    setDrawerItem(opened);
-    if (options?.autoplay) play(opened);
-    else if (sameItemAnchor(activeItem, opened)) setFullPlayback(true);
-  }, [activeItem, play]);
-  const closeItem = useCallback(() => setDrawerItem(null), []);
   const stop = useCallback(() => {
     mediaRef.current?.pause();
     mediaRef.current = null;
     setActiveItem(null);
     setFullPlayback(false);
-    seekRequestRef.current = null;
     setSeekRequest(null);
     setIsPlaying(false);
   }, []);
+  const openItem = useCallback((item: InspirationCard, options?: OpenItemOptions) => {
+    const opened = withFullVideoSlice(item);
+    // Use the original row identity because different review anchors can share an item key.
+    setSelection({ item: opened, list: options?.list, index: options?.list?.indexOf(item) ?? 0, wiki: options?.wiki });
+    if (options?.autoplay && opened.content_type === "video") startPlayback(opened);
+    else if (sameItemAnchor(activeItem, opened)) setFullPlayback(true);
+    else if (activeItem) stop();
+  }, [activeItem, startPlayback, stop]);
+  const play = useCallback((item: InspirationCard, options?: { preview?: boolean }) => {
+    if (item.content_type !== "video") return;
+    if (options?.preview) startPlayback(item, true);
+    else openItem(item, { autoplay: true });
+  }, [openItem, startPlayback]);
+  const dismiss = useCallback((action: "stop" | "minimize") => {
+    if (!selection) return;
+    if (action === "stop") {
+      mediaRef.current?.pause();
+      setIsPlaying(false);
+    } else if (!activeItem) {
+      startPlayback(selection.item);
+    }
+    setSelection({ ...selection, closing: action });
+  }, [activeItem, selection, startPlayback]);
+  const finishClose = useCallback(() => {
+    if (!selection?.closing) return;
+    if (selection.closing === "stop") stop();
+    setSelection(null);
+  }, [selection, stop]);
   const togglePlayback = useCallback(() => {
     if (!activeItem) return;
     setIsPlaying((playing) => !playing);
@@ -144,16 +176,11 @@ export function InspirationPlayerProvider({
     if (item.content_type !== "video") return;
     setActiveItem(withFullVideoSlice(item));
     setFullPlayback(true);
-    const request = { seconds };
-    seekRequestRef.current = request;
-    setSeekRequest(request);
+    setSeekRequest({ seconds });
     setIsPlaying(true);
   }, []);
   const expandPlayback = useCallback(() => setFullPlayback(true), []);
-  const consumeSeekRequest = useCallback(() => {
-    seekRequestRef.current = null;
-    setSeekRequest(null);
-  }, []);
+  const consumeSeekRequest = useCallback(() => setSeekRequest(null), []);
 
   const playMedia = useCallback((media: HTMLMediaElement) => {
     const request = ++playRequestRef.current;
@@ -166,42 +193,21 @@ export function InspirationPlayerProvider({
     });
   }, []);
 
-  useEffect(() => {
-    if (seekRequestRef.current) return;
-    playRequestRef.current += 1;
-    const media = mediaRef.current;
-    if (!media || !activeItem?.slice) return;
-    if (!isPlaying) {
-      media.pause();
-      return;
-    }
-    playMedia(media);
-  }, [activeItem, isPlaying, playMedia]);
-
-  useEffect(() => {
-    const media = activeMediaKey ? mediaRef.current : null;
-    return () => {
-      playRequestRef.current += 1;
-      if (!media) return;
-      media.pause();
-      media.removeAttribute("src");
-      media.load();
-      if (mediaRef.current === media) mediaRef.current = null;
-    };
-  }, [activeMediaKey]);
-
   const value = useMemo<InspirationPlayerContextValue>(() => ({
     activeItem,
-    drawerItem,
+    detailItem: selection?.item ?? null,
     isPlaying,
     play,
     openItem,
-    closeItem,
     stop,
     togglePlayback,
-  }), [activeItem, drawerItem, isPlaying, play, openItem, closeItem, stop, togglePlayback]);
+  }), [activeItem, selection, isPlaying, play, openItem, stop, togglePlayback]);
   const internal = useMemo<InternalPlayerValue>(() => ({
     workspaceId,
+    selection,
+    dismiss,
+    finishClose,
+    startPlayback,
     mediaRef,
     playRequestRef,
     fullPlayback,
@@ -211,7 +217,7 @@ export function InspirationPlayerProvider({
     seek,
     expandPlayback,
     consumeSeekRequest,
-  }), [workspaceId, fullPlayback, seekRequest, playMedia, seek, expandPlayback, consumeSeekRequest]);
+  }), [workspaceId, selection, dismiss, finishClose, startPlayback, fullPlayback, seekRequest, playMedia, seek, expandPlayback, consumeSeekRequest]);
 
   return (
     <PlayerContext.Provider value={value}>
@@ -233,6 +239,12 @@ function useInternalPlayer() {
   return { ...player, ...internal };
 }
 
+const stageClass = cn(
+  "min-h-0 min-w-0 overflow-hidden rounded-l-[inherit] bg-[oklch(.155_.004_286)] min-[900px]:flex-1",
+  "max-[900px]:h-1/2 max-[900px]:shrink-0 max-[900px]:rounded-t-[inherit] max-[900px]:rounded-bl-none max-[600px]:h-[56%]",
+);
+const landscapeClass = "max-[900px]:aspect-video max-[900px]:h-auto max-[900px]:max-h-[56%] max-[900px]:w-full max-[900px]:p-0 max-[600px]:h-auto";
+
 export function InspirationPlayerSurface({
   categories,
   isAdmin,
@@ -242,146 +254,174 @@ export function InspirationPlayerSurface({
 }) {
   const { t } = useT("inspiration");
   const {
-    workspaceId,
-    activeItem,
-    drawerItem,
-    isPlaying,
-    mediaRef,
-    playRequestRef,
-    fullPlayback,
-    seekRequest,
-    setIsPlaying,
-    playMedia,
-    play,
-    seek,
-    expandPlayback,
-    consumeSeekRequest,
-    openItem,
-    closeItem,
-    stop,
-    togglePlayback,
+    workspaceId, activeItem, detailItem, selection, isPlaying, fullPlayback, startPlayback,
+    openItem, dismiss, finishClose, stop, togglePlayback, seek,
   } = useInternalPlayer();
+  const container = useRef<HTMLDivElement>(null);
+  const closeButton = useRef<HTMLButtonElement>(null);
+  const [editorCancels] = useState(() => new Set<() => void>());
   const queryClient = useQueryClient();
   const detailQuery = useQuery({
     queryKey: inspirationKeys.item(
       workspaceId,
-      drawerItem?.platform ?? "",
-      drawerItem?.platform_item_id ?? "",
+      detailItem?.platform ?? "",
+      detailItem?.platform_item_id ?? "",
     ),
     queryFn: () => api.getInspirationItem(
       workspaceId,
-      drawerItem!.platform,
-      drawerItem!.platform_item_id,
+      detailItem!.platform,
+      detailItem!.platform_item_id,
     ),
-    // Reopening the drawer during a save must not fetch the pre-write detail.
-    enabled: (query) => drawerItem !== null && !queryClient.isMutating({ mutationKey: query.queryKey, exact: true }),
+    // Reopening the dialog during a save must not fetch the pre-write detail.
+    enabled: (query) => detailItem !== null && !queryClient.isMutating({ mutationKey: query.queryKey, exact: true }),
     staleTime: 0,
   });
   const detail = useMemo(() => {
     if (inspirationUnavailable(detailQuery.error)) return;
     const fetched = detailQuery.data;
-    if (!fetched || !drawerItem || fetched.item_key !== drawerItem.item_key) return fetched;
+    if (!fetched || !detailItem || fetched.item_key !== detailItem.item_key) return fetched;
     return {
       ...fetched,
-      slice: drawerItem.slice,
-      post: drawerItem.post ? { ...fetched.post, ...drawerItem.post } : fetched.post,
+      slice: detailItem.slice,
+      post: detailItem.post ? { ...fetched.post, ...detailItem.post } : fetched.post,
     };
-  }, [detailQuery.data, detailQuery.error, drawerItem]);
-  const drawerIsActive = sameItemAnchor(activeItem, drawerItem);
+  }, [detailQuery.data, detailQuery.error, detailItem]);
   const originalUrl = externalHttpUrl(detail?.url);
-
-  if (!activeItem && !drawerItem) return null;
+  const { list, index = 0, wiki, closing } = selection ?? {};
+  const canNavigate = list && list.length > 1;
+  const move = (offset: number, keyEvent?: SyntheticEvent) => {
+    // Base UI marks the parent before focus moves from the thumbnail into the preview.
+    if (container.current?.hasAttribute("data-nested-dialog-open")) return;
+    keyEvent?.preventDefault();
+    const next = list?.[index + offset];
+    if (next) openItem(next, { list, autoplay: next.content_type === "video" });
+  };
+  const arrowClass = cn(
+    "aria-disabled:opacity-50 max-[900px]:size-9 min-[900px]:absolute min-[900px]:top-1/2 min-[900px]:size-11 min-[900px]:-translate-y-1/2",
+    "min-[900px]:rounded-full min-[900px]:bg-card min-[900px]:shadow-floating min-[900px]:in-data-nested-dialog-open:invisible",
+  );
 
   return (
     <>
-      <div className={cn(
-        "pointer-events-none fixed inset-y-4 right-4 z-50 w-[min(28rem,calc(100vw-2rem))] max-sm:inset-y-2 max-sm:right-2 max-sm:w-[calc(100vw-1rem)]",
-        drawerItem && activeItem && !drawerIsActive && "max-sm:bottom-40",
-      )}>
-        <aside
-          aria-label={t(($) => $.player.details_label)}
-          role="dialog"
-          aria-modal="false"
-          className={cn(
-            "relative pointer-events-auto flex h-full flex-col overflow-hidden rounded-xl border border-border bg-card shadow-floating",
-            !drawerItem && "hidden",
-          )}
-          onKeyDown={(event) => {
-            if (event.key === "Escape") closeItem();
-          }}
-        >
-          {drawerItem ? (
-              <header className="flex min-h-12 shrink-0 items-center gap-2 border-b border-border px-4">
-                <PlatformBadge platform={drawerItem.platform} className="bg-muted text-muted-foreground" />
-                <span className="text-caption text-muted-foreground">{drawerItem.content_type === "video" ? t(($) => $.common.video_clip) : t(($) => $.common.post)}</span>
-                {originalUrl ? (
-                  <a
-                    className="ml-auto grid size-9 place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                    href={originalUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                    aria-label={t(($) => $.player.open_original)}
-                  >
-                    <ExternalLink className="size-4" aria-hidden="true" />
-                  </a>
-                ) : <span className="ml-auto" />}
-                <Button type="button" size="icon-sm" variant="ghost" onClick={closeItem} aria-label={t(($) => $.player.close_details)}>
-                  <X aria-hidden="true" />
-                </Button>
-              </header>
-          ) : null}
-          {activeItem ? (
-            <ActiveMedia
-              key={mediaKey(activeItem)}
-              workspaceId={workspaceId}
-              item={activeItem}
-              visible={drawerIsActive}
-              isPlaying={isPlaying}
-              mediaRef={mediaRef}
-              playRequestRef={playRequestRef}
-              fullPlayback={fullPlayback}
-              seekRequest={seekRequest}
-              setIsPlaying={setIsPlaying}
-              playMedia={playMedia}
-              expandPlayback={expandPlayback}
-              consumeSeekRequest={consumeSeekRequest}
-            />
-          ) : null}
-          {drawerItem ? (
-              <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4">
-                {detailQuery.isPending ? (
-                  <div className="grid min-h-40 place-items-center gap-2 text-muted-foreground" aria-label={t(($) => $.player.loading_details)}>
-                    <Loader2 className="size-5 animate-spin motion-reduce:animate-none" aria-hidden="true" />
-                    <span className="text-body">{t(($) => $.player.loading_details)}…</span>
+      <Dialog
+        open={!!selection && !closing}
+        onOpenChange={(open, event) => {
+          if (open) return;
+          if (event.reason === "escape-key" && editorCancels.size) {
+            event.cancel();
+            editorCancels.values().next().value?.();
+            return;
+          }
+          dismiss("stop");
+        }}
+        onOpenChangeComplete={(open) => { if (!open) finishClose(); }}
+      >
+        {/* Wiki previews keep the same media element and position across minimize/restore. */}
+        <DialogPortal keepMounted={!!activeItem}>
+          <DialogOverlay className="bg-black/38 dark:bg-backdrop-scrim" />
+          <SafeAreaLayer>
+            <DialogPopup
+              ref={container}
+              showCloseButton={false}
+              initialFocus={closeButton}
+              aria-label={t(($) => $.player.details_label)}
+              aria-modal="true"
+              className={cn(
+                "flex max-h-full max-w-full gap-0 overflow-visible rounded-xl bg-card p-0 text-foreground ring-0 sm:max-w-full",
+                "h-[min(820px,calc(100%-48px))] w-[min(1280px,calc(100%-136px))] data-starting-style:scale-97 data-ending-style:scale-97",
+                "max-[900px]:h-[min(820px,calc(100%-32px))] max-[900px]:w-[calc(100%-32px)] max-[900px]:flex-col max-[600px]:size-full max-[600px]:rounded-none",
+              )}
+              onKeyDown={(event) => {
+                if (!canNavigate || closing || (event.key !== "ArrowLeft" && event.key !== "ArrowRight")) return;
+                if (event.defaultPrevented || event.nativeEvent.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+                const target = event.target as HTMLElement;
+                if (isEditableShortcutTarget(target) || target.closest("video,audio,[role=slider],[role=tab]")) return;
+                if (target.closest("[role=dialog]") !== event.currentTarget) return;
+                move(event.key === "ArrowLeft" ? -1 : 1, event);
+              }}
+            >
+              {activeItem ? (
+                <ActiveMedia key={mediaKey(activeItem)} item={activeItem} visible={!!detailItem} />
+              ) : detailItem?.content_type === "post" ? (
+                <PostStage key={detailItem.item_key} workspaceId={workspaceId} item={detail ?? detailItem} images={detail?.images} />
+              ) : detailItem ? (
+                <div className={cn(stageClass, "relative grid place-items-center p-5", landscapeClass)}>
+                  <InspirationCover item={detailItem} className="max-h-full w-full rounded-lg" />
+                  <Button className="absolute size-12 rounded-lg" size="icon" onClick={() => startPlayback(detailItem)} aria-label={t(($) => $.player.play_video)}>
+                    <Play className="fill-current" aria-hidden />
+                  </Button>
+                </div>
+              ) : null}
+              {detailItem && (
+                <div className="flex min-h-0 min-w-0 flex-col min-[900px]:w-[clamp(360px,30%,420px)] max-[900px]:flex-1">
+                  <header className="flex min-h-12 shrink-0 items-center gap-2 border-b border-border pr-2 pl-4 max-[600px]:gap-1 max-[600px]:pl-2">
+                    <PlatformBadge platform={detailItem.platform} className="truncate bg-muted text-muted-foreground" />
+                    <span className="truncate text-caption text-muted-foreground">{detailItem.content_type === "video" ? t(($) => $.common.video_clip) : t(($) => $.common.post)}</span>
+                    <div className="ml-auto flex items-center">
+                      {canNavigate && (
+                        <>
+                          <Button size="icon" variant="ghost" className={cn(arrowClass, "right-[calc(100%+12px)]")} aria-disabled={!index} aria-label={t(($) => $.player.previous)} onClick={() => move(-1)}>
+                            <ChevronLeft aria-hidden />
+                          </Button>
+                          <span className="px-1 text-caption text-muted-foreground tabular-nums min-[900px]:sr-only" aria-live="polite">{index + 1}/{list.length}</span>
+                          <Button size="icon" variant="ghost" className={cn(arrowClass, "left-[calc(100%+12px)]")} aria-disabled={index === list.length - 1} aria-label={t(($) => $.player.next)} onClick={() => move(1)}>
+                            <ChevronRight aria-hidden />
+                          </Button>
+                        </>
+                      )}
+                      {originalUrl && (
+                        <a
+                          className="grid size-9 place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                          href={originalUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          aria-label={t(($) => $.player.open_original)}
+                        >
+                          <ExternalLink className="size-4" aria-hidden />
+                        </a>
+                      )}
+                      {wiki && detailItem.content_type === "video" && (
+                        <Button size="icon" variant="ghost" onClick={() => dismiss("minimize")} aria-label={t(($) => $.player.minimize)} title={t(($) => $.player.minimize)}>
+                          <Minimize2 aria-hidden />
+                        </Button>
+                      )}
+                      <DialogClose render={<Button ref={closeButton} size="icon" variant="ghost" aria-label={t(($) => $.player.close_details)} />}>
+                        <X aria-hidden />
+                      </DialogClose>
+                    </div>
+                  </header>
+                  <div key={`${index}:${detailItem.item_key}`} className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4 wrap-anywhere">
+                    {detailQuery.isPending && (
+                      <div className="space-y-4" aria-label={t(($) => $.player.loading_details)} aria-busy="true">
+                        <Skeleton className="h-6 w-4/5" />
+                        <Skeleton className="h-4 w-1/2" />
+                        <Skeleton className="h-20" />
+                        <Skeleton className="h-32" />
+                      </div>
+                    )}
+                    {detailQuery.isError && <DetailError error={detailQuery.error} retry={() => void detailQuery.refetch()} />}
+                    {detail && (
+                      <ItemEditorCancels.Provider value={editorCancels}>
+                        <DetailText workspaceId={workspaceId} detail={detail} categories={categories} isAdmin={isAdmin} />
+                        <CommentPreviewContainer.Provider value={container}>
+                          <TimelineSection workspaceId={workspaceId} detail={detail} onSeek={(seconds) => seek(detail, seconds)} />
+                        </CommentPreviewContainer.Provider>
+                        {detail.content_type === "post" && !!detail.paragraphs?.length && <PostText detail={detail} />}
+                      </ItemEditorCancels.Provider>
+                    )}
                   </div>
-                ) : null}
-                {detailQuery.isError ? <DetailError error={detailQuery.error} retry={() => void detailQuery.refetch()} /> : null}
-                {detail ? (
-                  <DetailBody
-                    key={detail.item_key}
-                    workspaceId={workspaceId}
-                    detail={detail}
-                    categories={categories}
-                    isAdmin={isAdmin}
-                    mediaVisible={drawerIsActive}
-                    onPlay={() => play(detail)}
-                    onSeek={(seconds) => seek(detail, seconds)}
-                  />
-                ) : null}
-              </div>
-          ) : null}
-        </aside>
-      </div>
-
-      {activeItem && !drawerIsActive ? (
-        <div className={cn(
-          "pointer-events-auto fixed bottom-4 left-1/2 z-40 flex w-[min(32rem,calc(100vw-2rem))] -translate-x-1/2 items-center gap-3 rounded-xl bg-foreground p-2 text-background shadow-floating",
-          drawerItem && "bottom-24 z-60",
-        )} role="region" aria-label={t(($) => $.player.playing_region)}>
+                </div>
+              )}
+            </DialogPopup>
+          </SafeAreaLayer>
+        </DialogPortal>
+      </Dialog>
+      {activeItem && !detailItem ? (
+        <div className="pointer-events-auto fixed bottom-4 left-1/2 z-40 flex w-[min(32rem,calc(100vw-2rem))] -translate-x-1/2 items-center gap-3 rounded-xl bg-foreground p-2 text-background shadow-floating" role="region" aria-label={t(($) => $.player.playing_region)}>
           <button
             type="button"
             className="flex min-w-0 flex-1 items-center gap-3 rounded-md text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-background"
-            onClick={() => openItem(activeItem)}
+            onClick={() => openItem(activeItem, { wiki: true })}
             aria-label={t(($) => $.player.open_playing, { title: activeItem.title })}
           >
             <InspirationCover item={activeItem} className="w-14 shrink-0 rounded-md" sizes="56px" />
@@ -416,34 +456,13 @@ export function InspirationPlayerSurface({
   );
 }
 
-function ActiveMedia({
-  workspaceId,
-  item,
-  visible,
-  isPlaying,
-  mediaRef,
-  playRequestRef,
-  fullPlayback,
-  seekRequest,
-  setIsPlaying,
-  playMedia,
-  expandPlayback,
-  consumeSeekRequest,
-}: {
-  workspaceId: string;
-  item: InspirationCard;
-  visible: boolean;
-  isPlaying: boolean;
-  mediaRef: RefObject<HTMLMediaElement | null>;
-  playRequestRef: RefObject<number>;
-  fullPlayback: boolean;
-  seekRequest: InspirationSeekRequest | null;
-  setIsPlaying: (playing: boolean) => void;
-  playMedia: (media: HTMLMediaElement) => void;
-  expandPlayback: () => void;
-  consumeSeekRequest: () => void;
-}) {
+function ActiveMedia({ item, visible }: { item: InspirationCard; visible: boolean }) {
+  const {
+    workspaceId, isPlaying, mediaRef, playRequestRef, fullPlayback, seekRequest, setIsPlaying,
+    playMedia, expandPlayback, consumeSeekRequest,
+  } = useInternalPlayer();
   const { t } = useT("inspiration");
+  const [ratio, setRatio] = useState(16 / 9);
   const [fallback, setFallback] = useState(false);
   const [mediaError, setMediaError] = useState(false);
   const switchingSource = useRef(false);
@@ -452,6 +471,27 @@ function ActiveMedia({
   const internalSeek = useRef(false);
   const wasVisible = useRef(visible);
   const slice = item.slice;
+  const setMediaNode = useCallback((node: HTMLMediaElement | null) => { mediaRef.current = node; }, [mediaRef]);
+
+  // A portal can mount the media later than the provider's selection change.
+  useEffect(() => {
+    const media = mediaRef.current!;
+    return () => {
+      playRequestRef.current += 1;
+      media.pause();
+      if (!media.isConnected) {
+        media.removeAttribute("src");
+        media.load();
+      }
+    };
+  }, [mediaRef, playRequestRef]);
+  useEffect(() => {
+    if (seekRequest) return;
+    playRequestRef.current += 1;
+    const media = mediaRef.current!;
+    if (isPlaying) playMedia(media);
+    else media.pause();
+  }, [item, isPlaying, mediaRef, playMedia, playRequestRef, seekRequest]);
 
   const retryMedia = useCallback(() => {
     resumeTime.current = positioned.current ? mediaRef.current?.currentTime ?? null : null;
@@ -486,9 +526,8 @@ function ActiveMedia({
       media.currentTime = seekRequest.seconds;
     }
     positioned.current = true;
-    playMedia(media);
     consumeSeekRequest();
-  }, [consumeSeekRequest, mediaRef, playMedia, seekRequest]);
+  }, [consumeSeekRequest, mediaRef, seekRequest]);
 
   if (!slice) return null;
   const variant = slice.preferred_media;
@@ -497,6 +536,9 @@ function ActiveMedia({
   const mediaHandlers = {
     onLoadedMetadata: (event: SyntheticEvent<HTMLMediaElement>) => {
       const media = event.currentTarget;
+      if (media instanceof HTMLVideoElement && media.videoWidth > 0 && media.videoHeight > 0) {
+        setRatio(media.videoWidth / media.videoHeight);
+      }
       const position = seekRequest?.seconds ?? resumeTime.current;
       if (position !== null && position !== undefined) {
         if (media.currentTime !== position) {
@@ -511,7 +553,7 @@ function ActiveMedia({
       positioned.current = true;
       resumeTime.current = null;
       switchingSource.current = false;
-      if (isPlaying) playMedia(media);
+      if (isPlaying && !seekRequest) playMedia(media);
     },
     onPlay: () => setIsPlaying(true),
     onPause: () => {
@@ -547,14 +589,17 @@ function ActiveMedia({
       }
     },
   };
-  const setMediaNode = (node: HTMLMediaElement | null) => { mediaRef.current = node; };
 
   return (
-    <div className={cn("shrink-0 bg-black p-3 text-white", !visible && "hidden")}>
+    <div className={cn(
+      stageClass, "relative grid place-items-center p-5 [container-type:size] max-[900px]:p-3",
+      ratio > 1 && landscapeClass,
+    )}>
       {variant === "video" ? (
         <video
           ref={setMediaNode}
-          className="aspect-video w-full rounded-lg bg-black"
+          className="max-h-full max-w-full rounded-lg object-contain max-[900px]:rounded-none"
+          style={{ width: `min(100cqw, 100cqh * ${ratio})`, aspectRatio: ratio }}
           src={src}
           controls
           playsInline
@@ -562,21 +607,14 @@ function ActiveMedia({
           {...mediaHandlers}
         />
       ) : (
-        <audio
-          ref={setMediaNode}
-          className="w-full"
-          src={src}
-          controls
-          preload="metadata"
-          {...mediaHandlers}
-        />
+        <div className="w-full max-w-lg space-y-3">
+          <InspirationCover item={item} className="max-h-[65cqh] rounded-lg" />
+          <audio ref={setMediaNode} className="w-full" src={src} controls preload="metadata" {...mediaHandlers} />
+        </div>
       )}
-      <div className="mt-2 flex items-center justify-between gap-3 text-caption text-white/70">
-        <span>{t(($) => $.player.play_from_to, { start: formatInspirationDuration(slice.start_seconds), end: formatInspirationDuration(fullPlayback ? item.duration_seconds : slice.end_seconds) })}</span>
-        <span>{variant === "audio" ? t(($) => $.player.audio_clip) : t(($) => $.common.video_clip)}</span>
-      </div>
+      <span className="sr-only">{t(($) => $.player.play_from_to, { start: formatInspirationDuration(slice.start_seconds), end: formatInspirationDuration(fullPlayback ? item.duration_seconds : slice.end_seconds) })}</span>
       {mediaError ? (
-        <div className="mt-2 flex items-center justify-between gap-3" role="alert">
+        <div className="absolute inset-x-4 top-4 flex items-center justify-between gap-3 rounded-lg bg-card p-3" role="alert">
           <p className="text-caption text-destructive">{t(($) => $.player.media_failed)}</p>
           <Button type="button" size="xs" variant="outline" onClick={retryMedia}>{t(($) => $.common.retry)}</Button>
         </div>
@@ -585,97 +623,94 @@ function ActiveMedia({
   );
 }
 
-function DetailBody({
-  workspaceId,
-  detail,
-  categories,
-  isAdmin,
-  mediaVisible,
-  onPlay,
-  onSeek,
-}: {
+function PostStage({ workspaceId, item, images }: {
   workspaceId: string;
-  detail: InspirationItemDetail;
-  categories: InspirationCategory[];
-  isAdmin: boolean;
-  mediaVisible: boolean;
-  onPlay: () => void;
-  onSeek: (seconds: number) => void;
+  item: InspirationCard;
+  images?: string[];
 }) {
+  const { t } = useT("inspiration");
+  const [page, setPage] = useState(0);
+  const current = images?.[page] ? page : 0;
+  const variant = images?.[current];
+  const arrowClass = "absolute top-1/2 size-9 -translate-y-1/2 rounded-full bg-black/50 text-white hover:bg-black/80";
+  return (
+    <div className={cn(stageClass, "flex flex-col items-center gap-3 p-5 max-[900px]:p-3")}>
+      <div className="relative grid min-h-0 w-full flex-1 place-items-center [container-type:size]">
+        {images && variant ? (
+          <>
+            <PostImage workspaceId={workspaceId} item={item} variant={variant} alt={`${item.title} ${current + 1}`} className="absolute inset-0 size-full rounded-none border-0 bg-transparent object-contain" />
+            {images.length > 1 && (
+              <>
+                <Button size="icon" className={cn(arrowClass, "left-0")} aria-label={t(($) => $.player.previous_image)} disabled={!current} onClick={() => setPage(current - 1)}>
+                  <ChevronLeft aria-hidden />
+                </Button>
+                <Button size="icon" className={cn(arrowClass, "right-0")} aria-label={t(($) => $.player.next_image)} disabled={current === images.length - 1} onClick={() => setPage(current + 1)}>
+                  <ChevronRight aria-hidden />
+                </Button>
+              </>
+            )}
+          </>
+        ) : (
+          <InspirationCover item={item} className="h-full max-w-full rounded-lg" />
+        )}
+      </div>
+      {images && images.length > 1 && (
+        <div className="flex max-w-full shrink-0 gap-2 overflow-x-auto p-1">
+          {images.map((image, index) => (
+            <button
+              type="button"
+              key={image}
+              className="aspect-3/4 w-11 shrink-0 rounded-md opacity-60 transition-opacity hover:opacity-100 focus-visible:outline-2 focus-visible:outline-ring aria-current:opacity-100 aria-current:ring-2 aria-current:ring-brand motion-reduce:transition-none"
+              aria-current={current === index}
+              aria-label={t(($) => $.player.image, { index: index + 1, total: images.length })}
+              onClick={() => setPage(index)}
+            >
+              <PostImage workspaceId={workspaceId} item={item} variant={image} alt="" className="aspect-auto size-full rounded-md border-0 object-cover" />
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function PostText({ detail }: { detail: InspirationItemDetail }) {
   const { t } = useT("inspiration");
   const highlightRef = useRef<HTMLElement | null>(null);
   const highlightIndex = detail.post?.highlight_paragraph ?? detail.highlight_paragraph ?? 0;
   useEffect(() => {
-    if (detail.content_type !== "post") return;
     const frame = requestAnimationFrame(() => {
       highlightRef.current?.scrollIntoView({ block: "center" });
     });
     return () => cancelAnimationFrame(frame);
-  }, [detail.content_type, highlightIndex]);
-
-  if (detail.content_type === "video") {
-    return (
-      <>
-        {!mediaVisible ? (
-          <div className="relative mb-4 overflow-hidden rounded-lg">
-            <InspirationCover item={detail} />
-            <Button type="button" className="absolute inset-0 m-auto size-12 rounded-lg" size="icon" onClick={onPlay} aria-label={t(($) => $.player.play_video)}>
-              <Play className="fill-current" aria-hidden="true" />
-            </Button>
-          </div>
-        ) : null}
-        <DetailText
-          workspaceId={workspaceId}
-          detail={detail}
-          categories={categories}
-          isAdmin={isAdmin}
-        />
-        <TimelineSection workspaceId={workspaceId} detail={detail} onSeek={onSeek} />
-      </>
-    );
-  }
+  }, [highlightIndex]);
 
   return (
-    <>
-      {detail.images?.length ? (
-        <div className="mb-4 space-y-3">
-          {detail.images.map((variant, index) => (
-            <PostImage key={variant} workspaceId={workspaceId} item={detail} variant={variant} alt={`${detail.title} ${index + 1}`} />
-          ))}
-        </div>
-      ) : <InspirationCover item={detail} className="mb-4 rounded-lg" />}
-      <DetailText
-        workspaceId={workspaceId}
-        detail={detail}
-        categories={categories}
-        isAdmin={isAdmin}
-      />
-      <section className="mt-5">
-        <div className="mb-2 flex items-center justify-between gap-3">
-          <h3 className="text-label font-semibold text-muted-foreground">{t(($) => $.player.original_text)}</h3>
-          <Button
-            type="button"
-            size="xs"
-            variant="ghost"
-            onClick={() => highlightRef.current?.scrollIntoView({ block: "center" })}
+    <section className="mt-5">
+      <div className="mb-2 flex items-center justify-between gap-3">
+        <h3 className="text-label font-semibold text-muted-foreground">{t(($) => $.player.original_text)}</h3>
+        <Button
+          type="button"
+          size="xs"
+          variant="ghost"
+          onClick={() => highlightRef.current?.scrollIntoView({ block: "center" })}
+        >
+          {t(($) => $.player.go_to_highlight)}
+        </Button>
+      </div>
+      <div className="space-y-2 leading-7 text-muted-foreground">
+        {(detail.paragraphs ?? []).map((paragraph, index) => index === highlightIndex ? (
+          <mark
+            key={index}
+            ref={highlightRef}
+            data-highlight-paragraph={index}
+            className="block rounded-md bg-brand/10 px-2 py-1.5 text-foreground"
           >
-            {t(($) => $.player.go_to_highlight)}
-          </Button>
-        </div>
-        <div className="space-y-2 leading-7 text-muted-foreground">
-          {(detail.paragraphs ?? []).map((paragraph, index) => index === highlightIndex ? (
-            <mark
-              key={index}
-              ref={highlightRef}
-              data-highlight-paragraph={index}
-              className="block rounded-md bg-brand/10 px-2 py-1.5 text-foreground"
-            >
-              {paragraph}
-            </mark>
-          ) : <p key={index} className="px-2">{paragraph}</p>)}
-        </div>
-      </section>
-    </>
+            {paragraph}
+          </mark>
+        ) : <p key={index} className="px-2">{paragraph}</p>)}
+      </div>
+    </section>
   );
 }
 
@@ -948,6 +983,16 @@ function TimelineSection({
     const text = line.text.trim();
     return text ? [{ ...line, text, source: timelineSource(line.attribute), index }] : [];
   }), [detail.timeline]);
+  const { activeItem, mediaRef } = useInternalPlayer();
+  const [currentStart, setCurrentStart] = useState<number>();
+  useEffect(() => {
+    const media = mediaRef.current;
+    if (!media || !lines.length) return;
+    const sync = () => setCurrentStart(lines.findLast((line) => line.start_seconds <= media.currentTime)?.start_seconds);
+    sync();
+    media.addEventListener("timeupdate", sync);
+    return () => media.removeEventListener("timeupdate", sync);
+  }, [activeItem, lines, mediaRef]);
   const sourceDetails = {
     speech: { icon: Mic, label: t(($) => $.player.source_speech), short: t(($) => $.player.source_speech_short) },
     caption: { icon: MessageSquareText, label: t(($) => $.player.source_caption), short: t(($) => $.player.source_caption_short) },
@@ -959,14 +1004,14 @@ function TimelineSection({
   const activeFilter = filter === "all" || presentSources.includes(filter) ? filter : "all";
   const visibleLines = activeFilter === "all" ? lines : lines.filter((line) => line.source === activeFilter);
 
-  const withTabs = !!detail.comments?.floors.length;
+  const withTabs = detail.platform !== "local" || !!detail.comments;
   const timeline = (
     <section className={withTabs ? undefined : "mt-5"}>
       {!withTabs ? <h3 className="mb-2 text-label font-semibold text-muted-foreground">{t(($) => $.player.timeline)}</h3> : null}
       {lines.length === 0 ? (
         <EmptyNotice
           title={t(($) => $.player.no_timeline_title)}
-          description={t(($) => $.player.no_timeline_description)}
+          description={detail.content_type === "video" ? t(($) => $.player.no_timeline_description) : ""}
         />
       ) : (
         <>
@@ -1020,10 +1065,11 @@ function TimelineSection({
                   <button
                     type="button"
                     className={cn(
-                      "grid min-h-11 w-full grid-cols-[3.5rem_1fr] items-start gap-3 rounded-md px-2 py-1.5 text-left text-body hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                      "grid min-h-11 w-full grid-cols-[3.5rem_1fr] items-start gap-3 rounded-md px-2 py-1.5 text-left text-body hover:bg-muted aria-[current=time]:bg-brand/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                       line.source === "caption" && "border-l-2 border-brand",
                       line.source === "visual" && "border-l-2 border-warning bg-warning/5",
                     )}
+                    aria-current={currentStart === line.start_seconds ? "time" : undefined}
                     onClick={() => onSeek(line.start_seconds)}
                   >
                     <span className="pt-0.5 tabular-nums text-muted-foreground">{formatInspirationDuration(line.start_seconds)}</span>
@@ -1048,9 +1094,9 @@ function TimelineSection({
       )}
     </section>
   );
-  if (!detail.comments) return timeline;
+  if (!withTabs) return timeline;
   return (
-    <FeaturedComments workspaceId={workspaceId} detail={detail} comments={detail.comments} lineCount={lines.length}>
+    <FeaturedComments workspaceId={workspaceId} detail={detail} lineCount={lines.length}>
       {timeline}
     </FeaturedComments>
   );
@@ -1094,9 +1140,9 @@ function DetailText({
       />
       <PurposeSection workspaceId={workspaceId} detail={detail} isAdmin={isAdmin} />
       {highlight ? (
-        <section className="mt-5">
-          <h3 className="mb-2 text-label font-semibold text-muted-foreground">{t(($) => $.player.highlight_title)}</h3>
-          <p className="rounded-lg bg-brand/10 p-3 text-body font-medium">{highlight}</p>
+        <section className="mt-4 rounded-lg bg-brand/10 p-3">
+          <h3 className="mb-1 text-label font-semibold text-muted-foreground">{t(($) => $.player.highlight_title)}</h3>
+          <p className="text-body font-medium">{highlight}</p>
         </section>
       ) : null}
       {summary ? (

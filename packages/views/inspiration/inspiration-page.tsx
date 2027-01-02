@@ -92,8 +92,8 @@ function ChatWithPlayerFocus({
   onOpenConcept: (conceptId: string) => void;
   onRequestAgentPicker: () => void;
 }) {
-  const { activeItem, drawerItem } = useInspirationPlayer();
-  const item = drawerItem ?? activeItem;
+  const { activeItem, detailItem } = useInspirationPlayer();
+  const item = detailItem ?? activeItem;
   const value = useMemo<InspirationFocus>(() => ({
     ...focus,
     item: item?.item_key ?? focus.item,

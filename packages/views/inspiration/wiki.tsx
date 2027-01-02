@@ -372,7 +372,7 @@ function SampleRow({
 }) {
   const { t } = useT("inspiration");
   const queryClient = useQueryClient();
-  const { activeItem, drawerItem, isPlaying, play, openItem, closeItem, togglePlayback } =
+  const { activeItem, isPlaying, play, openItem, togglePlayback } =
     useInspirationPlayer();
   const item = anchoredSampleItem(sample.item, sample);
   const undo = useInspirationUndo(workspaceId, {
@@ -380,7 +380,6 @@ function SampleRow({
   });
   const isVideo = item.content_type === "video";
   const isActive = sameItemAnchor(activeItem, item);
-  const isDrawerOpen = sameItemAnchor(drawerItem, item);
 
   const unmount = useMutation({
     mutationFn: () => api.unmountInspirationConcept(workspaceId, concept.concept_id, item.item_key),
@@ -410,8 +409,6 @@ function SampleRow({
     if (isVideo) {
       if (isActive) togglePlayback();
       else play(item, { preview: true });
-    } else if (isDrawerOpen) {
-      closeItem();
     } else {
       openItem(item);
     }
@@ -473,9 +470,7 @@ function SampleRow({
                   ? t(($) => $.wiki.pause)
                   : t(($) => $.wiki.resume)
                 : t(($) => $.wiki.play_inline)
-              : isDrawerOpen
-                ? t(($) => $.wiki.collapse_original)
-                : t(($) => $.wiki.expand_highlight)}
+              : t(($) => $.wiki.expand_highlight)}
           </Button>
           <Button
             type="button"
@@ -483,7 +478,7 @@ function SampleRow({
             variant="ghost"
             onClick={() => {
               focusItem();
-              openItem(item);
+              openItem(item, { wiki: true });
             }}
           >
             {t(($) => $.wiki.view_details)}

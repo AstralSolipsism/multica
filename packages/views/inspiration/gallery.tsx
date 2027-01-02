@@ -313,7 +313,7 @@ export function InspirationGallery({
         ) : null}
         {!itemsQuery.isError && items.length > 0 ? (
           <div className="columns-1 gap-4 sm:columns-2 xl:columns-3 2xl:columns-4">
-            {items.map((item) => (
+            {items.map((item, index) => (
               <GalleryCard
                 key={item.item_key}
                 item={item}
@@ -322,8 +322,8 @@ export function InspirationGallery({
                 coverRetryKey={itemsQuery.dataUpdatedAt}
                 onOpen={() => {
                   onFocusChange({ view: "gallery", item: item.item_key });
-                  const anchoredItem = inspirationItemAtAnchor(item);
-                  openItem(anchoredItem, { autoplay: anchoredItem.content_type === "video" });
+                  const list = items.map(inspirationItemAtAnchor);
+                  openItem(list[index]!, { list, autoplay: item.content_type === "video" });
                 }}
               />
             ))}
