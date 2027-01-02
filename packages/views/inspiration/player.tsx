@@ -33,7 +33,6 @@ import {
   MessageSquareText,
   Mic,
   Pause,
-  Pencil,
   Play,
   RotateCcw,
   Search,
@@ -54,6 +53,7 @@ import {
   inspirationCategoryRootHue,
 } from "./category-tags";
 import { PurposeSection } from "./purpose-tags";
+import { ItemEditButton, ItemEditor } from "./item-editor";
 import { useItemUndoToastOptions } from "./use-inspiration-undo";
 import type { InspirationPlayerContextValue } from "./types";
 
@@ -261,6 +261,7 @@ export function InspirationPlayerSurface({
     stop,
     togglePlayback,
   } = useInternalPlayer();
+  const queryClient = useQueryClient();
   const detailQuery = useQuery({
     queryKey: inspirationKeys.item(
       workspaceId,
@@ -272,7 +273,8 @@ export function InspirationPlayerSurface({
       drawerItem!.platform,
       drawerItem!.platform_item_id,
     ),
-    enabled: drawerItem !== null,
+    // Reopening the drawer during a save must not fetch the pre-write detail.
+    enabled: (query) => drawerItem !== null && !queryClient.isMutating({ mutationKey: query.queryKey, exact: true }),
     staleTime: 0,
   });
   const detail = useMemo(() => {
@@ -706,10 +708,6 @@ function EmptyNotice({
   );
 }
 
-function focusCategoryEditor(panel: HTMLDivElement | null) {
-  panel?.querySelector<HTMLElement>("button:not([disabled]), input:not([disabled])")?.focus();
-}
-
 function CategorySection({
   workspaceId,
   detail,
@@ -799,22 +797,16 @@ function CategorySection({
       <div className="mb-2 flex min-h-7 items-center justify-between gap-3">
         <h3 className="text-label font-semibold text-muted-foreground">{t(($) => $.player.categories)}</h3>
         {isAdmin && !editing ? (
-          <Button
+          <ItemEditButton
             ref={editButtonRef}
-            type="button"
-            size="xs"
-            variant="ghost"
-            aria-expanded={editing}
+            label={t(($) => $.player.edit_categories)}
             onClick={() => {
               update.reset();
               setDraft(detail.categories);
               setSearch("");
               setEditing(true);
             }}
-          >
-            <Pencil aria-hidden="true" />
-            {t(($) => $.player.edit_categories)}
-          </Button>
+          />
         ) : null}
       </div>
       {!editing ? (
@@ -822,16 +814,7 @@ function CategorySection({
           <InspirationCategoryTags paths={detail.categories} categories={categories} fullPath />
         </div>
       ) : (
-        <div
-          ref={focusCategoryEditor}
-          aria-busy={update.isPending}
-          className="rounded-lg border border-border bg-background p-2"
-          onKeyDown={(event) => {
-            if (event.key !== "Escape") return;
-            event.stopPropagation();
-            closeEditor();
-          }}
-        >
+        <ItemEditor busy={update.isPending} onCancel={closeEditor}>
           {draft.length > 0 ? (
             <div className="mb-1.5 flex flex-wrap gap-1.5 border-b border-border px-0.5 pb-2">
               {draft.map((path) => (
@@ -920,7 +903,7 @@ function CategorySection({
             >
               {update.isPending
                 ? t(($) => $.player.categories_saving)
-                : update.isError ? t(($) => $.common.retry) : t(($) => $.player.categories_save)}
+                : update.isError ? t(($) => $.common.retry) : t(($) => $.common.save)}
             </Button>
           </div>
           {update.isError ? (
@@ -929,7 +912,7 @@ function CategorySection({
               {inspirationErrorMessage(update.error, t(($) => $.player.categories_failed), t(($) => $.common.admin_required))}
             </p>
           ) : null}
-        </div>
+        </ItemEditor>
       )}
     </section>
   );

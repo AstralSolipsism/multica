@@ -535,7 +535,7 @@ function MountDialog({
   const [highlight, setHighlight] = useState("1");
   const [validation, setValidation] = useState<string | null>(null);
   const items = useQuery({
-    queryKey: [...inspirationKeys.items(workspaceId), "mount", concept.concept_id, debouncedSearch],
+    queryKey: [...inspirationKeys.mount(workspaceId), concept.concept_id, debouncedSearch],
     queryFn: ({ signal }) =>
       api.listInspirationItems(workspaceId, {
         q: debouncedSearch || undefined,

@@ -37,6 +37,40 @@ it.each([
   expect(invalidate).toHaveBeenCalledWith({ queryKey: inspirationKeys.all(target) });
 });
 
+it("coalesces web and chat purpose events for only the item and its workspace lists", async () => {
+  vi.useFakeTimers();
+  try {
+    const { qc, invalidate, handle } = setup();
+    const affected = [
+      inspirationKeys.item("ws-b", "douyin", "one"),
+      [...inspirationKeys.gallery("ws-b"), null, "all", "technique", ""],
+      [...inspirationKeys.mount("ws-b"), "concept", ""],
+    ];
+    const keys = [
+      ...affected,
+      inspirationKeys.item("ws-b", "douyin", "two"),
+      inspirationKeys.item("ws-b", "local", "one"),
+      inspirationKeys.status("ws-b"),
+      inspirationKeys.review("ws-b"),
+      inspirationKeys.item("ws-a", "douyin", "one"),
+      inspirationKeys.gallery("ws-a"),
+    ];
+    for (const key of keys) qc.setQueryData(key, {});
+    for (const via of ["web", "chat"] as const) {
+      handle({
+        type: "inspiration:updated",
+        payload: { via, detail: "items/douyin/one/purposes", workspace_id: "ws-b" },
+      });
+    }
+    expect(invalidate).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(COALESCED_REFRESH_WINDOW_MS);
+    expect(keys.filter((key) => qc.getQueryState(key)?.isInvalidated)).toEqual(affected);
+    expect(invalidate).toHaveBeenCalledTimes(1);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 const lists = [runtimeKeys.list("ws-a"), runtimeKeys.listMine("ws-a")];
 const cards = quotaSourceKeys.workspace("ws-a");
 
