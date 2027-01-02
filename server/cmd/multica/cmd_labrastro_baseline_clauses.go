@@ -19,7 +19,7 @@ const approvalScopeHelp = "JSON scope: bound_issues (issue_ids for eligibility, 
 func newClauseCmd() *cobra.Command {
 	root := &cobra.Command{Use: "clause", Short: "Inspect and approve Wiki clause versions"}
 	for _, action := range []string{"list", "get", "approve-pending", "activate"} {
-		c := &cobra.Command{Use: action + " <project-id>", Args: cobra.ExactArgs(1), RunE: runClause}
+		c := &cobra.Command{Use: action + " <project-id>", Args: cobra.ExactArgs(1), PreRunE: validateTextOutput, RunE: runClause}
 		c.Flags().String("output", "text", "text or json")
 		if action == "list" {
 			for _, key := range []string{"page", "kind", "state"} {
