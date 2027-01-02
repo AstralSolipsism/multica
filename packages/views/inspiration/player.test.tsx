@@ -1253,7 +1253,8 @@ describe("InspirationPlayerSurface", () => {
     vi.mocked(api.getInspirationItem).mockImplementation(async (_, _platform, id) => id === post.platform_item_id ? post : first);
     render(playerTree(first, undefined, "ws-1", true, { list: [first, second, post], isAdmin: true }));
     await user.click(screen.getByText("open"));
-    expect(screen.getByRole("button", { name: "上一条" })).toBeDisabled();
+    const previousButton = screen.getByRole("button", { name: "上一条" });
+    expect(previousButton).toHaveAttribute("aria-disabled", "true");
     const video = document.querySelector("video")!;
     fireEvent.keyDown(video, { key: "ArrowRight" });
     const tab = await screen.findByRole("tab", { name: "时间线 1" });
@@ -1277,17 +1278,25 @@ describe("InspirationPlayerSurface", () => {
     await user.keyboard("{Escape}");
     expect(screen.getByRole("button", { name: "修改用途" })).toBeVisible();
     expect(document.querySelector("video")).toBe(video);
-    await user.click(screen.getByRole("button", { name: "下一条" }));
+    await user.click(nextButton);
     const next = document.querySelector("video")!;
     fireEvent.loadedMetadata(next);
     expect(next.currentTime).toBe(5);
     expect(video).not.toHaveAttribute("src");
-    await user.keyboard("{ArrowRight}");
+    await user.click(nextButton);
     expect(await screen.findByText(post.title)).toBeVisible();
     expect(document.querySelector("video")).toBeNull();
-    expect(screen.getByRole("button", { name: "下一条" })).toBeDisabled();
-    fireEvent.keyDown(screen.getByRole("dialog"), { key: "ArrowLeft" });
+    expect(nextButton).toHaveAttribute("aria-disabled", "true");
+    expect(nextButton).toHaveFocus();
+    await user.keyboard("{ArrowLeft}");
     expect(document.querySelector("video")).not.toBeNull();
+    await user.click(previousButton);
+    expect(previousButton).toHaveAttribute("aria-disabled", "true");
+    expect(previousButton).toHaveFocus();
+    await user.keyboard("{ArrowRight}");
+    const restored = document.querySelector("video")!;
+    fireEvent.loadedMetadata(restored);
+    expect(restored.currentTime).toBe(5);
   });
 
   it("localizes detail metadata and preserves meaningful summary lines without an empty highlight", async () => {

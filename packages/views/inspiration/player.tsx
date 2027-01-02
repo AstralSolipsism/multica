@@ -297,7 +297,7 @@ export function InspirationPlayerSurface({
     if (next) openItem(next, { list, autoplay: next.content_type === "video" });
   };
   const arrowClass = cn(
-    "max-[900px]:size-9 min-[900px]:absolute min-[900px]:top-1/2 min-[900px]:size-11 min-[900px]:-translate-y-1/2",
+    "aria-disabled:opacity-50 max-[900px]:size-9 min-[900px]:absolute min-[900px]:top-1/2 min-[900px]:size-11 min-[900px]:-translate-y-1/2",
     "min-[900px]:rounded-full min-[900px]:bg-card min-[900px]:shadow-floating min-[900px]:in-data-nested-dialog-open:invisible",
   );
 
@@ -360,11 +360,11 @@ export function InspirationPlayerSurface({
                     <div className="ml-auto flex items-center">
                       {canNavigate && (
                         <>
-                          <Button size="icon" variant="ghost" className={cn(arrowClass, "right-[calc(100%+12px)]")} disabled={!index} aria-label={t(($) => $.player.previous)} onClick={() => move(-1)}>
+                          <Button size="icon" variant="ghost" className={cn(arrowClass, "right-[calc(100%+12px)]")} aria-disabled={!index} aria-label={t(($) => $.player.previous)} onClick={() => move(-1)}>
                             <ChevronLeft aria-hidden />
                           </Button>
                           <span className="px-1 text-caption text-muted-foreground tabular-nums min-[900px]:sr-only" aria-live="polite">{index + 1}/{list.length}</span>
-                          <Button size="icon" variant="ghost" className={cn(arrowClass, "left-[calc(100%+12px)]")} disabled={index === list.length - 1} aria-label={t(($) => $.player.next)} onClick={() => move(1)}>
+                          <Button size="icon" variant="ghost" className={cn(arrowClass, "left-[calc(100%+12px)]")} aria-disabled={index === list.length - 1} aria-label={t(($) => $.player.next)} onClick={() => move(1)}>
                             <ChevronRight aria-hidden />
                           </Button>
                         </>
