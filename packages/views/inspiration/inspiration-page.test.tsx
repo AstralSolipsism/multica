@@ -135,7 +135,7 @@ it.each([
   expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 });
 
-it("resets the real player, drawer and chat focus on workspace change but not view change", async () => {
+it("keeps the gallery mounted behind the modal and resets playback and chat on workspace change", async () => {
   const anchored = {
     ...contract.items.items[0],
     slice: null,
@@ -152,20 +152,17 @@ it("resets the real player, drawer and chat focus on workspace change but not vi
     </I18nProvider>
   );
   const view = render(pageTree());
-  fireEvent.click(await screen.findByRole("button", { name: "播放视频切片：镜头构图" }));
+  const card = await screen.findByRole("button", { name: "播放视频切片：镜头构图" });
+  fireEvent.click(card);
   const video = document.querySelector("video")!;
   fireEvent.loadedMetadata(video);
 
   expect(video.currentTime).toBe(12.5);
-  expect(screen.getByRole("dialog")).toBeInTheDocument();
+  expect(screen.getByRole("dialog")).toHaveAttribute("aria-modal", "true");
+  expect(card).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "概念 Wiki" })).not.toBeInTheDocument();
   expect(screen.getByText(`chat item: ${anchored.item_key}`)).toBeInTheDocument();
   vi.mocked(video.pause).mockClear();
-  fireEvent.click(screen.getByRole("button", { name: "概念 Wiki" }));
-  expect(document.querySelector("video")).toBe(video);
-  fireEvent.click(screen.getByRole("button", { name: "画廊" }));
-  expect(document.querySelector("video")).toBe(video);
-  expect(video.pause).not.toHaveBeenCalled();
-
   workspaceId = "ws-b";
   view.rerender(pageTree());
 

@@ -120,6 +120,12 @@ export function InspirationReview({ workspaceId }: { workspaceId: string }) {
 
   const items = reviewQuery.data?.items ?? [];
   const visibleItems = filter === "all" ? items : items.filter((item) => item.kind === filter);
+  const previews = visibleItems.map((entry) => {
+    if (entry.kind === "concept") return [];
+    if (entry.kind === "newcat") return selections[entry.review_id] ? [] : entry.evidence_items;
+    return [entry.kind === "mount" ? anchoredSampleItem(entry.item, entry.sample) : entry.item];
+  });
+  const openPreview = (item: InspirationCard) => openItem(item, { list: previews.flat() });
   const batchItems = items.flatMap((item) => {
     if (item.kind !== "unsorted" && item.kind !== "uncertain") return [];
     const topChoice = item.candidates[0]?.category;
@@ -279,7 +285,7 @@ export function InspirationReview({ workspaceId }: { workspaceId: string }) {
         </div>
       ) : (
         <div className="grid gap-3">
-          {visibleItems.map((item) => {
+          {visibleItems.map((item, index) => {
             const ProposalIcon = item.kind === "concept" ? BookOpen : FolderPlus;
             const rejecting = rejectingId === item.review_id;
             const decidingThis = decide.isPending && decide.variables?.review_id === item.review_id;
@@ -293,7 +299,7 @@ export function InspirationReview({ workspaceId }: { workspaceId: string }) {
                     </span>
                   </div>
                 ) : (
-                  <ItemPreview item={item.kind === "mount" ? anchoredSampleItem(item.item, item.sample) : item.item} onOpen={openItem} />
+                  <ItemPreview item={previews[index]![0]!} onOpen={openPreview} />
                 )}
 
                 <div className="min-w-0">
@@ -404,7 +410,7 @@ export function InspirationReview({ workspaceId }: { workspaceId: string }) {
                               size="sm"
                               variant="outline"
                               className="max-w-full justify-start"
-                              onClick={() => openItem(evidenceItem)}
+                              onClick={() => openPreview(evidenceItem)}
                             >
                               <Play aria-hidden />
                               <span className="truncate">{evidenceItem.title}</span>

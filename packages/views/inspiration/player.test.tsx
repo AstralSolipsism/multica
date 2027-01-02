@@ -88,11 +88,12 @@ const categorizedDetail: InspirationItemDetail = {
   categories: ["设计/构图"],
 };
 
-function Opener({ item, autoplay = false }: { item: InspirationCard; autoplay?: boolean }) {
+function Opener({ item, autoplay, list }: { item: InspirationCard; autoplay: boolean; list?: InspirationCard[] }) {
   const { openItem, play } = useInspirationPlayer();
   return (
     <>
-      <button onClick={() => openItem(item, { autoplay })}>open</button>
+      <button onClick={() => openItem(item, { autoplay, list })}>open</button>
+      <button onClick={() => openItem(item, { autoplay, wiki: true })}>wiki</button>
       <button onClick={() => play(item)}>play</button>
       <button onClick={() => play(item, { preview: true })}>preview</button>
     </>
@@ -104,13 +105,13 @@ function playerTree(
   queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } }),
   workspaceId = "ws-1",
   autoplay = false,
-  { categories = [], isAdmin = false }: { categories?: InspirationCategory[]; isAdmin?: boolean } = {},
+  { categories = [], isAdmin = false, list }: { categories?: InspirationCategory[]; isAdmin?: boolean; list?: InspirationCard[] } = {},
 ) {
   return (
     <I18nProvider locale="zh-Hans" resources={{ "zh-Hans": { inspiration: zhHansInspiration } }}>
       <QueryClientProvider client={queryClient}>
         <InspirationPlayerProvider key={workspaceId} workspaceId={workspaceId}>
-          <Opener item={item} autoplay={autoplay} />
+          <Opener item={item} autoplay={autoplay} list={list} />
           <InspirationPlayerSurface categories={categories} isAdmin={isAdmin} />
         </InspirationPlayerProvider>
       </QueryClientProvider>
@@ -164,11 +165,11 @@ describe("Inspiration video comments", () => {
       item: { ...initial, comments: { ...initial.comments, status: "failed", error: contract.comments_job_failed.error } },
       role: "alert", text: "获取评论失败 · 评论服务额度不足", action: "重试",
     },
-  ])("shows just the $item.comments.status strip without a snapshot", async ({ item, role, text, action }) => {
+  ])("shows the $item.comments.status strip in the empty comments tab", async ({ item, role, text, action }) => {
     open(InspirationItemDetailSchema.parse(item));
+    fireEvent.click(await screen.findByText("精选评论"));
     const row = await screen.findByRole(role);
     expect(row).toHaveTextContent(text);
-    expect(screen.queryByRole("tablist")).toBeNull();
     if (action) expect(within(row).getByRole("button", { name: action })).toBeEnabled();
     else expect(within(row).queryByRole("button")).toBeNull();
   });
@@ -228,6 +229,7 @@ describe("Inspiration video comments", () => {
     expect(thumb.querySelector("img")?.src).toContain(variant.thumb);
     await user.click(thumb);
     const modal = await screen.findByRole("dialog", { name: "评论配图 1/1" });
+    expect(modal.parentElement?.closest("[role=dialog]")).toHaveAccessibleName("灵感详情");
     expect(modal.querySelector("img")?.src).toContain(variant.display);
     await user.keyboard("{Escape}");
     await waitFor(() => expect(thumb).toHaveFocus());
@@ -281,8 +283,8 @@ describe("Inspiration video comments", () => {
 
   it("follows a 409 owner's job without replaying a write or claiming success", async () => {
     open(initial);
+    fireEvent.click(await screen.findByText("精选评论"));
     const fetch = await screen.findByRole("button", { name: "获取评论" });
-    expect(screen.queryByRole("tablist")).toBeNull();
     vi.mocked(api.refreshInspirationComments).mockRejectedValue(conflict);
     vi.mocked(api.getInspirationItem).mockResolvedValueOnce(pending).mockResolvedValue(ready);
     vi.mocked(api.getInspirationCommentJob).mockResolvedValue(InspirationCommentJobSchema.parse(contract.comments_job_ready));
@@ -298,6 +300,7 @@ describe("Inspiration video comments", () => {
 
   it("offers a manual retry on a conflict without a job to follow", async () => {
     open(initial);
+    fireEvent.click(await screen.findByText("精选评论"));
     vi.mocked(api.refreshInspirationComments).mockRejectedValue(conflict);
     fireEvent.click(await screen.findByRole("button", { name: "获取评论" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("其他成员正在更新，请稍后查看");
@@ -328,7 +331,7 @@ describe("Inspiration video comments", () => {
 
   it("rechecks a pending job after a gateway error but stops on a job-only denial", async () => {
     vi.useFakeTimers();
-    open(pending);
+    open({ ...pending, timeline: [] });
     vi.mocked(api.getInspirationCommentJob)
       .mockRejectedValueOnce(new ApiError("Bad gateway", 502, ""))
       .mockRejectedValue(new ApiError("Forbidden", 403, ""));
@@ -391,7 +394,7 @@ describe("Inspiration video comments", () => {
 
   it("follows the same active job after an explicit retry gets a 409", async () => {
     vi.useFakeTimers();
-    open(pending);
+    open({ ...pending, timeline: [] });
     vi.mocked(api.getInspirationCommentJob).mockRejectedValueOnce(new ApiError("Forbidden", 403, ""))
       .mockResolvedValue(InspirationCommentJobSchema.parse(contract.comments_job_queued));
     vi.mocked(api.refreshInspirationComments).mockRejectedValue(conflict);
@@ -417,10 +420,10 @@ describe("Inspiration video comments", () => {
     expect(api.getInspirationCommentJob).toHaveBeenCalledTimes(1);
   });
 
-  it("slows an existing job after 90 seconds and stops when the drawer closes", async () => {
+  it("slows an existing job after 90 seconds and stops when the dialog closes", async () => {
     vi.mocked(api.getInspirationCommentJob).mockResolvedValue(InspirationCommentJobSchema.parse(contract.comments_job_queued));
     vi.useFakeTimers();
-    open(pending);
+    open({ ...pending, timeline: [] });
     await tick(20);
     await tick(90_000);
     expect(screen.getByText("耗时较长", { exact: false })).toBeVisible();
@@ -528,7 +531,7 @@ describe("InspirationPlayerSurface", () => {
     expect(Element.prototype.scrollIntoView).toHaveBeenCalledTimes(1);
   });
 
-  it.each([false, true])("rolls back a first purpose on failure (drawer reopened: %s)", async (reopen) => {
+  it.each([false, true])("rolls back a first purpose on failure (dialog reopened: %s)", async (reopen) => {
     const write = Promise.withResolvers<{ operation_id: string }>();
     vi.mocked(api.updateInspirationItemPurposes).mockReturnValue(write.promise);
     render(playerTree(card, undefined, "ws-1", false, { isAdmin: true }));
@@ -555,7 +558,7 @@ describe("InspirationPlayerSurface", () => {
     expect(toast.success).not.toHaveBeenCalled();
   });
 
-  it("updates categories inline, refreshes the drawer and offers working undo", async () => {
+  it("updates categories inline, refreshes the dialog and offers working undo", async () => {
     let currentDetail = categorizedDetail;
     vi.mocked(api.getInspirationItem).mockImplementation(async () => currentDetail);
     vi.mocked(api.updateInspirationItemCategories).mockImplementation(async (_ws, _platform, _id, paths) => {
@@ -645,7 +648,9 @@ describe("InspirationPlayerSurface", () => {
     vi.mocked(api.getInspirationItem).mockResolvedValue(categorizedDetail);
     vi.mocked(api.updateInspirationItemCategories).mockRejectedValue(new TypeError("offline"));
     const user = userEvent.setup();
-    render(playerTree(categorizedDetail, undefined, "ws-1", false, { categories: manyCategories, isAdmin: true }));
+    render(playerTree(categorizedDetail, undefined, "ws-1", false, {
+      categories: manyCategories, isAdmin: true, list: [categorizedDetail, card],
+    }));
     await user.click(screen.getByRole("button", { name: "open" }));
     // Move focus before the first frame, then type without clicking the input again.
     fireEvent.click(await screen.findByRole("button", { name: "修改分类" }));
@@ -654,7 +659,7 @@ describe("InspirationPlayerSurface", () => {
     const search = screen.getByRole("textbox", { name: "搜索分类" });
     search.focus();
     await new Promise(requestAnimationFrame);
-    await user.keyboard("旅行");
+    await user.keyboard("旅行{ArrowRight}");
     expect(search).toHaveFocus();
     expect(search).toHaveValue("旅行");
     expect(screen.getByRole("checkbox", { name: "旅行" })).toBeInTheDocument();
@@ -816,7 +821,7 @@ describe("InspirationPlayerSurface", () => {
     expect(video.currentTime).toBe(50);
   });
 
-  it("unlocks full playback when the detail drawer opens", async () => {
+  it("unlocks full playback when the detail dialog opens", async () => {
     const user = userEvent.setup();
     renderPlayer(card);
     await user.click(screen.getByRole("button", { name: "preview" }));
@@ -864,6 +869,8 @@ describe("InspirationPlayerSurface", () => {
 
     expect(document.querySelector("video")).toBe(video);
     expect(video.currentTime).toBe(52);
+    fireEvent.timeUpdate(video);
+    expect(timelineLine.closest("button")).toHaveAttribute("aria-current", "time");
     expect(vi.mocked(HTMLMediaElement.prototype.play)).toHaveBeenCalled();
 
     await user.click(screen.getByText("First line").closest("button")!);
@@ -901,20 +908,23 @@ describe("InspirationPlayerSurface", () => {
     await user.click(screen.getByRole("button", { name: "open" }));
 
     const first = await screen.findByRole("img", { name: "A real item 1" }) as HTMLImageElement;
-    const second = screen.getByRole("img", { name: "A real item 2" }) as HTMLImageElement;
+    expect(screen.queryByRole("img", { name: "A real item 2" })).toBeNull();
     expect(new URL(first.src).pathname.endsWith("/media/page-0")).toBe(true);
-    expect(new URL(second.src).pathname.endsWith("/media/page-1")).toBe(true);
     fireEvent.error(first);
     await waitFor(() => expect(new URL(first.src).searchParams.get("fallback")).toBe("1"));
     fireEvent.error(first);
     expect(await screen.findByText("暂无封面")).toBeInTheDocument();
     expect(first).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "下一张" }));
+    const second = screen.getByRole("img", { name: "A real item 2" }) as HTMLImageElement;
+    expect(new URL(second.src).pathname.endsWith("/media/page-1")).toBe(true);
     expect(new URL(second.src).searchParams.get("fallback")).toBeNull();
     fireEvent.error(second);
     await waitFor(() => expect(new URL(second.src).searchParams.get("fallback")).toBe("1"));
     fireEvent.error(second);
     await waitFor(() => expect(second).not.toBeInTheDocument());
-    expect(screen.getAllByText("暂无封面")).toHaveLength(2);
+    await user.click(screen.getByRole("button", { name: "图片 1/2" }));
+    expect(screen.getByRole("img", { name: "A real item 1" })).toBeVisible();
   });
 
   it("uses cover text and tagline when a post has no image", async () => {
@@ -938,14 +948,17 @@ describe("InspirationPlayerSurface", () => {
     await user.click(screen.getByRole("button", { name: "open" }));
 
     expect(await screen.findByText("无图也有重点")).toBeInTheDocument();
+    expect(await screen.findByRole("tab", { name: "精选评论 0" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByText("暂无高价值评论")).toBeVisible();
+    expect(screen.queryByRole("button", { name: "获取评论" })).toBeNull();
     expect(screen.getByText("保留原帖的文字封面")).toBeInTheDocument();
     expect(screen.queryByText("暂无封面")).not.toBeInTheDocument();
   });
 
-  it("retries media through the direct stream once and survives closing the drawer", async () => {
+  it("retries media through the direct stream once and recovers on Wiki restore", async () => {
     const user = userEvent.setup();
     renderPlayer(card);
-    await user.click(screen.getByRole("button", { name: "open" }));
+    await user.click(screen.getByRole("button", { name: "wiki" }));
     await user.click(await screen.findByRole("button", { name: "播放视频切片" }));
     const video = document.querySelector("video") as HTMLVideoElement;
 
@@ -964,7 +977,7 @@ describe("InspirationPlayerSurface", () => {
     fireEvent.error(video);
     expect(await screen.findByRole("alert")).toHaveTextContent("媒体加载失败");
 
-    await user.click(screen.getByRole("button", { name: "关闭详情" }));
+    await user.click(screen.getByRole("button", { name: "收起后台续播" }));
     expect(screen.getByRole("region", { name: "正在播放" })).toBeInTheDocument();
     expect(document.querySelector("video")).toBe(video);
     await user.click(screen.getByRole("button", { name: "打开正在播放的 A real item" }));
@@ -1040,6 +1053,7 @@ describe("InspirationPlayerSurface", () => {
       ...card,
       slice: { start_seconds: 30, end_seconds: 40, preferred_media: "video" },
     };
+    await user.click(screen.getByRole("button", { name: "关闭详情" }));
     view.rerender(playerTree(mountedClip));
     await user.click(screen.getByRole("button", { name: "open" }));
     await user.click(await screen.findByRole("button", { name: "播放视频切片" }));
@@ -1056,26 +1070,26 @@ describe("InspirationPlayerSurface", () => {
     const user = userEvent.setup();
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const view = render(playerTree(card, queryClient));
-    await user.click(screen.getByRole("button", { name: "open" }));
+    await user.click(screen.getByRole("button", { name: "wiki" }));
     await user.click(await screen.findByRole("button", { name: "播放视频切片" }));
     const video = document.querySelector("video")!;
     const source = video.getAttribute("src");
     expect(source).toContain("media/video");
-    await user.click(screen.getByRole("button", { name: "关闭详情" }));
+    await user.click(screen.getByRole("button", { name: "收起后台续播" }));
 
     const cloned = { ...card, slice: { ...card.slice! } };
     view.rerender(playerTree(cloned, queryClient, "ws-1", true));
-    await user.click(screen.getByRole("button", { name: "open" }));
+    await user.click(screen.getByRole("button", { name: "wiki" }));
 
     expect(document.querySelector("video")).toBe(video);
     expect(video.getAttribute("src")).toBe(source);
     expect(play).toHaveBeenCalledTimes(2);
-    await user.click(screen.getByRole("button", { name: "关闭详情" }));
+    await user.click(screen.getByRole("button", { name: "收起后台续播" }));
     await user.click(screen.getByRole("button", { name: "暂停" }));
     expect(video.pause).toHaveBeenCalled();
   });
 
-  it("uses the mounted clip for real drawer playback without mutating cached detail", async () => {
+  it("uses the mounted clip for real dialog playback without mutating cached detail", async () => {
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const mountedClip: InspirationCard = {
       ...card,
@@ -1115,6 +1129,7 @@ describe("InspirationPlayerSurface", () => {
     expect(queryClient.getQueryData(inspirationKeys.item("ws-1", "douyin", "one"))).toBe(original);
 
     vi.mocked(Element.prototype.scrollIntoView).mockClear();
+    await user.click(screen.getByRole("button", { name: "关闭详情" }));
     view.rerender(playerTree({ ...mounted, post: { ...mounted.post, highlight_paragraph: 1 } }, queryClient));
     await user.click(screen.getByRole("button", { name: "open" }));
     expect(await screen.findByText("second")).toHaveProperty("tagName", "MARK");
@@ -1127,10 +1142,10 @@ describe("InspirationPlayerSurface", () => {
       .mockResolvedValueOnce();
     renderPlayer(card);
     const user = userEvent.setup();
-    await user.click(screen.getByRole("button", { name: "open" }));
+    await user.click(screen.getByRole("button", { name: "wiki" }));
     await user.click(await screen.findByRole("button", { name: "播放视频切片" }));
     fireEvent.loadedMetadata(document.querySelector("video")!);
-    await user.click(screen.getByRole("button", { name: "关闭详情" }));
+    await user.click(screen.getByRole("button", { name: "收起后台续播" }));
 
     const resume = await screen.findByRole("button", { name: "继续播放" });
     await user.click(resume);
@@ -1144,7 +1159,7 @@ describe("InspirationPlayerSurface", () => {
       .mockResolvedValueOnce();
     renderPlayer(card);
     const user = userEvent.setup();
-    await user.click(screen.getByRole("button", { name: "open" }));
+    await user.click(screen.getByRole("button", { name: "wiki" }));
     await user.click(await screen.findByRole("button", { name: "播放视频切片" }));
     const video = document.querySelector("video")!;
     fireEvent.error(video);
@@ -1152,7 +1167,7 @@ describe("InspirationPlayerSurface", () => {
     await Promise.resolve();
     await waitFor(() => expect(new URL(video.src).searchParams.get("fallback")).toBe("1"));
     fireEvent.loadedMetadata(video);
-    await user.click(screen.getByRole("button", { name: "关闭详情" }));
+    await user.click(screen.getByRole("button", { name: "收起后台续播" }));
 
     expect(vi.mocked(HTMLMediaElement.prototype.play)).toHaveBeenCalledTimes(2);
     expect(screen.getByRole("button", { name: "暂停" })).toBeInTheDocument();
@@ -1166,14 +1181,15 @@ describe("InspirationPlayerSurface", () => {
     const mountedClip = { ...card, slice: { start_seconds: 30, end_seconds: 40, preferred_media: "video" as const } };
     const view = renderPlayer(card);
     const user = userEvent.setup();
-    await user.click(screen.getByRole("button", { name: "open" }));
+    await user.click(screen.getByRole("button", { name: "wiki" }));
     await user.click(await screen.findByRole("button", { name: "播放视频切片" }));
 
+    await user.click(screen.getByRole("button", { name: "关闭详情" }));
     view.rerender(playerTree(mountedClip));
-    await user.click(screen.getByRole("button", { name: "open" }));
+    await user.click(screen.getByRole("button", { name: "wiki" }));
     await user.click(await screen.findByRole("button", { name: "播放视频切片" }));
     oldSource.reject(new DOMException("old source failed", "NotSupportedError"));
-    await user.click(screen.getByRole("button", { name: "关闭详情" }));
+    await user.click(screen.getByRole("button", { name: "收起后台续播" }));
 
     expect(screen.getByRole("button", { name: "暂停" })).toBeInTheDocument();
   });
@@ -1201,27 +1217,58 @@ describe("InspirationPlayerSurface", () => {
     expect(screen.queryByRole("region", { name: "正在播放" })).not.toBeInTheDocument();
   });
 
-  it("keeps playback controls outside the drawer when another item is open", async () => {
-    const other = InspirationCardSchema.parse({
-      ...card,
-      item_key: "douyin:two",
-      platform_item_id: "two",
-      title: "Another item",
-    });
-    const view = renderPlayer(card);
+  it.each(["button", "escape", "backdrop"])("stops playback on %s dismissal without a mini player", async (via) => {
     const user = userEvent.setup();
-    await user.click(screen.getByRole("button", { name: "play" }));
+    renderPlayer(card);
+    await user.click(screen.getByText("play"));
+    const dialog = screen.getByRole("dialog", { name: "灵感详情" });
+    expect(dialog).toHaveAttribute("aria-modal", "true");
+    expect(screen.queryByRole("button", { name: "下一条" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "收起后台续播" })).toBeNull();
     const video = document.querySelector("video")!;
-    view.rerender(playerTree(other));
-    await user.click(screen.getByRole("button", { name: "open" }));
-
-    const drawer = screen.getByRole("dialog");
-    expect(drawer.parentElement).toHaveClass("max-sm:bottom-40");
-    expect(screen.getByRole("region", { name: "正在播放" })).toHaveClass("bottom-24", "z-60");
-    await user.click(screen.getByRole("button", { name: "暂停" }));
+    await user.keyboard("{ArrowRight}");
+    expect(document.querySelector("video")).toBe(video);
+    if (via === "escape") await user.keyboard("{Escape}");
+    if (via === "button") await user.click(screen.getByRole("button", { name: "关闭详情" }));
+    if (via === "backdrop") await user.click(document.querySelector('[data-slot="dialog-overlay"]')!);
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(video.pause).toHaveBeenCalled();
-    await user.click(screen.getByRole("button", { name: "关闭播放" }));
-    expect(screen.queryByRole("region", { name: "正在播放" })).not.toBeInTheDocument();
+    expect(video).not.toHaveAttribute("src");
+    expect(screen.queryByRole("region", { name: "正在播放" })).toBeNull();
+  });
+
+  it("navigates the supplied anchors and leaves media and tab arrow keys alone", async () => {
+    const user = userEvent.setup();
+    const first = InspirationItemDetailSchema.parse(contract.comments_ready);
+    const second = { ...first, slice: { start_seconds: 5, end_seconds: 12, preferred_media: "video" as const } };
+    const post = InspirationItemDetailSchema.parse(contract.item_post);
+    vi.mocked(api.getInspirationItem).mockImplementation(async (_, _platform, id) => id === post.platform_item_id ? post : first);
+    render(playerTree(first, undefined, "ws-1", true, { list: [first, second, post], isAdmin: true }));
+    await user.click(screen.getByText("open"));
+    expect(screen.getByRole("button", { name: "上一条" })).toBeDisabled();
+    const video = document.querySelector("video")!;
+    fireEvent.keyDown(video, { key: "ArrowRight" });
+    const tab = await screen.findByRole("tab", { name: "时间线 1" });
+    act(() => tab.focus());
+    await user.keyboard("{ArrowRight}");
+    await user.click(screen.getByRole("button", { name: "修改用途" }));
+    await user.click(screen.getByRole("button", { name: "评论配图 1/1" }));
+    await user.keyboard("{ArrowRight}{Escape}");
+    await waitFor(() => expect(screen.getByRole("button", { name: "评论配图 1/1" })).toHaveFocus());
+    await user.keyboard("{Escape}");
+    expect(screen.getByRole("button", { name: "修改用途" })).toBeVisible();
+    expect(document.querySelector("video")).toBe(video);
+    await user.click(screen.getByRole("button", { name: "下一条" }));
+    const next = document.querySelector("video")!;
+    fireEvent.loadedMetadata(next);
+    expect(next.currentTime).toBe(5);
+    expect(video).not.toHaveAttribute("src");
+    await user.keyboard("{ArrowRight}");
+    expect(await screen.findByText(post.title)).toBeVisible();
+    expect(document.querySelector("video")).toBeNull();
+    expect(screen.getByRole("button", { name: "下一条" })).toBeDisabled();
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "ArrowLeft" });
+    expect(document.querySelector("video")).not.toBeNull();
   });
 
   it("localizes detail metadata and preserves meaningful summary lines without an empty highlight", async () => {

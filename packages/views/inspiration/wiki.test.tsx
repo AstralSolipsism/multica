@@ -28,10 +28,8 @@ import type { InspirationFocus } from "./types";
 
 const state = vi.hoisted(() => ({
   activeItem: null as InspirationCard | null,
-  drawerItem: null as InspirationCard | null,
   play: vi.fn(),
   openItem: vi.fn(),
-  closeItem: vi.fn(),
   togglePlayback: vi.fn(),
   toast: { success: vi.fn(), error: vi.fn() },
 }));
@@ -40,11 +38,9 @@ vi.mock("sonner", () => ({ toast: state.toast }));
 vi.mock("./player", () => ({
   useInspirationPlayer: () => ({
     activeItem: state.activeItem,
-    drawerItem: state.drawerItem,
     isPlaying: false,
     play: state.play,
     openItem: state.openItem,
-    closeItem: state.closeItem,
     stop: vi.fn(),
     togglePlayback: state.togglePlayback,
   }),
@@ -163,7 +159,6 @@ function renderWiki({
 
 beforeEach(() => {
   state.activeItem = null;
-  state.drawerItem = null;
   vi.mocked(api.getInspirationConcept).mockResolvedValue(detail([sample(card("video-1", "Existing video", "video"))]));
   vi.mocked(api.getInspirationItem).mockResolvedValue(InspirationItemDetailSchema.parse({
     ...card("post-1", "Post sample", "post"),
@@ -386,7 +381,7 @@ describe("InspirationWiki", () => {
     fireEvent.click(screen.getByRole("button", { name: "查看详情" }));
     expect(state.openItem).toHaveBeenCalledWith(expect.objectContaining({
       slice: { start_seconds: 30, end_seconds: 40, preferred_media: "audio" },
-    }));
+    }), { wiki: true });
   });
 
   it("preserves a mounted post highlight of zero", async () => {
@@ -404,7 +399,7 @@ describe("InspirationWiki", () => {
     fireEvent.click(screen.getByRole("button", { name: "查看详情" }));
     expect(state.openItem).toHaveBeenLastCalledWith(expect.objectContaining({
       post: expect.objectContaining({ highlight_paragraph: 0 }),
-    }));
+    }), { wiki: true });
     expect(media.post?.highlight_paragraph).toBe(1);
   });
 
@@ -427,23 +422,18 @@ describe("InspirationWiki", () => {
     expect(state.togglePlayback).not.toHaveBeenCalled();
   });
 
-  it("does not close a different post anchor of the drawer item", async () => {
+  it("opens the clicked paragraph when two samples share a post", async () => {
     const media = card("post-1", "Existing post", "post");
-    state.drawerItem = {
-      ...media,
-      post: { ...media.post!, highlight_paragraph: 0 },
-    };
     vi.mocked(api.getInspirationConcept).mockResolvedValue(detail([
       { ...sample(media), highlight_paragraph: 0 },
       { ...sample(media), highlight_paragraph: 2, requested_at: "2026-12-21T08:02:00Z" },
     ]));
     renderWiki();
 
-    fireEvent.click(await screen.findByRole("button", { name: "展开原文高亮" }));
+    fireEvent.click((await screen.findAllByRole("button", { name: "展开原文高亮" }))[1]!);
     expect(state.openItem).toHaveBeenCalledWith(expect.objectContaining({
       post: expect.objectContaining({ highlight_paragraph: 2 }),
     }));
-    expect(state.closeItem).not.toHaveBeenCalled();
   });
 
   it("creates an empty category as an admin and supports undo", async () => {

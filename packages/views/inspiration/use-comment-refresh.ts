@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   api, errorCode, inspirationKeys,
-  type InspirationComments, type InspirationItemDetail,
+  type InspirationItemDetail,
 } from "@multica/core/api";
 import { inspirationUnavailable } from "./errors";
 
@@ -12,8 +12,7 @@ type Feedback = { added: number } | { error: string };
 
 export function useCommentRefresh(
   workspaceId: string,
-  { platform, platform_item_id: itemId }: InspirationItemDetail,
-  comments: InspirationComments,
+  { platform, platform_item_id: itemId, comments }: InspirationItemDetail,
 ) {
   const client = useQueryClient();
   const [feedback, setFeedback] = useState<Feedback>();
@@ -50,7 +49,7 @@ export function useCommentRefresh(
     },
   });
 
-  const id = own?.id ?? comments.refresh_job_id;
+  const id = own?.id ?? comments?.refresh_job_id;
   const jobId = isPending || id === stopped ? null : id;
   useEffect(() => {
     if (!jobId) return;
@@ -134,7 +133,7 @@ export function useCommentRefresh(
     feedback,
     refresh() {
       setFeedback(undefined);
-      mutate(new Set(comments.floors.map((floor) => floor.id)));
+      mutate(new Set(comments?.floors.map((floor) => floor.id)));
     },
   };
 }
