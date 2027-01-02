@@ -3,10 +3,10 @@ package main
 import (
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 
+	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
 	"github.com/yuin/goldmark"
 	"github.com/yuin/goldmark/ast"
@@ -16,14 +16,14 @@ import (
 // Check executable examples in the two engineering references, including inline
 // reads. Options mentioned elsewhere, even on a sibling command, don't count.
 func TestEngineeringGuide(t *testing.T) {
-	required := map[string][]string{
-		"multica issue baseline bind":      {"--clause"},
-		"multica issue boundary-check run": {"--base-sha"},
-		"multica issue verdict record":     {"--head-sha", "--base-sha", "--contract-snapshot-sha256"},
-		"multica issue verdict list":       {"--since", "--patch-file"},
-		"multica issue release-check":      {"--preview"},
-		"multica project wiki-agent get":   {"--decision-input"},
-		"multica project wiki-agent set":   {"--decision-input", "--binding-epoch"},
+	scenarios := map[string][]string{
+		"multica issue baseline bind":      nil,
+		"multica issue boundary-check run": {"base-sha"},
+		"multica issue verdict record":     {"head-sha", "base-sha", "contract-snapshot-sha256"},
+		"multica issue verdict list":       {"since"},
+		"multica issue release-check":      {"preview"},
+		"multica project wiki-agent get":   {"decision-input"},
+		"multica project wiki-agent set":   {"decision-input", "binding-epoch"},
 	}
 	for _, page := range []string{"project-baseline.md", "pull-requests.md"} {
 		source, err := os.ReadFile(filepath.Join(testLaunchDir, "../../internal/service/builtin_skills/multica-platform/references", page))
@@ -45,7 +45,7 @@ func TestEngineeringGuide(t *testing.T) {
 				return ast.WalkContinue, nil
 			}
 			for line := range strings.Lines(string(code)) {
-				example, _, _ := strings.Cut(line, " #")
+				example, _, _ := strings.Cut(strings.TrimSpace(line), " #")
 				words := strings.Fields(example)
 				if len(words) < 2 || words[0] != "multica" {
 					continue
@@ -55,25 +55,8 @@ func TestEngineeringGuide(t *testing.T) {
 					t.Errorf("%s: no executable command for %q", page, example)
 					continue
 				}
-				// Parse the example using the command's own flag set, without
-				// setting real flag values to placeholders or running RunE.
-				path := cmd.CommandPath()
-				flags := pflag.NewFlagSet(path, pflag.ContinueOnError)
-				flags.AddFlagSet(cmd.LocalFlags())
-				flags.AddFlagSet(cmd.InheritedFlags())
-				for i, arg := range args {
-					args[i] = strings.Trim(arg, "[]")
-				}
-				missing := slices.Clone(required[path])
-				err = flags.ParseAll(args, func(f *pflag.Flag, _ string) error {
-					missing = slices.DeleteFunc(missing, func(want string) bool { return want == "--"+f.Name })
-					return nil
-				})
-				if err != nil {
-					t.Errorf("%s: %s: %v", page, path, err)
-				}
-				if len(missing) == 0 {
-					delete(required, path)
+				if err := checkGuideExample(cmd, args, scenarios); err != nil {
+					t.Errorf("%s: %s: %v", page, example, err)
 				}
 			}
 			return ast.WalkSkipChildren, nil
@@ -82,7 +65,44 @@ func TestEngineeringGuide(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for path, flags := range required {
+	for path, flags := range scenarios {
 		t.Errorf("missing example of %s with %v", path, flags)
 	}
+}
+
+func checkGuideExample(cmd *cobra.Command, args []string, scenarios map[string][]string) error {
+	// Each example owns its Changed bits. ParseAll leaves the real flag
+	// values untouched, including when a numeric argument is a placeholder.
+	var example cobra.Command
+	flags := example.Flags()
+	add := func(f *pflag.Flag) {
+		flag := *f
+		flag.Changed = false
+		flags.AddFlag(&flag)
+	}
+	cmd.LocalFlags().VisitAll(add)
+	cmd.InheritedFlags().VisitAll(add)
+	for i, arg := range args {
+		args[i] = strings.Trim(arg, "[]")
+	}
+	if err := flags.ParseAll(args, func(f *pflag.Flag, _ string) error {
+		f.Changed = true
+		return nil
+	}); err != nil {
+		return err
+	}
+	if err := example.ValidateRequiredFlags(); err != nil {
+		return err
+	}
+	if err := example.ValidateFlagGroups(); err != nil {
+		return err
+	}
+	path := cmd.CommandPath()
+	for _, name := range scenarios[path] {
+		if !flags.Changed(name) {
+			return nil
+		}
+	}
+	delete(scenarios, path)
+	return nil
 }
