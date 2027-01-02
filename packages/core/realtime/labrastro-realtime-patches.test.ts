@@ -71,6 +71,33 @@ it("coalesces web and chat purpose events for only the item and its workspace li
   }
 });
 
+it("suppresses purpose echoes only while the local item write is pending", async () => {
+  vi.useFakeTimers();
+  const { qc, invalidate, handle } = setup();
+  const mutationKey = inspirationKeys.item("ws-b", "douyin", "one");
+  qc.setQueryData(mutationKey, {});
+  const pending = Promise.withResolvers<void>();
+  const write = qc.getMutationCache().build(qc, { mutationKey, mutationFn: () => pending.promise });
+  const result = write.execute(undefined);
+  const event = {
+    type: "inspiration:updated",
+    payload: { via: "web", detail: "items/douyin/one/purposes", workspace_id: "ws-b" },
+  } as const;
+  try {
+    handle(event);
+    await vi.advanceTimersByTimeAsync(COALESCED_REFRESH_WINDOW_MS);
+    expect(invalidate).not.toHaveBeenCalled();
+
+    pending.resolve();
+    await result;
+    handle(event);
+    await vi.advanceTimersByTimeAsync(COALESCED_REFRESH_WINDOW_MS);
+    expect(invalidate).toHaveBeenCalledTimes(1);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 const lists = [runtimeKeys.list("ws-a"), runtimeKeys.listMine("ws-a")];
 const cards = quotaSourceKeys.workspace("ws-a");
 
