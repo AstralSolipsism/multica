@@ -52,8 +52,11 @@ mean the chat is no longer visible. Do not infer that the write failed.`
 delegation and latest corrections with chat history. Run project wiki-agent get
 for each project. If can_manage, use its current_input_id and binding_epoch
 in one patch per project and message. Use --if-unbound for vacancies only.
-Check the result and read back with get. On conflict review what changed before
-acting. Replacing a maintainer clears the old scope and disables checks unless
+For receipt edits, resolve page and section names with project baseline map.
+Send the original JSON array with --base-fact-sync-scope. Keep unmatched rules
+unless asked to remove them. Check the result and read back with get.
+On conflict review what changed before acting.
+Replacing a maintainer clears the old scope and disables checks unless
 explicitly set. This command does not grant decision or execution rights.
 If the response is lost, use get --decision-input with the original message
 before retrying. If a required flag is unknown, stop and report the need for
@@ -67,7 +70,6 @@ a coordinated CLI and daemon upgrade. Keep the authorization and concurrency fla
 	set.Bool("clear", false, "Unbind and revoke the current agent")
 	set.StringSlice("fact-sync-scope", nil, "Sections for merged delivery receipts only. Resolve names with baseline map. Empty disables receipt writes")
 	set.String("base-fact-sync-scope", "", "Original fact_sync_scope JSON array from get to guard against concurrent edits")
-
 	set.Bool("checkin-enabled", false, "Periodically look for unregistered deliveries")
 	set.Int32("checkin-interval-seconds", 0, "1800, 3600, 14400 or 86400")
 	ask := add("ask", "Start a cited investigation. Read the answer with get.").Flags()

@@ -371,6 +371,11 @@ func TestWikiProjectConversation(t *testing.T) {
 }
 
 func TestWikiConversationImpactReplay(t *testing.T) {
+	t.Run("standing", func(t *testing.T) { testWikiImpactReplay(t, false) })
+	t.Run("one-off", func(t *testing.T) { testWikiImpactReplay(t, true) })
+}
+
+func testWikiImpactReplay(t *testing.T, oneOff bool) {
 	a := refundConversation(t)
 	a.create("session", "Map", "map", nil, nil, "```c4\nspecification { element system }\nmodel { billing = system 'Billing' { metadata { path 'api/billing' clause 'rules#RF-1' } } }\n```")
 	for _, bad := range []map[string]any{{"page_slug": ""}, {"section": "RF-1"}, {"to_revision": 1}, {"from_revision": 0}, {"section": ""}, {"page_slug": nil}} {
@@ -391,15 +396,17 @@ func TestWikiConversationImpactReplay(t *testing.T) {
 	a.call("session", "POST", path, map[string]any{"decision": "approved_pending"}).Want(200)
 	var plan impactPlan
 	a.execute(base+"impact-preview", map[string]any{"page_slug": "rules", "from_revision": 1, "to_revision": 2}).Want(200).JSON(&plan)
-	a.finish(task)
-	task = a.say("Revoke the standing grant.")
-	a.runInput(task)
-	a.permission(task, 1, false, false).Want(200)
-	a.finish(task)
-	task = a.say("Create just the approved billing task.")
-	a.runInput(task)
-	wantBaselineWikiCode(t, a.execute(base+"impact-apply", plan), 403, "wiki_execution_denied")
-	plan.DecisionInput = parseUUID(task)
+	if oneOff {
+		a.finish(task)
+		task = a.say("Revoke the standing grant.")
+		a.runInput(task)
+		a.permission(task, 1, false, false).Want(200)
+		a.finish(task)
+		task = a.say("Create just the approved billing task.")
+		a.runInput(task)
+		wantBaselineWikiCode(t, a.execute(base+"impact-apply", plan), 403, "wiki_execution_denied")
+		plan.DecisionInput = parseUUID(task)
+	}
 	var result impactResult
 	for _, repeat := range []bool{false, true} {
 		a.execute(base+"impact-apply", plan).Want(200).JSON(&result)
@@ -549,6 +556,9 @@ func TestWikiPermissionRevision(t *testing.T) {
 	a.permission(task, 2, true, true).Want(403)
 	approve := map[string]any{"decision": "effective", "base_revision_number": 1, "decision_reason": "One hour is within the delegated window."}
 	a.call("agent", "POST", proposal, approve).Want(403)
+	wantBaselineWikiCode(t, a.call("agent", "POST", proposal, map[string]any{
+		"decision": "effective", "base_revision_number": 1, "decision_input_id": task,
+	}), 403, "wiki_permission_changed")
 	body["base_revision"], body["can_decide"] = 2, true
 	a.call("session", "POST", "/permissions", body).Want(200)
 	wantBaselineWikiCode(t, a.call("agent", "POST", proposal, approve), 403, "wiki_permission_changed")

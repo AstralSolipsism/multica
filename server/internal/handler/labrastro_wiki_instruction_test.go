@@ -13,7 +13,11 @@ func TestWikiMotionInstruction(t *testing.T) {
 	dbfx.Cleanup(t, "DELETE FROM issue_baseline_clause_binding WHERE target_project_id=$1", a.project)
 	discuss := a.say("Why does the configuration keep moving? Just explain.")
 	a.runInput(discuss)
-	a.call("agent", "GET", "/proposals", nil).Want(200)
+	var proposals []any
+	a.call("agent", "GET", "/proposals", nil).Want(200).JSON(&proposals)
+	if len(proposals) != 0 {
+		t.Fatal("discussion created a proposal")
+	}
 	a.finish(discuss)
 	ask := a.say("Propose naming the moving part in the rejection message. Preview the implementation task.")
 	a.runInput(ask)
@@ -27,13 +31,17 @@ func TestWikiMotionInstruction(t *testing.T) {
 	decision := map[string]any{"decision": "approved_pending", "base_revision_number": 1, "activation_rule": "manual_decider", "applies_to_scope": scope, "decision_reason": "Improve feedback"}
 	wantBaselineWikiCode(t, a.call("agent", "POST", path, decision), 403, "engineering_not_decider")
 	a.finish(ask)
-	instruction := a.say("I approve this pending the identified task. Bind it now. Do not activate.")
+	// The project lead, not the workspace owner behind the task credential, speaks.
+	dbfx.Exec(t, "UPDATE project SET lead_id=$1 WHERE id=$2", a.memberUser, a.project)
+	dbfx.Exec(t, "UPDATE agent SET visibility='workspace',permission_mode='public_to' WHERE id=$1", a.agent)
+	dbfx.Insert(t, "agent_invocation_target", testutil.Cols{"agent_id": a.agent, "target_type": "workspace", "target_id": testWorkspaceID})
+	instruction := a.call("member", "POST", "/sessions", map[string]any{"question": "I approve this pending the identified task. Bind it now. Do not activate."}).Want(202).Map()["task_id"].(string)
 	a.runInput(instruction)
 	delete(decision, "decision_reason")
 	decision["decision_input_id"] = instruction
 	var result struct{ Approvals []approvalReceipt }
 	receipt := a.call("agent", "POST", path, decision).Want(200).JSON(&result).Map()
-	if receipt["decision_member_id"] != testUserID || receipt["decided_by"] != a.agent || receipt["decision_input_id"] != instruction || receipt["decision_task_id"] != instruction {
+	if receipt["decision_member_id"] != a.memberUser || receipt["decided_by"] != a.agent || receipt["decision_input_id"] != instruction || receipt["decision_task_id"] != instruction {
 		t.Fatal(receipt)
 	}
 	v := result.Approvals[0]
@@ -47,8 +55,8 @@ func TestWikiMotionInstruction(t *testing.T) {
 	bind["decision_input_id"] = instruction
 	execute().Want(200)
 	execute().Want(200)
-	a.say("Stop. Do not bind anything else.")
-	wantBaselineWikiCode(t, execute(), 409, "wiki_input_superseded")
+	dbfx.Exec(t, "UPDATE project SET lead_id=$1 WHERE id=$2", testUserID, a.project)
+	wantBaselineWikiCode(t, execute(), 403, "engineering_not_decider")
 	if dbfx.Count(t, "SELECT count(*) FROM issue_baseline_clause_binding WHERE target_clause_version_id=$1 AND executed_by=$2 AND execution_task_id=$3", v.ID, a.agent, instruction) != 1 {
 		t.Fatal("expected one binding and its original executor")
 	}

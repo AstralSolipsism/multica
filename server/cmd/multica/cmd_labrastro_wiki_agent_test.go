@@ -41,8 +41,9 @@ func TestWikiAgentCommands(t *testing.T) {
 	}
 	run("set", "--decision-input", baselineTestProject, "--binding-epoch", "0", "--agent", baselineTestProject, "--if-unbound", "--checkin-enabled=false")
 	run("get", "--decision-input", baselineTestProject)
+	run("set", "--binding-epoch", "1", "--base-fact-sync-scope", `[" A,B "]`, "--fact-sync-scope=")
 	got := calls()
-	if len(got) != 11 || len(got[5].Body) != 1 || got[5].Body["question"] != "What would change?" {
+	if len(got) != 12 || len(got[5].Body) != 1 || got[5].Body["question"] != "What would change?" {
 		t.Fatal(got)
 	}
 	if got[0].Path != "/api/projects/"+baselineTestProject+"/wiki-agent" || got[1].Method != "PATCH" || got[2].Body["component_fqn"] != "ledger" || got[2].Body["to_revision"] != 4.0 || got[3].Body["edit_kind"] != "contract_change" || got[4].Body["decision"] != "approved_pending" {
@@ -53,6 +54,9 @@ func TestWikiAgentCommands(t *testing.T) {
 	}
 	if body := got[9].Body; got[9].Method != "PATCH" || body["decision_input_id"] != baselineTestProject || body["binding_epoch"] != 0.0 || body["if_unbound"] != true || body["checkin_enabled"] != false || got[10].Query.Get("decision_input_id") != baselineTestProject {
 		t.Fatal(got[9:])
+	}
+	if body := got[11].Body; body["base_fact_sync_scope"].([]any)[0] != " A,B " || len(body["fact_sync_scope"].([]any)) != 0 {
+		t.Fatal(body)
 	}
 	if v, ok := got[1].Body["wiki_agent_id"]; !ok || v != nil {
 		t.Fatal(got[1])

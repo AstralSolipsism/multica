@@ -43,16 +43,45 @@ func (h *Handler) wikiTask(ctx context.Context, a *wikiAgentRequest, write bool)
 	return task, turn, nil
 }
 
-func (h *Handler) wikiExecutor(ctx context.Context, a *wikiAgentRequest) (db.AgentTaskQueue, wikiPermissions, error) {
+type wikiAction int
+
+const (
+	wikiDecide wikiAction = iota
+	wikiExecute
+)
+
+func (h *Handler) wikiExecutor(ctx context.Context, a *wikiAgentRequest, action wikiAction, input pgtype.UUID) (db.AgentTaskQueue, error) {
 	task, turn, err := h.wikiTask(ctx, a, true)
 	if err != nil {
-		return task, wikiPermissions{}, err
+		return task, err
 	}
 	p, err := a.permissions(ctx)
-	if err == nil {
-		err = p.checkTurn(task, turn)
+	if err != nil {
+		return task, err
 	}
-	return task, p, err
+	if err = p.checkTurn(task, turn); err != nil {
+		return task, err
+	}
+	// A grant or revocation cannot double as a one-off instruction for
+	// the very right it withheld. A fresh instruction stands on its own.
+	if !input.Valid || input == p.last.InputID {
+		if action == wikiDecide && !p.Decide {
+			return task, baselineError(403, "engineering_not_decider")
+		}
+		if action == wikiExecute && !p.Execute {
+			return task, baselineError(403, "wiki_execution_denied")
+		}
+	}
+	if input.Valid {
+		member, err := a.instructionMember(ctx, task, input)
+		if err != nil {
+			return task, err
+		}
+		if !a.memberDecider(member) {
+			return task, baselineError(403, "engineering_not_decider")
+		}
+	}
+	return task, nil
 }
 
 // Only isolated runs need the additional binding and turn fence. Ordinary
@@ -69,17 +98,8 @@ func (h *Handler) checkWikiExecution(r *http.Request, s *engineeringState, actor
 	if err != nil {
 		return err
 	}
-	task, p, err := h.wikiExecutor(r.Context(), a)
-	if err != nil {
-		return err
-	}
-	if !p.Execute && (!input.Valid || input == p.last.InputID) {
-		return baselineError(403, "wiki_execution_denied")
-	}
-	if input.Valid {
-		return a.authorizeInstruction(r.Context(), task, input)
-	}
-	return nil
+	_, err = h.wikiExecutor(r.Context(), a, wikiExecute, input)
+	return err
 }
 
 type decisionSource struct {
@@ -107,23 +127,15 @@ func (h *Handler) signWikiDecision(ctx context.Context, a *wikiAgentRequest, sou
 		}
 		return d, nil
 	}
-	task, p, err := h.wikiExecutor(ctx, a)
+	task, err := h.wikiExecutor(ctx, a, wikiDecide, source.Input)
 	if err != nil {
 		return d, err
-	}
-	// A grant or revocation cannot double as a one-off instruction for
-	// the very right it withheld. A fresh instruction stands on its own.
-	if !p.Decide && (!source.Input.Valid || source.Input == p.last.InputID) {
-		return d, baselineError(403, "engineering_not_decider")
 	}
 	reason := strings.TrimSpace(source.Reason)
 	if source.Input.Valid == (reason != "") || !wikiChangeSummaryValid(&reason) {
 		return d, baselineError(422, "invalid_decision_source")
 	}
 	if source.Input.Valid {
-		if err := a.authorizeInstruction(ctx, task, source.Input); err != nil {
-			return d, err
-		}
 		d.input, d.member = source.Input, task.OriginatorUserID
 	} else {
 		d.reason = pgtype.Text{String: reason, Valid: true}
@@ -131,25 +143,13 @@ func (h *Handler) signWikiDecision(ctx context.Context, a *wikiAgentRequest, sou
 	return d, nil
 }
 
-// A one-off instruction is traceable through the execution task, including
-// retries. A later turn cannot revive an unfinished order from an older input.
-func (a *wikiAgentRequest) authorizeInstruction(ctx context.Context, task db.AgentTaskQueue, input pgtype.UUID) error {
-	if task.ChatInputTaskID != input {
-		return baselineError(403, "invalid_decision_source")
-	}
-	member, err := a.instructionMember(ctx, task, input)
-	if err != nil {
-		return err
-	}
-	if !a.memberDecider(member) {
-		return baselineError(403, "engineering_not_decider")
-	}
-	return nil
-}
-
 // An agent attests to the instruction. The member's conversation input is
 // evidence, never a credential or a substituted signature.
 func (a *wikiAgentRequest) instructionMember(ctx context.Context, task db.AgentTaskQueue, input pgtype.UUID) (db.Member, error) {
+	// This also links a retried execution task back to the original input.
+	if input != task.ChatInputTaskID {
+		return db.Member{}, baselineError(403, "invalid_decision_source")
+	}
 	source, err := a.q.GetAgentTask(ctx, input)
 	if err != nil {
 		return db.Member{}, err
