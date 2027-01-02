@@ -70,7 +70,7 @@ import { AutomationList, AutomationSection } from "./automation-row";
 import {
   CheckinRoutine,
   WikiChecksSection,
-  collectProjectPeriodicActors,
+  collectProjectPeriodicFilterRows,
   hasCheckin,
   matchesCheckinFilters,
   matchesWikiCheckFilters,
@@ -486,27 +486,35 @@ function AutopilotList() {
   const totalCount = autopilots.length;
   const allCheckins = useMemo(() => projects.filter(hasCheckin), [projects]);
   const allWikiChecks = useMemo(() => wikiChecksData?.items ?? [], [wikiChecksData]);
-  const extraAssignees = useMemo(
-    () => collectProjectPeriodicActors(allCheckins, allWikiChecks),
-    [allCheckins, allWikiChecks],
-  );
-  const filteredCheckins = useMemo(
+  const scopeCheckins = useMemo(
     () =>
       allCheckins.filter((p) => {
         if (scope === "active" && !p.checkin_enabled) return false;
         if (scope === "paused" && p.checkin_enabled) return false;
-        return matchesCheckinFilters(p, filters);
+        return true;
       }),
-    [allCheckins, scope, filters],
+    [allCheckins, scope],
   );
-  const filteredWikiChecks = useMemo(
+  const scopeWikiChecks = useMemo(
     () =>
       allWikiChecks.filter((item) => {
         if (scope === "active" && item.needs_attention) return false;
         if (scope === "paused" && !item.needs_attention) return false;
-        return matchesWikiCheckFilters(item, filters);
+        return true;
       }),
-    [allWikiChecks, scope, filters],
+    [allWikiChecks, scope],
+  );
+  const extraFilterRows = useMemo(
+    () => collectProjectPeriodicFilterRows(scopeCheckins, scopeWikiChecks),
+    [scopeCheckins, scopeWikiChecks],
+  );
+  const filteredCheckins = useMemo(
+    () => scopeCheckins.filter((p) => matchesCheckinFilters(p, filters)),
+    [scopeCheckins, filters],
+  );
+  const filteredWikiChecks = useMemo(
+    () => scopeWikiChecks.filter((item) => matchesWikiCheckFilters(item, filters)),
+    [scopeWikiChecks, filters],
   );
   const projectPeriodicTotal = allCheckins.length + allWikiChecks.length;
   const hasVisibleProjectWork =
@@ -565,7 +573,7 @@ function AutopilotList() {
               filters={filters}
               onToggleFilter={toggleFilter}
               allRows={scopeRows}
-              extraAssignees={extraAssignees}
+              extraFilterRows={extraFilterRows}
             />
             {narrowed && <CollectionResetButton onClick={clearFilters} />}
           </>

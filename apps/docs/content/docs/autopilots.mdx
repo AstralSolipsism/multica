@@ -14,6 +14,13 @@ Each autopilot stores a Runbook, an assignee, and one or more triggers. When tri
 
 An autopilot starts new work from a schedule or webhook, and can create a new issue each time. To have an agent come back to one existing issue later, at a set time or once something happens on it, add a [wakeup](/issue-wakeups) to that issue instead. The **Issue wakeups** tab on the Autopilot page lists every wakeup in the workspace.
 
+## Project periodic work [#project-periodic-work]
+
+Both the 1.0 Routines view and the classic Autopilots page also surface authorized project periodic work without starting runs when you browse:
+
+- **My project check-ins** (personal scope) list your own active or paused [project Lead check-ins](/projects#project-check-ins) and link directly back to each project's check-in card.
+- **Project Wiki checks** (shared scope) list projects you can access that have a bound Wiki maintainer. The **Last scan** time tracks system scans separately from actual agent investigations, and conclusion previews only appear for completed investigations (an empty investigation never implies there are no issues). Use **Records** to open the project's Wiki records drawer, or **Manage settings** (when you are permitted to decide engineering settings) to jump straight to Engineering settings.
+
 ## Create an autopilot
 
 Open **Auto** in the app rail, pick a template or start from scratch, then configure:

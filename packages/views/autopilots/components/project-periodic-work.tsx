@@ -12,7 +12,12 @@ import { useAuthStore } from "@multica/core/auth";
 import type { AutopilotListFilters } from "@multica/core/autopilots/stores";
 import { useWorkspacePaths } from "@multica/core/paths";
 import { useRunProjectCheckin, useUpdateProject } from "@multica/core/projects/mutations";
-import type { WorkspaceWikiCheckItem } from "@multica/core/projects/queries";
+import {
+  projectCheckinHref,
+  projectEngineeringSettingsHref,
+  projectWikiRecordsHref,
+  type WorkspaceWikiCheckItem,
+} from "@multica/core/projects/queries";
 import type { CheckinQuietHours, Project } from "@multica/core/types";
 import { useLocale, useT, useTimeAgo } from "../../i18n";
 import { CollectionRowMenu } from "../../layout/collection-list";
@@ -62,23 +67,27 @@ export function matchesWikiCheckFilters(item: WorkspaceWikiCheckItem, filters: A
   );
 }
 
-export function collectProjectPeriodicActors(
+export interface ProjectPeriodicFilterRow {
+  assignee: { type: string; id: string } | null;
+  triggerKind: "schedule";
+}
+
+export function collectProjectPeriodicFilterRows(
   checkins: Project[],
   wikiChecks: WorkspaceWikiCheckItem[],
-): { type: string; id: string }[] {
-  const seen = new Set<string>();
-  const out: { type: string; id: string }[] = [];
+): ProjectPeriodicFilterRow[] {
+  const out: ProjectPeriodicFilterRow[] = [];
   for (const project of checkins) {
-    if (project.lead_agent_id && !seen.has(`agent:${project.lead_agent_id}`)) {
-      seen.add(`agent:${project.lead_agent_id}`);
-      out.push({ type: "agent", id: project.lead_agent_id });
-    }
+    out.push({
+      assignee: project.lead_agent_id ? { type: "agent", id: project.lead_agent_id } : null,
+      triggerKind: "schedule",
+    });
   }
   for (const item of wikiChecks) {
-    if (item.wiki_agent_id && !seen.has(`agent:${item.wiki_agent_id}`)) {
-      seen.add(`agent:${item.wiki_agent_id}`);
-      out.push({ type: "agent", id: item.wiki_agent_id });
-    }
+    out.push({
+      assignee: item.wiki_agent_id ? { type: "agent", id: item.wiki_agent_id } : null,
+      triggerKind: "schedule",
+    });
   }
   return out;
 }
@@ -202,7 +211,7 @@ export function CheckinRoutine({
       : !project.lead_agent_id
         ? t(($) => $.automation.routines.checkin_needs_lead)
         : undefined;
-  const checkinHref = paths.projectDetail(project.id, { tab: "chat", checkin: true });
+  const checkinHref = projectCheckinHref(paths, project.id);
   const run = () =>
     void start.mutateAsync().then(
       () => toast.success(t(($) => $.automation.routines.checkin_started)),
@@ -299,8 +308,8 @@ export function WikiCheckRoutine({ item }: { item: WorkspaceWikiCheckItem }) {
   const locale = useLocale();
   const ago = useTimeAgo();
 
-  const recordsHref = paths.projectDetail(item.project_id, { tab: "wiki", wikiRecords: true });
-  const settingsHref = paths.projectDetail(item.project_id, { tab: "overview", engineeringSettings: true });
+  const recordsHref = projectWikiRecordsHref(paths, item.project_id);
+  const settingsHref = projectEngineeringSettingsHref(paths, item.project_id);
   const overviewHref = paths.projectDetail(item.project_id, { tab: "overview" });
 
   const intervalKey = WIKI_INTERVALS.find((n) => n === item.checkin_interval_seconds);

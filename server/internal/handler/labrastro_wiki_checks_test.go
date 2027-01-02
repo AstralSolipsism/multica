@@ -9,7 +9,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/go-chi/chi/v5"
-	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/multica-ai/multica/server/internal/testutil"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
@@ -105,21 +104,116 @@ func TestProjectWikiCheckSummaryConclusionGating(t *testing.T) {
 	})
 }
 
+func TestProjectDeciderAndMemberIsEngineeringDecider(t *testing.T) {
+	wsID := testPGUUID("01960000-0000-7000-8000-000000000010")
+	otherWS := testPGUUID("01960000-0000-7000-8000-000000000011")
+	ownerID := testPGUUID("01960000-0000-7000-8000-000000000020")
+	adminID := testPGUUID("01960000-0000-7000-8000-000000000021")
+	leadID := testPGUUID("01960000-0000-7000-8000-000000000022")
+	creatorID := testPGUUID("01960000-0000-7000-8000-000000000023")
+	agentOwnerID := testPGUUID("01960000-0000-7000-8000-000000000024")
+	agentID := testPGUUID("01960000-0000-7000-8000-000000000030")
+
+	members := map[pgtype.UUID]db.Member{
+		ownerID:   {UserID: ownerID, Role: "owner"},
+		adminID:   {UserID: adminID, Role: "admin"},
+		leadID:    {UserID: leadID, Role: "member"},
+		creatorID: {UserID: creatorID, Role: "member"},
+	}
+	agents := map[pgtype.UUID]db.Agent{
+		agentID: {ID: agentID, WorkspaceID: wsID, OwnerID: agentOwnerID},
+	}
+	lookupMember := func(id pgtype.UUID) (db.Member, bool, error) { m, ok := members[id]; return m, ok, nil }
+	lookupAgent := func(id pgtype.UUID) (db.Agent, bool, error) { a, ok := agents[id]; return a, ok, nil }
+
+	cases := []struct {
+		name      string
+		proj      db.Project
+		wantID    pgtype.UUID
+		wantOwner bool
+		wantAdmin bool
+		wantLead  bool
+	}{
+		{
+			name: "active member lead beats creator and non-decider admin",
+			proj: db.Project{
+				WorkspaceID: wsID,
+				LeadType:    pgtype.Text{String: "member", Valid: true},
+				LeadID:      leadID,
+				CreatorType: pgtype.Text{String: "member", Valid: true},
+				CreatorID:   creatorID,
+			},
+			wantID: leadID, wantOwner: true, wantAdmin: false, wantLead: true,
+		},
+		{
+			name: "removed lead falls back to human creator",
+			proj: db.Project{
+				WorkspaceID: wsID,
+				LeadType:    pgtype.Text{String: "member", Valid: true},
+				LeadID:      testPGUUID("01960000-0000-7000-8000-000000000099"),
+				CreatorType: pgtype.Text{String: "member", Valid: true},
+				CreatorID:   creatorID,
+			},
+			wantID: creatorID, wantOwner: true, wantAdmin: false, wantLead: false,
+		},
+		{
+			name: "guest lead falls back to agent creator owner in same workspace",
+			proj: db.Project{
+				WorkspaceID: wsID,
+				LeadType:    pgtype.Text{String: "member", Valid: true},
+				LeadID:      testPGUUID("01960000-0000-7000-8000-000000000098"),
+				CreatorType: pgtype.Text{String: "agent", Valid: true},
+				CreatorID:   agentID,
+			},
+			wantID: agentOwnerID, wantOwner: true, wantAdmin: false, wantLead: false,
+		},
+		{
+			name: "cross-workspace agent creator returns zero decider",
+			proj: db.Project{
+				WorkspaceID: otherWS,
+				CreatorType: pgtype.Text{String: "agent", Valid: true},
+				CreatorID:   agentID,
+			},
+			wantID: pgtype.UUID{}, wantOwner: true, wantAdmin: false, wantLead: false,
+		},
+	}
+
+	members[testPGUUID("01960000-0000-7000-8000-000000000098")] = db.Member{UserID: testPGUUID("01960000-0000-7000-8000-000000000098"), Role: "guest"}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			gotID, err := projectDeciderIDWith(tc.proj, lookupMember, lookupAgent)
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if gotID != tc.wantID {
+				t.Fatalf("deciderID = %v, want %v", gotID, tc.wantID)
+			}
+			if got := memberIsEngineeringDecider(members[ownerID], gotID); got != tc.wantOwner {
+				t.Fatalf("owner canManage = %v, want %v", got, tc.wantOwner)
+			}
+			if got := memberIsEngineeringDecider(members[adminID], gotID); got != tc.wantAdmin {
+				t.Fatalf("admin canManage = %v, want %v", got, tc.wantAdmin)
+			}
+			if got := memberIsEngineeringDecider(members[leadID], gotID); got != tc.wantLead {
+				t.Fatalf("lead canManage = %v, want %v", got, tc.wantLead)
+			}
+		})
+	}
+}
+
 func TestListWorkspaceWikiChecks(t *testing.T) {
 	f := newBaselineWikiFixture(t)
 	f.enable()
 	f.create("session", "Rules", "rules", nil, nil, "## [BR-4] Delivery\nOriginal")
 	a := bindWikiAgent(t, f)
+	adminUser := createTestUserAndMember(t, "admin")
 
 	router := chi.NewRouter()
 	testHandler.RegisterLabrastroWikiCheckSummaryRoutes(router)
 
-	readChecks := func(actor string) []wikiCheckSummaryItem {
+	readChecks := func(userID string) []wikiCheckSummaryItem {
 		t.Helper()
-		req := newRequest(http.MethodGet, "/api/engineering/wiki-checks", nil)
-		if actor == "member" {
-			req.Header.Set("X-User-ID", a.memberUser)
-		}
+		req := newRequestAs(userID, http.MethodGet, "/api/engineering/wiki-checks", nil)
 		var resp struct {
 			Items []wikiCheckSummaryItem `json:"items"`
 		}
@@ -127,8 +221,13 @@ func TestListWorkspaceWikiChecks(t *testing.T) {
 		return resp.Items
 	}
 
+	// Machine/task-token credentials must be rejected with 403.
+	taskReq := newRequest(http.MethodGet, "/api/engineering/wiki-checks", nil)
+	taskReq.Header.Set("X-Actor-Source", "task_token")
+	testutil.Call(t, router.ServeHTTP, taskReq).Want(403)
+
 	// Initially bound: last_checked_at may exist, but no automatic investigation yet.
-	items := readChecks("session")
+	items := readChecks(testUserID)
 	if len(items) != 1 || items[0].ProjectID != a.project {
 		t.Fatalf("expected 1 bound project, got %+v", items)
 	}
@@ -138,49 +237,75 @@ func TestListWorkspaceWikiChecks(t *testing.T) {
 	if items[0].LatestCheck != nil {
 		t.Fatalf("expected nil latest_check before any automatic run, got %+v", items[0].LatestCheck)
 	}
-	if readOnly := readChecks("member"); len(readOnly) != 1 || readOnly[0].CanManage {
+	if readOnly := readChecks(a.memberUser); len(readOnly) != 1 || readOnly[0].CanManage {
 		t.Fatalf("expected read-only member to see item with can_manage=false, got %+v", readOnly)
 	}
+	if adminItems := readChecks(adminUser); len(adminItems) != 1 || adminItems[0].CanManage {
+		t.Fatalf("expected non-decider admin to see can_manage=false, got %+v", adminItems)
+	}
 
-	// Insert a personal Q&A turn (check=false) — must never appear in workspace wiki checks.
-	personalInput := uuid.NewString()
-	dbfx.Exec(t, `INSERT INTO agent_task_queue (id, agent_id, chat_session_id, chat_input_task_id, originator_user_id, status, attempt, context)
-		VALUES ($1, $2, $3, $4, $5, 'completed', 1, $6)`,
-		personalInput, a.agent, a.session, personalInput, a.memberUser,
-		`{"check":false,"wiki_project_id":"`+a.project+`","binding_epoch":"1","sources":["rules#BR-4@v1"]}`)
-	if items = readChecks("member"); items[0].LatestCheck != nil {
+	// Assign member as project lead -> member becomes decider and gets can_manage=true.
+	dbfx.Exec(t, "UPDATE project SET lead_type='member', lead_id=$1 WHERE id=$2", a.memberUser, a.project)
+	if leadItems := readChecks(a.memberUser); len(leadItems) != 1 || !leadItems[0].CanManage {
+		t.Fatalf("expected member lead to see can_manage=true, got %+v", leadItems)
+	}
+	dbfx.Exec(t, "UPDATE project SET lead_type=NULL, lead_id=NULL WHERE id=$1", a.project)
+
+	// Trigger a personal Q&A turn (check=false) — must never appear in workspace wiki checks.
+	private := a.ask("member")
+	dbfx.Exec(t, "UPDATE agent_task_queue SET status='completed', completed_at=now() WHERE id=$1", private)
+	if items = readChecks(a.memberUser); items[0].LatestCheck != nil {
 		t.Fatalf("personal Q&A leaked into wiki checks: %+v", items[0].LatestCheck)
 	}
 
-	// Insert failed attempt + successful retry for the same input — latest attempt wins.
-	checkInput := uuid.NewString()
-	retryTask := uuid.NewString()
-	dbfx.Exec(t, `INSERT INTO agent_task_queue (id, agent_id, chat_session_id, chat_input_task_id, originator_user_id, status, attempt, context, created_at)
-		VALUES
-		($1, $2, $3, $1, $4, 'failed', 1, $5, now() - interval '2 minutes'),
-		($6, $2, $3, $1, $4, 'completed', 2, $5, now() - interval '1 minute')`,
-		checkInput, a.agent, a.session, a.memberUser,
-		`{"check":true,"wiki_project_id":"`+a.project+`","binding_epoch":"1","sources":["rules#BR-4@v1"]}`,
-		retryTask)
-	dbfx.Exec(t, `INSERT INTO chat_message (id, chat_session_id, task_id, role, message_kind, content)
-		VALUES ($1, $2, $3, 'assistant', 'message', 'Retry completed cleanly')`,
-		uuid.NewString(), a.session, retryTask)
+	// Trigger a real automatic check, mark it failed with a partial answer -> conclusion stays hidden.
+	a.fullWrite("session", "rules", 1, "## [BR-4] Delivery\nUpdated [[unknown]]")
+	checkInput := a.scan()
+	if checkInput == "" {
+		t.Fatal("expected automatic scan task")
+	}
+	dbfx.Exec(t, "UPDATE agent_task_queue SET status='failed', completed_at=now(), error='private diagnostic' WHERE id=$1", checkInput)
+	dbfx.Insert(t, "chat_message", testutil.Cols{"chat_session_id": a.session, "task_id": checkInput, "role": "assistant", "content": "Partial failed draft"})
+	items = readChecks(a.memberUser)
+	if items[0].LatestCheck == nil || items[0].LatestCheck.Status != "failed" || items[0].LatestCheck.Conclusion != "" {
+		t.Fatalf("expected failed check with empty conclusion, got %+v", items[0].LatestCheck)
+	}
 
-	items = readChecks("member")
-	if items[0].LatestCheck == nil || items[0].LatestCheck.TaskID != retryTask || items[0].LatestCheck.Conclusion != "Retry completed cleanly" {
+	// Copy the real scan row into a completed retry attempt (preserving valid runtime/accountable/binding_epoch).
+	var retryTask string
+	dbfx.QueryRow(t, `INSERT INTO agent_task_queue (
+		agent_id, runtime_id, chat_session_id, chat_input_task_id,
+		originator_user_id, accountable_user_id, context, status, attempt, completed_at
+	)
+	SELECT agent_id, runtime_id, chat_session_id, chat_input_task_id,
+	       originator_user_id, accountable_user_id, context, 'completed', 2, now()
+	FROM agent_task_queue WHERE id=$1 RETURNING id`, checkInput).Scan(&retryTask)
+	dbfx.Insert(t, "chat_message", testutil.Cols{"chat_session_id": a.session, "task_id": retryTask, "role": "assistant", "content": "Retry completed cleanly"})
+
+	items = readChecks(a.memberUser)
+	if items[0].LatestCheck == nil || items[0].LatestCheck.TaskID != retryTask || items[0].LatestCheck.Status != "completed" || items[0].LatestCheck.Conclusion != "Retry completed cleanly" {
 		t.Fatalf("expected latest retry attempt, got %+v", items[0].LatestCheck)
 	}
 
-	// Make project private — non-member must no longer see it.
+	// Make project private — non-member must no longer see it until added as a member.
 	dbfx.Exec(t, "UPDATE project SET visibility='private' WHERE id=$1", a.project)
-	if items = readChecks("member"); len(items) != 0 {
+	addProjectMemberRow(t, a.project, testUserID)
+	if items = readChecks(a.memberUser); len(items) != 0 {
 		t.Fatalf("private project leaked to non-member: %+v", items)
+	}
+	addProjectMemberRow(t, a.project, a.memberUser)
+	if items = readChecks(a.memberUser); len(items) != 1 {
+		t.Fatalf("expected private project member to see wiki check, got %+v", items)
+	}
+	removeProjectMemberRow(t, a.project, a.memberUser)
+	if items = readChecks(a.memberUser); len(items) != 0 {
+		t.Fatalf("removed private project member still saw wiki check: %+v", items)
 	}
 	dbfx.Exec(t, "UPDATE project SET visibility='workspace' WHERE id=$1", a.project)
 
 	// Rebind epoch increments — old epoch check must not appear.
 	dbfx.Exec(t, "UPDATE project_wiki_agent_config SET binding_epoch=binding_epoch+1, failures=3 WHERE project_id=$1", a.project)
-	items = readChecks("member")
+	items = readChecks(a.memberUser)
 	if len(items) != 1 || items[0].LatestCheck != nil || !items[0].NeedsAttention {
 		t.Fatalf("expected empty latest_check and needs_attention after epoch bump, got %+v", items)
 	}

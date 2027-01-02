@@ -1,7 +1,6 @@
 package handler
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -44,7 +43,7 @@ type wikiCheckSummaryItem struct {
 }
 
 func (h *Handler) RegisterLabrastroWikiCheckSummaryRoutes(r chi.Router) {
-	r.Get("/api/engineering/wiki-checks", h.listWorkspaceWikiChecks)
+	r.With(RequireHumanActor).Get("/api/engineering/wiki-checks", h.listWorkspaceWikiChecks)
 }
 
 func (h *Handler) listWorkspaceWikiChecks(w http.ResponseWriter, r *http.Request) {
@@ -73,94 +72,88 @@ func (h *Handler) listWorkspaceWikiChecks(w http.ResponseWriter, r *http.Request
 		return
 	}
 
+	if len(rows) == 0 {
+		writeJSON(w, http.StatusOK, map[string]any{"items": []wikiCheckSummaryItem{}})
+		return
+	}
+
 	var (
-		hasMember   bool
-		caller      db.Member
-		memberCache = make(map[pgtype.UUID]db.Member)
-		agentCache  = make(map[pgtype.UUID]db.Agent)
+		hasMember bool
+		caller    db.Member
 	)
 	if actor.kind == "member" {
-		if m, mErr := h.Queries.GetMemberByUserAndWorkspace(ctx, db.GetMemberByUserAndWorkspaceParams{
+		m, mErr := h.Queries.GetMemberByUserAndWorkspace(ctx, db.GetMemberByUserAndWorkspaceParams{
 			WorkspaceID: wsUUID,
 			UserID:      actor.id,
-		}); mErr == nil {
+		})
+		if mErr == nil {
 			caller = m
 			hasMember = true
-			memberCache[actor.id] = m
 		} else if !errors.Is(mErr, pgx.ErrNoRows) {
 			writeEngineeringError(w, mErr)
 			return
 		}
 	}
 
+	var (
+		membersByUser map[pgtype.UUID]db.Member
+		agentsByID    map[pgtype.UUID]db.Agent
+	)
+	if hasMember && roleAllowed(caller.Role, "admin", "member") {
+		members, mErr := h.Queries.ListMembers(ctx, wsUUID)
+		if mErr != nil {
+			writeEngineeringError(w, mErr)
+			return
+		}
+		membersByUser = make(map[pgtype.UUID]db.Member, len(members))
+		for _, m := range members {
+			membersByUser[m.UserID] = m
+		}
+	}
+	lookupMember := func(id pgtype.UUID) (db.Member, bool, error) {
+		m, ok := membersByUser[id]
+		return m, ok, nil
+	}
+	lookupAgent := func(id pgtype.UUID) (db.Agent, bool, error) {
+		if agentsByID == nil {
+			agents, aErr := h.Queries.ListAgents(ctx, wsUUID)
+			if aErr != nil {
+				return db.Agent{}, false, aErr
+			}
+			agentsByID = make(map[pgtype.UUID]db.Agent, len(agents))
+			for _, a := range agents {
+				agentsByID[a.ID] = a
+			}
+		}
+		a, ok := agentsByID[id]
+		return a, ok, nil
+	}
+
 	items := make([]wikiCheckSummaryItem, 0, len(rows))
 	for _, row := range rows {
 		canManage := false
 		if hasMember {
-			canManage, err = wikiCheckCanManage(ctx, h.Queries, wsUUID, caller, row, memberCache, agentCache)
-			if err != nil {
-				writeEngineeringError(w, err)
-				return
+			if caller.Role == "owner" {
+				canManage = true
+			} else if roleAllowed(caller.Role, "admin", "member") {
+				proj := db.Project{
+					WorkspaceID: wsUUID,
+					LeadType:    row.ProjectLeadType,
+					LeadID:      row.ProjectLeadID,
+					CreatorType: row.ProjectCreatorType,
+					CreatorID:   row.ProjectCreatorID,
+				}
+				deciderID, dErr := projectDeciderIDWith(proj, lookupMember, lookupAgent)
+				if dErr != nil {
+					writeEngineeringError(w, dErr)
+					return
+				}
+				canManage = memberIsEngineeringDecider(caller, deciderID)
 			}
 		}
 		items = append(items, projectWikiCheckSummary(row, canManage))
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"items": items})
-}
-
-func wikiCheckCanManage(
-	ctx context.Context,
-	q *db.Queries,
-	wsUUID pgtype.UUID,
-	caller db.Member,
-	row db.ListWorkspaceWikiChecksRow,
-	memberCache map[pgtype.UUID]db.Member,
-	agentCache map[pgtype.UUID]db.Agent,
-) (bool, error) {
-	if caller.Role == "owner" {
-		return true, nil
-	}
-	if !roleAllowed(caller.Role, "admin", "member") {
-		return false, nil
-	}
-	var deciderID pgtype.UUID
-	if row.ProjectLeadType.String == "member" && row.ProjectLeadID.Valid {
-		lead, ok := memberCache[row.ProjectLeadID]
-		if !ok {
-			loaded, err := q.GetMemberByUserAndWorkspace(ctx, db.GetMemberByUserAndWorkspaceParams{
-				WorkspaceID: wsUUID,
-				UserID:      row.ProjectLeadID,
-			})
-			if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-				return false, err
-			}
-			lead = loaded
-			memberCache[row.ProjectLeadID] = lead
-		}
-		if roleAllowed(lead.Role, "owner", "admin", "member") {
-			deciderID = lead.UserID
-		}
-	}
-	if !deciderID.Valid {
-		switch row.ProjectCreatorType.String {
-		case "member":
-			deciderID = row.ProjectCreatorID
-		case "agent":
-			agent, ok := agentCache[row.ProjectCreatorID]
-			if !ok {
-				loaded, err := q.GetAgent(ctx, row.ProjectCreatorID)
-				if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-					return false, err
-				}
-				agent = loaded
-				agentCache[row.ProjectCreatorID] = agent
-			}
-			if agent.WorkspaceID == wsUUID {
-				deciderID = agent.OwnerID
-			}
-		}
-	}
-	return caller.UserID == deciderID, nil
 }
 
 // projectWikiCheckSummary maps one DB row into the read-only automation summary.

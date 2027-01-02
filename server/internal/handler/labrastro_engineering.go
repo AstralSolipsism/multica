@@ -509,44 +509,81 @@ func (s *engineeringState) isDecider() bool {
 	return s.memberDecider(s.member)
 }
 
-func (s *engineeringState) memberDecider(member db.Member) bool {
-	return member.Role == "owner" || roleAllowed(member.Role, "admin", "member") && member.UserID == s.deciderID
+func memberIsEngineeringDecider(member db.Member, deciderID pgtype.UUID) bool {
+	return member.Role == "owner" || roleAllowed(member.Role, "admin", "member") && member.UserID == deciderID
 }
 
-func projectHumanCreator(ctx context.Context, q *db.Queries, project db.Project) (pgtype.UUID, error) {
+func (s *engineeringState) memberDecider(member db.Member) bool {
+	return memberIsEngineeringDecider(member, s.deciderID)
+}
+
+func projectHumanCreatorWith(project db.Project, lookupAgent func(pgtype.UUID) (db.Agent, bool, error)) (pgtype.UUID, error) {
 	switch project.CreatorType.String {
 	case "member":
 		return project.CreatorID, nil
 	case "agent":
-		agent, err := q.GetAgent(ctx, project.CreatorID)
-		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		agent, ok, err := lookupAgent(project.CreatorID)
+		if err != nil {
 			return pgtype.UUID{}, err
 		}
-		if agent.WorkspaceID == project.WorkspaceID {
+		if ok && agent.WorkspaceID == project.WorkspaceID {
 			return agent.OwnerID, nil
 		}
 	}
 	return pgtype.UUID{}, nil
 }
 
+func projectHumanCreator(ctx context.Context, q *db.Queries, project db.Project) (pgtype.UUID, error) {
+	return projectHumanCreatorWith(project, func(id pgtype.UUID) (db.Agent, bool, error) {
+		agent, err := q.GetAgent(ctx, id)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return db.Agent{}, false, nil
+		}
+		return agent, err == nil, err
+	})
+}
+
+func projectDeciderIDWith(
+	project db.Project,
+	lookupMember func(pgtype.UUID) (db.Member, bool, error),
+	lookupAgent func(pgtype.UUID) (db.Agent, bool, error),
+) (pgtype.UUID, error) {
+	if project.LeadType.String == "member" && project.LeadID.Valid {
+		lead, ok, err := lookupMember(project.LeadID)
+		if err != nil {
+			return pgtype.UUID{}, err
+		}
+		if ok && roleAllowed(lead.Role, "owner", "admin", "member") {
+			return lead.UserID, nil
+		}
+	}
+	return projectHumanCreatorWith(project, lookupAgent)
+}
+
 // Resolve the designated human once per request. The caller or mention query
 // checks current workspace membership for the creator as well.
 func (s *engineeringState) projectDeciderID(ctx context.Context, q *db.Queries) (pgtype.UUID, error) {
 	p := s.project
-	if p.LeadType.String == "member" && p.LeadID.Valid {
-		lead := s.member
-		if lead.UserID != p.LeadID {
-			var err error
-			lead, err = q.GetMemberByUserAndWorkspace(ctx, db.GetMemberByUserAndWorkspaceParams{WorkspaceID: p.WorkspaceID, UserID: p.LeadID})
-			if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-				return pgtype.UUID{}, err
+	return projectDeciderIDWith(
+		p,
+		func(id pgtype.UUID) (db.Member, bool, error) {
+			if s.member.UserID == id {
+				return s.member, true, nil
 			}
-		}
-		if roleAllowed(lead.Role, "owner", "admin", "member") {
-			return lead.UserID, nil
-		}
-	}
-	return projectHumanCreator(ctx, q, p)
+			lead, err := q.GetMemberByUserAndWorkspace(ctx, db.GetMemberByUserAndWorkspaceParams{WorkspaceID: p.WorkspaceID, UserID: id})
+			if errors.Is(err, pgx.ErrNoRows) {
+				return db.Member{}, false, nil
+			}
+			return lead, err == nil, err
+		},
+		func(id pgtype.UUID) (db.Agent, bool, error) {
+			agent, err := q.GetAgent(ctx, id)
+			if errors.Is(err, pgx.ErrNoRows) {
+				return db.Agent{}, false, nil
+			}
+			return agent, err == nil, err
+		},
+	)
 }
 
 // The project row is locked against concurrent lead changes and enablement.

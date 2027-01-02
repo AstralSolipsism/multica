@@ -102,6 +102,25 @@ export function cleanProjectTabParams(params: URLSearchParams, next: ProjectTab 
   return cleaned;
 }
 
+export function useProjectCheckinAutoOpen(projectId: string): {
+  openOnMount: boolean;
+  onAutoOpened: () => void;
+} {
+  const navigation = useNavigation();
+  const openedRef = useRef<string | null>(null);
+  const requested = navigation.searchParams?.get("checkin") === "1";
+  const openOnMount = requested && openedRef.current !== projectId;
+  const onAutoOpened = useCallback(() => {
+    openedRef.current = projectId;
+    if (!navigation.searchParams?.has("checkin")) return;
+    const params = new URLSearchParams(navigation.searchParams);
+    params.delete("checkin");
+    const qs = params.toString();
+    navigation.replace(qs ? `${navigation.pathname}?${qs}` : navigation.pathname);
+  }, [navigation, projectId]);
+  return { openOnMount, onAutoOpened };
+}
+
 export interface ProjectEngineeringShellInput {
   project: Project | undefined;
   projectId: string;
@@ -197,15 +216,8 @@ export function useProjectEngineeringShell({
   const openSettings = useCallback(() => setSettingsOpen(true), []);
   const requestedSettings = navigation.searchParams.get("engineering_settings") === "1";
   const settingsAutoOpenedRef = useRef<string | null>(null);
-  const requestedWikiRecords = tab === "wiki" && navigation.searchParams.get("wiki_records") === "1";
+  const requestedWikiRecords = !checkInput && tab === "wiki" && navigation.searchParams.get("wiki_records") === "1";
   const searchString = navigation.searchParams.toString();
-  useEffect(() => {
-    if (!requestedSettings || !enabled || !config) return;
-    const key = `${projectId}:${searchString}`;
-    if (settingsAutoOpenedRef.current === key) return;
-    settingsAutoOpenedRef.current = key;
-    setSettingsOpen(true);
-  }, [config, enabled, projectId, requestedSettings, searchString]);
   const handleSettingsOpenChange = useCallback((open: boolean) => {
     setSettingsOpen(open);
     if (!open && navigation.searchParams.has("engineering_settings")) {
@@ -229,9 +241,20 @@ export function useProjectEngineeringShell({
   const [configError, setConfigError] = useState("");
   const agentsQuery = useQuery({
     ...agentListOptions(wsId),
-    enabled: project?.creator_type === "agent" || (enabled && (overviewActive || settingsOpen)),
+    enabled: project?.creator_type === "agent" || (enabled && (overviewActive || settingsOpen || requestedSettings)),
   });
   const { isDecider } = engineeringPermissions(userId, membersQuery.data ?? [], project, agentsQuery.data ?? []);
+  useEffect(() => {
+    if (!requestedSettings || !enabled || !config || !isDecider) return;
+    const key = `${projectId}:${searchString}`;
+    if (settingsAutoOpenedRef.current === key) return;
+    settingsAutoOpenedRef.current = key;
+    setSettingsOpen(true);
+    const params = new URLSearchParams(navigation.searchParams);
+    params.delete("engineering_settings");
+    const qs = params.toString();
+    navigation.replace(qs ? `${navigation.pathname}?${qs}` : navigation.pathname);
+  }, [config, enabled, isDecider, navigation, projectId, requestedSettings, searchString]);
   const skillBindings = useMemo(() => strixnovaSkillBindings(agentsQuery.data ?? []), [agentsQuery.data]);
 
   useEffect(() => {

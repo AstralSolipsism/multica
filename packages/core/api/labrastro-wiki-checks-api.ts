@@ -29,7 +29,7 @@ export const WorkspaceWikiCheckItemSchema = z.object({
 });
 
 export const WorkspaceWikiCheckListSchema = z.object({
-  items: z.array(WorkspaceWikiCheckItemSchema).default([]),
+  items: z.array(WorkspaceWikiCheckItemSchema),
 });
 
 export type WorkspaceWikiCheckLatest = z.infer<typeof WorkspaceWikiCheckLatestSchema>;

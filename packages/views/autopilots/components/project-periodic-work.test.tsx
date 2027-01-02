@@ -217,16 +217,25 @@ describe("Project periodic work in Automation (1.0 & Classic)", () => {
     expect(within(wikiSection).getByText("Stale reference in delivery doc.")).toBeVisible();
     expect(within(wikiSection).getAllByText("Nova")).toHaveLength(3);
 
-    // Read-only Wiki row hides Manage settings; manageable row exposes it
+    // Read-only Wiki row hides Manage settings in both inline actions and row menu.
     const readOnlyRow = within(wikiSection).getByRole("link", { name: "No Run Yet" }).closest('[data-slot="automation-row"]') as HTMLElement;
     expect(within(readOnlyRow).queryByRole("button", { name: "Manage settings" })).toBeNull();
+    await userEvent.click(within(readOnlyRow).getByRole("button", { name: "Autopilot actions" }));
+    const readOnlyMenu = await screen.findByRole("menu");
+    expect(within(readOnlyMenu).getByRole("menuitem", { name: "View records" })).toBeVisible();
+    expect(within(readOnlyMenu).queryByRole("menuitem", { name: "Manage settings" })).toBeNull();
+    await userEvent.keyboard("{Escape}");
 
+    // Manageable Wiki row exposes Manage settings in both inline actions and row menu.
     const manageableRow = within(wikiSection).getByRole("link", { name: "Verified Check" }).closest('[data-slot="automation-row"]') as HTMLElement;
     expect(within(manageableRow).getByRole("link", { name: "Verified Check" })).toHaveAttribute(
       "href",
       "/ws/projects/w-done?tab=wiki&wiki_records=1",
     );
-    await userEvent.click(within(manageableRow).getByRole("button", { name: "Manage settings" }));
+    await userEvent.click(within(manageableRow).getByRole("button", { name: "Autopilot actions" }));
+    const manageableMenu = await screen.findByRole("menu");
+    expect(within(manageableMenu).getByRole("menuitem", { name: "Manage settings" })).toBeVisible();
+    await userEvent.click(within(manageableMenu).getByRole("menuitem", { name: "Manage settings" }));
     expect(lastNavPath).toBe("/ws/projects/w-done?tab=overview&engineering_settings=1");
 
     expect(api.updateAutopilot).not.toHaveBeenCalled();
@@ -284,5 +293,73 @@ describe("Project periodic work in Automation (1.0 & Classic)", () => {
     expect(screen.getByText("Spring Release")).toBeVisible();
     expect(screen.getByText("Wiki Watcher")).toBeVisible();
     expect(screen.getByRole("region", { name: "Project Wiki checks 1" })).toBeVisible();
+  });
+
+  it("accumulates assignee and schedule filter counts across autopilots and project periodic work", async () => {
+    vi.mocked(api.listAutopilots).mockResolvedValue({
+      autopilots: [
+        {
+          id: "auto-nova",
+          title: "Nova Digest",
+          status: "active",
+          workspace_id: "ws",
+          description: "",
+          assignee_type: "agent",
+          assignee_id: "agent-nova",
+          execution_mode: "run_only",
+          created_by_type: "member",
+          created_by_id: "user-1",
+          trigger_kinds: ["schedule"],
+          last_run_at: null,
+          next_run_at: null,
+          created_at: "2026-01-01T00:00:00Z",
+          updated_at: "2026-01-01T00:00:00Z",
+        } as unknown as Autopilot,
+      ],
+      total: 1,
+    });
+    vi.mocked(api.listProjects).mockResolvedValue({
+      projects: [
+        makeCheckinProject({ id: "proj-atlas-1", title: "Atlas 1", lead_agent_id: "agent-atlas" }),
+        makeCheckinProject({ id: "proj-atlas-2", title: "Atlas 2", lead_agent_id: "agent-atlas" }),
+      ],
+      total: 2,
+    });
+    vi.mocked(api.listWorkspaceWikiChecks).mockResolvedValue({
+      items: [
+        makeWikiCheck({ project_id: "w-1", project_title: "W1", wiki_agent_id: "agent-nova" }),
+        makeWikiCheck({ project_id: "w-2", project_title: "W2", wiki_agent_id: "agent-nova" }),
+        makeWikiCheck({ project_id: "w-3", project_title: "W3", wiki_agent_id: "agent-nova" }),
+      ],
+    });
+
+    mount(true);
+    expect(await screen.findByText("W1")).toBeVisible();
+
+    await userEvent.click(screen.getByRole("button", { name: /Filter/i }));
+    await userEvent.hover(await screen.findByRole("menuitem", { name: "Assignee" }));
+    const novaItem = await screen.findByRole("menuitemcheckbox", { name: /Nova/i });
+    const atlasItem = await screen.findByRole("menuitemcheckbox", { name: /Atlas/i });
+    expect(novaItem).toHaveTextContent("4");
+    expect(atlasItem).toHaveTextContent("2");
+
+    await userEvent.keyboard("{Escape}{Escape}");
+    await userEvent.click(screen.getByRole("button", { name: /Filter/i }));
+    await userEvent.hover(await screen.findByRole("menuitem", { name: "Trigger" }));
+    const scheduleItem = await screen.findByRole("menuitemcheckbox", { name: /Schedule/i });
+    expect(scheduleItem).toHaveTextContent("6");
+  });
+
+  it("shows error state with retry when workspace wiki checks fail to load", async () => {
+    vi.mocked(api.listWorkspaceWikiChecks)
+      .mockRejectedValueOnce(new Error("boom"))
+      .mockResolvedValueOnce({ items: [makeWikiCheck({ project_id: "w-retry", project_title: "Recovered Check" })] });
+
+    mount(true);
+
+    const alert = await screen.findByRole("alert");
+    expect(within(alert).getByText("Couldn’t load project Wiki checks.")).toBeVisible();
+    await userEvent.click(within(alert).getByRole("button", { name: "Retry" }));
+    expect(await screen.findByText("Recovered Check")).toBeVisible();
   });
 });

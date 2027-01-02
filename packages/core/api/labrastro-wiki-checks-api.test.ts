@@ -2,8 +2,7 @@
 import { QueryClient } from "@tanstack/react-query";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiClient } from "./client";
-import { dropRevokedProject } from "../projects/queries";
-import { workspaceWikiChecksKey } from "../projects/wiki-checks-queries";
+import { dropRevokedWikiChecks, workspaceWikiChecksKey } from "../projects/wiki-checks-queries";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -87,9 +86,28 @@ describe("listWorkspaceWikiChecks", () => {
       ],
     });
 
-    dropRevokedProject(qc, "ws-1", "proj-revoked");
+    dropRevokedWikiChecks(qc, "ws-1", "proj-revoked");
 
     const updated = qc.getQueryData<{ items: { project_id: string }[] }>(key);
     expect(updated?.items.map((item) => item.project_id)).toEqual(["proj-visible"]);
+  });
+
+  it("parses valid empty lists and rejects malformed payloads as response_unreadable", async () => {
+    const client = new ApiClient("https://wiki.test");
+    client.setToken("tok");
+
+    vi.stubGlobal("fetch", vi.fn(async () =>
+      new Response(JSON.stringify({ items: [] }), { status: 200, headers: { "Content-Type": "application/json" } }),
+    ));
+    await expect(client.listWorkspaceWikiChecks("ws-1")).resolves.toEqual({ items: [] });
+
+    for (const payload of [{}, null, { items: [{ project_id: 123 }] }]) {
+      vi.stubGlobal("fetch", vi.fn(async () =>
+        new Response(JSON.stringify(payload), { status: 200, headers: { "Content-Type": "application/json" } }),
+      ));
+      await expect(client.listWorkspaceWikiChecks("ws-1")).rejects.toMatchObject({
+        body: expect.objectContaining({ code: "response_unreadable" }),
+      });
+    }
   });
 });

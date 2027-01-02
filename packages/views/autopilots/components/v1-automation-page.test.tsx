@@ -34,6 +34,7 @@ vi.mock("@multica/core/api", async (importOriginal) => ({
     updateAutopilot: vi.fn(async () => ({})),
     triggerAutopilot: vi.fn(async () => ({ id: "run-1", status: "running" })),
     listProjects: vi.fn(),
+    listWorkspaceWikiChecks: vi.fn(async () => ({ items: [] })),
     updateProject: vi.fn(async () => ({})),
     runProjectCheckin: vi.fn(async () => ({ status: "running", manual: true, at: null })),
     listMembers: vi.fn(),

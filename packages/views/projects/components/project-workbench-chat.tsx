@@ -36,6 +36,7 @@ import { useReadProjectReply } from "./project-chat-activity";
 import { ProjectIcon } from "./project-icon";
 import { ProjectRunningAgentsPill } from "./project-running-agents-pill";
 import { ProjectWakeupControl } from "./project-wakeup-control";
+import { useProjectCheckinAutoOpen } from "./project-engineering-entry";
 import { ProjectLeadChooser, ProjectWorkbenchLeadPicker } from "./project-workbench-lead-picker";
 import { cn } from "@multica/ui/lib/utils";
 
@@ -54,8 +55,6 @@ interface ProjectWorkbenchChatProps {
   rightPanelOpen?: boolean;
   toggleRef?: Ref<HTMLButtonElement>;
   onToggleRightPanel?: () => void;
-  openCheckin?: boolean;
-  onCheckinOpened?: () => void;
 }
 
 /**
@@ -165,9 +164,8 @@ export function ProjectWorkbenchChat({
   rightPanelOpen = true,
   toggleRef,
   onToggleRightPanel,
-  openCheckin = false,
-  onCheckinOpened,
 }: ProjectWorkbenchChatProps) {
+  const { openOnMount: openCheckin, onAutoOpened: onCheckinOpened } = useProjectCheckinAutoOpen(project.id);
   const wsId = useWorkspaceId();
   const qc = useQueryClient();
   const { t } = useT("projects");

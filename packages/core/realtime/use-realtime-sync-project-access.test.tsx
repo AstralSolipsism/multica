@@ -11,6 +11,7 @@ import type { WSClient } from "../api/ws-client";
 import { useRecentContextStore } from "../chat/recent-context-store";
 import { agentTaskSnapshotKeys, agentTasksKeys } from "../agents/queries";
 import { wikiAgentKey } from "../projects/wiki-agent-queries";
+import { workspaceWikiChecksOptions } from "../projects/wiki-checks-queries";
 import { issueKeys } from "../issues/queries";
 import { projectDetailOptions, projectKeys } from "../projects/queries";
 import { createQueryClient } from "../query-client";
@@ -147,4 +148,47 @@ it("forgets cached project check sources and answers immediately on revocation",
   for (const key of keys) qc.setQueryData(key, { title: "Secret" });
   act(revoke);
   for (const key of keys) expect(qc.getQueryData(key)).toBeUndefined();
+});
+
+it("drops revoked projects from workspace wiki checks and cancels in-flight reads", async () => {
+  const opts = workspaceWikiChecksOptions("ws-1", "u1");
+  const entry = (project_id: string) => ({
+    project_id,
+    project_title: project_id,
+    wiki_agent_id: "a1",
+    binding_epoch: 1,
+    checkin_enabled: false,
+    checkin_interval_seconds: 14400,
+    failures: 0,
+    needs_attention: false,
+    can_manage: false,
+  });
+
+  // 1) Empty cache with in-flight read resolving after revocation must not cache p1.
+  let resolveInitial!: (value: { items: ReturnType<typeof entry>[] }) => void;
+  setApiInstance({
+    listWorkspaceWikiChecks: () => new Promise((resolve) => (resolveInitial = resolve)),
+  } as unknown as ApiClient);
+  const initialRead = qc.fetchQuery({ ...opts, staleTime: 0 }).catch(() => {});
+  await act(async () => {
+    revoke();
+    resolveInitial({ items: [entry("p1"), entry("p2")] });
+    await initialRead;
+  });
+  expect(qc.getQueryData<{ items: { project_id: string }[] }>(opts.queryKey)?.items.map((i) => i.project_id) ?? []).not.toContain("p1");
+
+  // 2) Warm cache with in-flight refetch drops p1 synchronously and keeps p2.
+  qc.setQueryData(opts.queryKey, { items: [entry("p1"), entry("p2")] });
+  let resolveRefetch!: (value: { items: ReturnType<typeof entry>[] }) => void;
+  setApiInstance({
+    listWorkspaceWikiChecks: () => new Promise((resolve) => (resolveRefetch = resolve)),
+  } as unknown as ApiClient);
+  const refetch = qc.fetchQuery({ ...opts, staleTime: 0 }).catch(() => {});
+  await act(async () => {
+    revoke();
+    expect(qc.getQueryData<{ items: { project_id: string }[] }>(opts.queryKey)?.items.map((i) => i.project_id)).toEqual(["p2"]);
+    resolveRefetch({ items: [entry("p1"), entry("p2")] });
+    await refetch;
+  });
+  expect(qc.getQueryData<{ items: { project_id: string }[] }>(opts.queryKey)?.items.map((i) => i.project_id)).toEqual(["p2"]);
 });

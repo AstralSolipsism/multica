@@ -60,15 +60,15 @@ export function AutopilotFilterMenu({
   filters,
   onToggleFilter,
   allRows,
-  extraAssignees = [],
+  extraFilterRows = [],
 }: {
   filters: AutopilotListFilters;
   onToggleFilter: (key: keyof AutopilotListFilters, value: string) => void;
   /** Rows within the current scope, unfiltered — option lists and counts
    *  derive from this set. */
   allRows: Autopilot[];
-  /** Additional assignees from project periodic work (Lead / Wiki maintainer). */
-  extraAssignees?: { type: string; id: string }[];
+  /** Additional rows from project periodic work (Lead check-ins / Wiki checks). */
+  extraFilterRows?: { assignee?: { type: string; id: string } | null; triggerKind?: "schedule" }[];
 }) {
   const { t } = useT("autopilots");
   const { getActorName } = useActorName();
@@ -112,10 +112,23 @@ export function AutopilotFilterMenu({
       triggerKindCounts.set(kind, (triggerKindCounts.get(kind) ?? 0) + 1);
     }
   }
-  for (const extra of extraAssignees) {
-    const aKey = actorFilterValue(extra.type, extra.id);
-    if (!assigneeOptions.has(aKey)) {
-      assigneeOptions.set(aKey, { type: extra.type, id: extra.id, count: 1 });
+  for (const extra of extraFilterRows) {
+    if (extra.assignee) {
+      const aKey = actorFilterValue(extra.assignee.type, extra.assignee.id);
+      const a = assigneeOptions.get(aKey);
+      if (a) a.count += 1;
+      else
+        assigneeOptions.set(aKey, {
+          type: extra.assignee.type,
+          id: extra.assignee.id,
+          count: 1,
+        });
+    }
+    if (extra.triggerKind) {
+      triggerKindCounts.set(
+        extra.triggerKind,
+        (triggerKindCounts.get(extra.triggerKind) ?? 0) + 1,
+      );
     }
   }
 

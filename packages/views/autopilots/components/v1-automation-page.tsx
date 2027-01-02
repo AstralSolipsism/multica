@@ -20,7 +20,7 @@ import { WorkspaceQuietHoursPopover } from "./automation-silence-sheet";
 import { AutopilotFilterMenu, countActiveFilterDimensions } from "./autopilot-list-toolbar";
 import { countFollowupFilters, DEFAULT_FOLLOWUP_FILTERS, type FollowupFilters } from "./followup-filters";
 import { useAutopilotCreate } from "./use-autopilot-create";
-import { collectProjectPeriodicActors, hasCheckin } from "./project-periodic-work";
+import { collectProjectPeriodicFilterRows, hasCheckin } from "./project-periodic-work";
 import { FollowupFilterMenu, V1Followups } from "./v1-followups";
 import { V1Routines } from "./v1-routines";
 import { isWakeupsTab, wakeupsHref } from "./wakeups-tab";
@@ -106,14 +106,14 @@ function RoutineFilters() {
   const filters = useAutopilotsViewStore((s) => s.filters);
   const toggleFilter = useAutopilotsViewStore((s) => s.toggleFilter);
   const clearFilters = useAutopilotsViewStore((s) => s.clearFilters);
-  const extraAssignees = collectProjectPeriodicActors(projects.filter(hasCheckin), wikiChecksData?.items ?? []);
+  const extraFilterRows = collectProjectPeriodicFilterRows(projects.filter(hasCheckin), wikiChecksData?.items ?? []);
   return (
     <>
       <AutopilotFilterMenu
         filters={filters}
         onToggleFilter={toggleFilter}
         allRows={autopilots.filter((a) => a.status !== "archived")}
-        extraAssignees={extraAssignees}
+        extraFilterRows={extraFilterRows}
       />
       {countActiveFilterDimensions(filters) > 0 && <CollectionResetButton onClick={clearFilters} />}
     </>
