@@ -8,6 +8,7 @@ import {
   Plus,
 } from "@multica/ui/icons";
 import { cn } from "@multica/ui/lib/utils";
+import { Skeleton } from "@multica/ui/components/ui/skeleton";
 import { Button } from "@multica/ui/components/ui/button";
 import {
   Popover,
@@ -47,21 +48,39 @@ export function ProjectWorkbenchLeadPicker({
   const wsPaths = useWorkspacePaths();
   const router = useNavigation();
   const { t } = useT("projects");
-  const zh = useLocale().startsWith("zh");
-  const leadLabel = t(($) => $.lead.agent);
-  const { options, onlyOutsideProject } = useProjectLeadAgents(wsId, project);
   // Named even when it can no longer be picked, e.g. its owner left the project.
   const { data: agents = [] } = useQuery(agentListOptions(wsId));
-  const current = agents.find((agent) => agent.id === leadAgentId) ?? null;
+  return <ProjectAgentPicker
+    wsId={wsId}
+    project={project}
+    current={agents.find((agent) => agent.id === leadAgentId)}
+    label={t(($) => $.lead.agent)}
+    hint={t(($) => $.workbench.lead_swap_hint)}
+    disabled={disabled}
+    onSelect={onSelect}
+    personalLead={{ compact, create: () => router.push(wsPaths.newAgent()) }}
+  />;
+}
 
+export function ProjectAgentPicker({
+  wsId, project, current, label, hint, listLabel, disabled, onSelect, personalLead,
+}: {
+  wsId: string;
+  project: Pick<Project, "id" | "visibility">;
+  current?: { id: string; name: string };
+  label: string;
+  hint: string;
+  listLabel?: string;
+  disabled: boolean;
+  onSelect: (agentId: string) => void;
+  personalLead?: { compact: boolean; create: () => void };
+}) {
+  const { t } = useT("projects");
+  const zh = useLocale().startsWith("zh");
+  const { options, onlyOutsideProject, isLoading, isPending, retryLoad } = useProjectLeadAgents(wsId, project);
   const [open, setOpen] = useState(false);
-
-  if (options.length === 0 && !onlyOutsideProject) return null;
-
-  const handleCreateAgent = () => {
-    setOpen(false);
-    router.push(wsPaths.newAgent());
-  };
+  const compact = personalLead?.compact;
+  if (personalLead && options.length === 0 && !onlyOutsideProject) return null;
 
   return (
     <Popover
@@ -81,14 +100,18 @@ export function ProjectWorkbenchLeadPicker({
     >
       <PopoverTrigger
         disabled={disabled}
-        data-testid="project-lead-agent-trigger"
-        data-tour-anchor={"lead" satisfies TourAnchor}
-        aria-label={current ? `${leadLabel} · ${current.name}` : leadLabel}
+        data-testid={personalLead && "project-lead-agent-trigger"}
+        data-tour-anchor={personalLead && ("lead" satisfies TourAnchor)}
+        aria-label={current ? `${label} · ${current.name}` : label}
         title={current?.name}
         render={
           <button
             type="button"
-            className={cn("inline-flex h-7 items-center gap-1.5 rounded-md px-1 text-caption text-muted-foreground transition-colors hover:bg-surface-hover hover:text-foreground focus-visible:outline-none disabled:opacity-50 cursor-pointer", compact && "@min-[568px]:px-2")}
+            className={cn(
+              "inline-flex h-7 items-center gap-1.5 rounded-md px-1 text-caption text-muted-foreground transition-colors hover:bg-surface-hover hover:text-foreground disabled:opacity-50 cursor-pointer",
+              personalLead ? "focus-visible:outline-none" : "min-w-0 focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring",
+              compact && "@min-[568px]:px-2",
+            )}
           />
         }
       >
@@ -98,46 +121,56 @@ export function ProjectWorkbenchLeadPicker({
               actorType="agent"
               actorId={current.id}
               size="xs"
+              profileLink={personalLead ? undefined : false}
               showStatusDot
             />
             <span
               className={cn(
-                "hidden truncate font-medium text-foreground",
+                "truncate font-medium text-foreground",
+                personalLead && "hidden",
                 // Single-pane headers use the workbench width, as before.
                 compact && "max-w-[96px] @min-[568px]:max-w-[120px]",
                 compact && (zh ? "@min-[485px]:inline" : "@min-[545px]:inline"),
                 // Leave the compact check-in label (68/99px) and the
                 // avatar, gaps and chevron (48px) in the same budget.
-                !compact && (zh
+                personalLead && !compact && (zh
                   ? "@min-[160px]/tools:inline max-w-[min(120px,100cqw-116px)]"
                   : "@min-[191px]/tools:inline max-w-[min(120px,100cqw-147px)]"),
               )}
             >
               {current.name}
             </span>
+            {!personalLead && <span className="shrink-0">{label}</span>}
           </>
         ) : (
-          <span className="font-medium text-foreground">{leadLabel}</span>
+          <span className="font-medium text-foreground">{label}</span>
         )}
         <ChevronDown className="size-3 text-faint-foreground @max-[66px]/tools:hidden" />
       </PopoverTrigger>
       <PopoverContent align="end" sideOffset={6} collisionPadding={12} className="w-[min(320px,calc(100vw-24px))] max-h-[min(360px,var(--available-height))] gap-0 overflow-hidden p-0">
         <div className="shrink-0 border-b border-border/70 px-4 py-2 text-micro font-medium text-muted-foreground">
-          {t(($) => $.workbench.lead_swap_hint)}
+          {hint}
         </div>
-        <LeadAgentSelectorList
-          wsId={wsId}
-          options={options}
-          selectedId={leadAgentId}
-          autoFocusSearch
-          emptyHint={t(($) => $.workbench.lead_chooser_none_in_project)}
-          listMaxHeightClassName="max-h-[240px]"
-          onSelect={(id) => {
-            setOpen(false);
-            if (id !== leadAgentId) onSelect(id);
-          }}
-          onCreateAgent={handleCreateAgent}
-        />
+        {retryLoad ? <LeadAgentLoadError onRetry={retryLoad} /> :
+          !personalLead && (isPending || isLoading) ? <Skeleton className="h-16" aria-busy="true" /> :
+          <LeadAgentSelectorList
+            wsId={wsId}
+            options={options}
+            selectedId={current?.id}
+            autoFocusSearch
+            listLabel={listLabel}
+            recentLeads={!!personalLead}
+            emptyHint={t(($) => onlyOutsideProject ? $.workbench.lead_chooser_none_in_project : $.workbench.lead_chooser_no_agents)}
+            listMaxHeightClassName="max-h-[240px]"
+            onSelect={(id) => {
+              setOpen(false);
+              if (id !== current?.id) onSelect(id);
+            }}
+            onCreateAgent={personalLead && (() => {
+              setOpen(false);
+              personalLead.create();
+            })}
+          />}
       </PopoverContent>
     </Popover>
   );

@@ -31,7 +31,7 @@ export function useWikiAgentActions(wsId: string, projectId: string) {
   });
   const configure = useMutation({
     mutationFn: (settings: WikiSettings) => api.setWikiAgent(wsId, projectId, settings),
-    onSuccess: refresh, retry: false,
+    onSettled: refresh, retry: false,
   });
   const decide = useMutation({
     mutationFn: ({ id, ...input }: { id: string } & WikiDecision) =>
