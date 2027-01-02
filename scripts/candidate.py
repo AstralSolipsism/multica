@@ -120,6 +120,23 @@ def cli_source_files():
     return [n for n in names if n == "NOTICE" or n.startswith(("LICENSE", "README"))]
 
 
+def verify_cli_options(command, home):
+    # Let Cobra parse the flags before help short-circuits execution. An
+    # unknown subcommand can return its parent's help with a zero exit code.
+    for path, options in (
+        ("project wiki-agent get", "--decision-input=message --output=json"),
+        ("project wiki-agent set", "--decision-input=message --binding-epoch=0 --if-unbound"),
+        ("issue verdict record", "--head-sha=head --base-sha=base --contract-snapshot-sha256="),
+        ("issue verdict list", "--since=id --patch-file=delta.diff"),
+        ("issue release-check", "--preview --pr=1"),
+        ("issue release-check", "--history"),
+    ):
+        args = [*command, *path.split(), *options.split(), "--help"]
+        help_text = run(args, env={"HOME": str(home), "MULTICA_SERVER_URL": "http://127.0.0.1:1"})
+        require(any(line.strip().startswith(f"multica {path} ") for line in help_text.splitlines()),
+                f"CLI did not resolve {path}")
+
+
 def verify_cli(directory, meta):
     results, binaries = [], {}
     sources = cli_source_files()
@@ -165,6 +182,7 @@ def verify_cli(directory, meta):
                 runner = backend.version_runner(ROOT, arch)
                 value = json.loads(run([*runner, str(binary), "version", "--output", "json"]))
                 require(all(value.get(k) == meta[k] for k in ("version", "commit", "date")), "CLI runtime identity differs")
+                verify_cli_options([*runner, str(binary)], temp)
                 execution = "qemu" if runner else "native"
             results.append({"os": system, "arch": arch, "build": "passed", "binary_metadata": "passed", "version_execution": execution, "go": info["GoVersion"]})
     return results

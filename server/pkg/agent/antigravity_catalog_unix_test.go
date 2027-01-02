@@ -17,7 +17,10 @@ const (
 
 // antigravityCatalogFixture is a fake agy that records whether each process
 // was a model discovery or a prompt run. Discovery prints the "catalog" file
-// and fails like an authentication timeout while that file is missing.
+// and fails like an authentication timeout while that file is missing. A
+// prompt run drains stdin before onRun, like the real CLI: a fake that exits
+// first closes the pipe under the prompt write and the run fails with
+// "write agy prompt: broken pipe".
 type antigravityCatalogFixture struct {
 	t       *testing.T
 	path    string
@@ -39,6 +42,7 @@ if [ "$1" = models ]; then
   exit 0
 fi
 echo run >> "$0.calls"
+cat > /dev/null
 `+onRun+"\n"))
 	cfg := Config{ExecutablePath: path, Logger: quietAntigravityLogger()}
 	backend, err := New("antigravity", cfg)
