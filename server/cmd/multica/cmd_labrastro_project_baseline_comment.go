@@ -14,8 +14,19 @@ import (
 
 func newLabrastroBaselineCommentCmd() *cobra.Command {
 	group := &cobra.Command{Use: "comment", Short: "Discuss wiki passages; only explicit @agent or @squad mentions wake agents"}
-	for _, action := range []string{"list", "show", "create", "bind", "reply", "edit", "delete", "resolve", "reopen"} {
-		cmd := &cobra.Command{Use: action + " <project-id>", Args: cobra.ExactArgs(1), PreRunE: validateTextOutput, RunE: runLabrastroBaselineComment}
+	for _, sub := range []struct{ name, short string }{
+		{"list", "List discussions on a Wiki page (open by default)"},
+		{"show", "Read a thread and optionally its current Wiki section"},
+		{"create", "Start a discussion on a quoted passage or section"},
+		{"bind", "Link a thread to an existing issue or clear that link"},
+		{"reply", "Post a reply to a Wiki thread"},
+		{"edit", "Replace the body of a Wiki comment"},
+		{"delete", "Delete a comment from a Wiki discussion"},
+		{"resolve", "Mark a Wiki discussion as resolved"},
+		{"reopen", "Reopen a resolved Wiki discussion"},
+	} {
+		action := sub.name
+		cmd := &cobra.Command{Short: sub.short, Use: action + " <project-id>", Args: cobra.ExactArgs(1), PreRunE: validateTextOutput, RunE: runLabrastroBaselineComment}
 		cmd.Flags().String("output", "text", "Output format: text or json")
 		switch action {
 		case "list", "create":

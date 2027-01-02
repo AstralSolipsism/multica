@@ -23,6 +23,7 @@ func newC4Cmd() *cobra.Command {
 			flags.String("output", "json", "Output format (json)")
 		}
 		if action == "diff" {
+			cmd.Short = "Compare LikeC4 models across Wiki revisions"
 			flags.String("from", "", "Base revision")
 			_ = cmd.MarkFlagRequired("from")
 			flags.String("to", "", "Target revision (default latest)")
@@ -37,11 +38,14 @@ func newC4Cmd() *cobra.Command {
 			flags.String("clause", "", "Clause key or UUID")
 			cmd.MarkFlagsMutuallyExclusive("component", "path", "clause")
 		case "validate":
+			cmd.Short = "Check a stored or draft LikeC4 model without saving it"
 			flags.String("content-file", "", "Validate a draft Wiki Markdown file instead of a stored revision")
 			cmd.MarkFlagsMutuallyExclusive("content-file", "revision")
 		case "inspect":
+			cmd.Short = "Read the LikeC4 model and views at a Wiki revision"
 			flags.String("view", "", "Limit output to one view")
 		case "export":
+			cmd.Short = "Write a read-only LikeC4 snapshot to stdout"
 			flags.String("format", "c4", "Read-only snapshot format (c4)")
 		}
 		root.AddCommand(cmd)

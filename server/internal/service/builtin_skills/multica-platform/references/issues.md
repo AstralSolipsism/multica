@@ -40,7 +40,7 @@ before the final PR merges, or leave it off and move the issue to `in_review`
 yourself. Turning it on takes effect at the next PR event. Inspect the setting
 with `issue pull-requests <id>` (JSON: `auto_complete.issue_disabled`). If an
 older server creates the issue but rejects the follow-up override, use the
-reported issue ID with `issue update`; do not retry `issue create`. See [pull-requests.md](pull-requests.md) for Labrastro PR merge status and joined wakeup contracts.
+reported issue ID with `issue update`; do not retry `issue create`. See [pull-requests.md](pull-requests.md) for boundary checks, verdicts, release checks, PR merge status and joined wakeups.
 
 ### Default for code-changing issue work
 

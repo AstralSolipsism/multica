@@ -97,7 +97,7 @@ func resolveEngineeringProject(ctx context.Context, client *cli.APIClient, ref s
 	})
 	if err != nil {
 		if lookupErr != nil {
-			return "", engineeringRequestError(lookupErr, false)
+			return "", projectRequestError(lookupErr, "")
 		}
 		return "", baselineFailure(2, "%s", err)
 	}
@@ -112,7 +112,7 @@ func engineeringResolveIssue(ctx context.Context, client *cli.APIClient, value s
 	resolved, err := resolveIssueRef(ctx, client, trimmed)
 	if err != nil {
 		if looksLikeIssueIdentifier(trimmed) {
-			return "", engineeringRequestError(err, false)
+			return "", projectRequestError(err, "")
 		}
 		return "", baselineFailure(2, "%s", err)
 	}
@@ -218,12 +218,16 @@ func runLabrastroProjectEngineering(cmd *cobra.Command, args []string) error {
 		Engineering json.RawMessage `json:"engineering"`
 	}
 	if cmd.Name() == "set" {
-		err = client.PatchJSON(ctx, path, body, &result)
-	} else {
-		err = client.GetJSON(ctx, path, &result)
-	}
-	if err != nil {
-		return engineeringRequestError(err, cmd.Name() == "set")
+		if err := client.PatchJSON(ctx, path, body, &result); err != nil {
+			var e *cli.HTTPError
+			code := cli.ServerErrorCode(err)
+			if errors.As(err, &e) && e.StatusCode == 403 && (code == "" || code == "engineering_not_decider") {
+				return baselineFailure(1, "HTTP 403. On enabled projects, task agents and human deciders can update the approach and replace or clear milestones, but only human deciders can change the current milestone")
+			}
+			return projectRequestError(err, "Run project engineering get "+projectID)
+		}
+	} else if err := client.GetJSON(ctx, path, &result); err != nil {
+		return projectRequestError(err, "")
 	}
 	var config struct {
 		Enabled      bool   `json:"enabled"`
@@ -289,7 +293,7 @@ func runLabrastroProjectEngineeringMilestoneList(cmd *cobra.Command, args []stri
 	}
 	var raw json.RawMessage
 	if err := client.GetJSON(ctx, path, &raw); err != nil {
-		return engineeringRequestError(err, false)
+		return projectRequestError(err, "")
 	}
 	if output == "json" {
 		return cli.PrintJSON(cmd.OutOrStdout(), raw)
@@ -373,7 +377,7 @@ func runLabrastroProjectEngineeringMilestonePatch(cmd *cobra.Command, args []str
 		"issue_ids": issueIDs,
 		"milestone": milestoneValue,
 	}, &raw); err != nil {
-		return engineeringRequestError(err, false)
+		return projectRequestError(err, "Run project engineering milestone list "+projectID)
 	}
 	if output == "json" {
 		return cli.PrintJSON(cmd.OutOrStdout(), raw)
@@ -391,27 +395,4 @@ func runLabrastroProjectEngineeringMilestonePatch(cmd *cobra.Command, args []str
 		fmt.Fprintf(cmd.OutOrStdout(), "Bound %d issue(s) to M%d\n", resp.Updated, *resp.Milestone)
 	}
 	return nil
-}
-
-func engineeringRequestError(err error, configWrite bool) error {
-	var httpErr *cli.HTTPError
-	if errors.As(err, &httpErr) {
-		serverCode := cli.ServerErrorCode(err)
-		if httpErr.StatusCode == 403 && (serverCode == "engineering_not_decider" || configWrite && serverCode == "") {
-			return baselineFailure(1, "on enabled projects, task agents and human deciders can update the approach and replace or clear milestones; only human deciders can change the current milestone")
-		}
-		if httpErr.StatusCode == 401 {
-			return baselineRequestError(err, configWrite)
-		}
-		code := 1
-		if httpErr.StatusCode == 400 || httpErr.StatusCode == 404 || httpErr.StatusCode == 422 {
-			code = 2
-		}
-		detail := fmt.Sprintf("HTTP %d", httpErr.StatusCode)
-		if serverCode != "" {
-			detail += ", " + serverCode
-		}
-		return baselineFailure(code, "engineering request failed (%s); inspect configuration before retrying", detail)
-	}
-	return baselineFailure(1, "engineering request failed; check project access and inspect configuration before retrying")
 }

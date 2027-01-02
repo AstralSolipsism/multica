@@ -185,33 +185,49 @@ func runLabrastroProjectBaseline(cmd *cobra.Command, args []string) error {
 
 func baselineRequestError(err error, writing bool) error {
 	var e *cli.HTTPError
-	if errors.As(err, &e) {
-		code := cli.ServerErrorCode(err)
-		if e.StatusCode == 401 {
-			safe := *e
-			safe.Body = ""
-			return baselineFailure(1, "%s", cli.FormatError(&safe, false))
-		}
-		if e.StatusCode == 409 && code == "baseline_conflict" {
-			return baselineFailure(3, "baseline conflict: the page changed since --base was read; re-read with tree/get, merge, then retry with the new --base (current revision is in the error body)")
-		}
-		if e.StatusCode >= 500 && writing {
-			return baselineFailure(1, "baseline request failed (HTTP %d); result is indeterminate. Inspect baseline state before retrying.", e.StatusCode)
-		}
-		exit := 1
-		if e.StatusCode == 400 || e.StatusCode == 404 || e.StatusCode == 422 {
-			exit = 2
-		}
-		detail := fmt.Sprintf("HTTP %d", e.StatusCode)
-		if code != "" {
-			detail += ", " + code
-		}
-		return baselineFailure(exit, "baseline request failed (%s); inspect baseline state before retrying", detail)
+	if errors.As(err, &e) && e.StatusCode == 409 && cli.ServerErrorCode(err) == "baseline_conflict" {
+		return baselineFailure(3, "baseline conflict: the page changed since --base was read. Re-read with tree/get, merge, then retry with the new --base")
 	}
 	if writing {
-		return baselineFailure(1, "baseline request failed; result is indeterminate. Inspect baseline state before retrying.")
+		return projectRequestError(err, "Check the baseline history and current state")
 	}
-	return baselineFailure(1, "baseline read failed; check project reference, connection and access")
+	return projectRequestError(err, "")
+}
+
+// A nonempty readback identifies a write whose response may have been lost.
+// Preserve the engineering exit codes without exposing the raw response body.
+func projectRequestError(err error, readback string) error {
+	var e *cli.HTTPError
+	detail := ""
+	if errors.As(err, &e) {
+		detail = fmt.Sprintf(" (HTTP %d", e.StatusCode)
+		if code := cli.ServerErrorCode(err); code != "" {
+			detail += ", " + code
+		}
+		detail += ")"
+	}
+	if e == nil || e.StatusCode >= 500 {
+		if readback != "" {
+			return baselineFailure(1, "write outcome unknown%s. Do not repeat the write. %s", detail, readback)
+		}
+		return baselineFailure(1, "read failed%s. Check the connection and retry the read", detail)
+	}
+	exit, hint := 1, "Check the request before retrying"
+	switch e.StatusCode {
+	case 401:
+		safe := *e
+		safe.Body = ""
+		return baselineFailure(1, "%s", cli.FormatError(&safe, false))
+	case 403:
+		hint = "Access denied. Check the workspace and caller's authority before retrying"
+	case 404:
+		exit, hint = 2, "Check the target ID and visibility in this workspace"
+	case 409:
+		hint = "Read the current state and reconcile changes before retrying"
+	case 400, 422:
+		exit, hint = 2, "Correct the arguments using --help before retrying"
+	}
+	return baselineFailure(exit, "request rejected%s. %s", detail, hint)
 }
 
 func baselineReadContent(path string) (string, error) {

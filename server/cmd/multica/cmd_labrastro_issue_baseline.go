@@ -52,9 +52,20 @@ type issueBaselineCLIItem struct {
 
 func newIssueBaselineCmd() *cobra.Command {
 	root := &cobra.Command{Use: "baseline", Short: "Bind issues to project baseline clauses"}
-	for _, action := range []string{"list", "bind", "unbind"} {
-		c := &cobra.Command{Use: action + " <issue-id>", Args: cobra.ExactArgs(1), RunE: runIssueBaseline}
+	for _, sub := range []struct{ name, short string }{
+		{"list", "Read clause bindings, target versions and Wiki revision sources"},
+		{"bind", "Link an issue to a clause it follows, changes or verifies"},
+		{"unbind", "Remove one matching clause binding from an issue"},
+	} {
+		action := sub.name
+		c := &cobra.Command{Short: sub.short, Use: action + " <issue-id>", Args: cobra.ExactArgs(1), RunE: runIssueBaseline}
 		c.Flags().String("output", "text", "Output format: text, table or json")
+		if action == "bind" {
+			c.Long = `Bind an issue to a clause. For changes, identify the original basis and
+the intended target. Use project baseline clause list to check versions first.
+After a write or lost response, check issue baseline list before retrying.`
+			c.Example = "  multica issue baseline bind ISSUE --clause BR-4 --relation changes --basis-version v2 --target-version v3"
+		}
 		if action != "list" {
 			c.Flags().String("project", "", "Target project ID (defaults to the issue project)")
 			c.Flags().String("clause", "", "Target clause key or UUID")

@@ -36,6 +36,10 @@ func newWikiAgentCmd() *cobra.Command {
 		return c
 	}
 	get := add("get", "Show binding, permissions, check progress and cited answers")
+	get.Long = `Read the current binding, permissions and progress. Use --decision-input in
+the original chat to look up a settings receipt. A missing receipt can also
+mean the chat is no longer visible. Do not infer that the write failed.`
+	get.Example = "  multica project wiki-agent get PROJECT --decision-input MESSAGE_ID --output json"
 	get.Flags().String("before", "", "Read turns before this input UUID")
 	get.Flags().Int64("permission-revision", 0, "Show the recorded permission change at this revision")
 	get.Flags().String("decision-input", "", "Show the settings receipt for a message in the original chat")
@@ -50,7 +54,11 @@ for each project. If can_manage, use its current_input_id and binding_epoch
 in one patch per project and message. Use --if-unbound for vacancies only.
 Check the result and read back with get. On conflict review what changed before
 acting. Replacing a maintainer clears the old scope and disables checks unless
-explicitly set. This command does not grant decision or execution rights.`
+explicitly set. This command does not grant decision or execution rights.
+If the response is lost, use get --decision-input with the original message
+before retrying. If a required flag is unknown, stop and report the need for
+a coordinated CLI and daemon upgrade. Keep the authorization and concurrency flags.`
+	settings.Example = "  multica project wiki-agent set PROJECT --decision-input MESSAGE_ID --binding-epoch 0 --if-unbound --agent NAME"
 	set := settings.Flags()
 	set.String("decision-input", "", "Chat message UUID from get (required for chat tasks)")
 	set.Int64("binding-epoch", 0, "Expected binding epoch from get, including zero for first assignment")
@@ -80,6 +88,17 @@ func runWikiAgent(cmd *cobra.Command, args []string) error {
 	if mustString(cmd, "output") != "json" {
 		return baselineFailure(2, "use --output json")
 	}
+	var input string
+	if cmd.Flags().Changed("decision-input") {
+		id, err := uuid.Parse(mustString(cmd, "decision-input"))
+		if err != nil {
+			return baselineFailure(2, "--decision-input requires a message UUID")
+		}
+		input = id.String()
+		if cmd.Name() == "set" && !cmd.Flags().Changed("binding-epoch") {
+			return baselineFailure(2, "pass --binding-epoch from project wiki-agent get with --decision-input")
+		}
+	}
 	client, err := newAPIClient(cmd)
 	if err != nil {
 		return err
@@ -103,6 +122,11 @@ func runWikiAgent(cmd *cobra.Command, args []string) error {
 		}
 	}
 	var out json.RawMessage
+	var settings struct {
+		Epoch  *int64 `json:"binding_epoch"`
+		Result string `json:"result"`
+		Input  string `json:"decision_input_id"`
+	}
 	switch cmd.Name() {
 	case "get":
 		if flags.Changed("before") {
@@ -116,14 +140,18 @@ func runWikiAgent(cmd *cobra.Command, args []string) error {
 			rev, _ := flags.GetInt64("permission-revision")
 			path += "?permission_revision=" + strconv.FormatInt(rev, 10)
 		}
-		if flags.Changed("decision-input") {
-			input, err := uuid.Parse(mustString(cmd, "decision-input"))
-			if err != nil {
-				return baselineFailure(2, "--decision-input requires a message UUID")
-			}
-			path += "?decision_input_id=" + input.String()
+		if input != "" {
+			path += "?decision_input_id=" + input
 		}
 		err = client.GetJSON(ctx, path, &out)
+		if input != "" {
+			if err != nil {
+				return baselineFailure(1, "%s. Check access to the original chat before drawing conclusions about the write", projectRequestError(err, ""))
+			}
+			if json.Unmarshal(out, &settings) != nil || settings.Input != input || settings.Result == "" {
+				return baselineFailure(1, "no matching settings receipt. Check server support for --decision-input before retrying")
+			}
+		}
 	case "permissions":
 		err = client.PostJSON(ctx, path+"/permissions", body, &out)
 	case "set":
@@ -153,8 +181,8 @@ func runWikiAgent(cmd *cobra.Command, args []string) error {
 		if len(body) == 0 {
 			return baselineFailure(2, "provide a binding, fact scope or check-in setting")
 		}
-		if flags.Changed("decision-input") {
-			body["decision_input_id"] = mustString(cmd, "decision-input")
+		if input != "" {
+			body["decision_input_id"] = input
 		}
 		if flags.Changed("binding-epoch") {
 			body["binding_epoch"], _ = flags.GetInt64("binding-epoch")
@@ -165,7 +193,16 @@ func runWikiAgent(cmd *cobra.Command, args []string) error {
 			}
 			body["if_unbound"] = true
 		}
-		err = client.PatchJSON(ctx, path, body, &out)
+		lookup := "Run project wiki-agent get " + project.ID
+		if input != "" {
+			lookup += " --decision-input " + input + " --output json in the original chat"
+		}
+		if err := client.PatchJSON(ctx, path, body, &out); err != nil {
+			return projectRequestError(err, lookup)
+		}
+		if json.Unmarshal(out, &settings) != nil || settings.Epoch == nil || input != "" && settings.Result == "" {
+			return baselineFailure(1, "write outcome unknown. Do not repeat the write. %s", lookup)
+		}
 	case "ask":
 		body["question"] = strings.TrimSpace(mustString(cmd, "question"))
 		if body["question"] == "" {
@@ -197,7 +234,10 @@ func runWikiAgent(cmd *cobra.Command, args []string) error {
 		err = client.PostJSON(ctx, path+"/proposals/"+proposal.String()+"/decide", body, &out)
 	}
 	if err != nil {
-		return baselineRequestError(err, len(body) > 0)
+		if len(body) > 0 {
+			return projectRequestError(err, "Check project wiki-agent get and the relevant proposal or permission history")
+		}
+		return projectRequestError(err, "")
 	}
 	return cli.PrintJSON(cmd.OutOrStdout(), out)
 }

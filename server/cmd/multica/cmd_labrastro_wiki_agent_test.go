@@ -4,12 +4,17 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strings"
 	"testing"
 )
 
 func TestWikiAgentCommands(t *testing.T) {
 	_, calls := serveBaseline(t, func(w http.ResponseWriter, r *http.Request, _ map[string]any) {
-		fmt.Fprint(w, `{"id":"accepted"}`)
+		if input := r.URL.Query().Get("decision_input_id"); input != "" {
+			fmt.Fprintf(w, `{"decision_input_id":"%s","binding_epoch":1,"result":"applied"}`, input)
+			return
+		}
+		fmt.Fprint(w, `{"binding_epoch":1,"result":"applied"}`)
 	})
 	run := func(command string, args ...string) {
 		t.Helper()
@@ -51,5 +56,33 @@ func TestWikiAgentCommands(t *testing.T) {
 	}
 	if v, ok := got[1].Body["wiki_agent_id"]; !ok || v != nil {
 		t.Fatal(got[1])
+	}
+}
+
+func TestWikiSettingsRecovery(t *testing.T) {
+	_, calls := serveBaseline(t, func(w http.ResponseWriter, r *http.Request, _ map[string]any) {
+		if r.Method == http.MethodPatch {
+			w.WriteHeader(503)
+			return
+		}
+		// An older server can ignore the receipt selector and return current settings.
+		fmt.Fprint(w, `{"binding_epoch":4,"current_input_id":"new"}`)
+	})
+	run := func(action string, flags ...string) error {
+		cmd := newWikiAgentCmd()
+		cmd.SetOut(io.Discard)
+		cmd.SetErr(io.Discard)
+		cmd.SetArgs(append([]string{action, baselineTestProject, "--decision-input", baselineTestIssueID}, flags...))
+		return cmd.Execute()
+	}
+	if err := run("set", "--clear"); err == nil || len(calls()) != 0 {
+		t.Fatal("missing epoch reached server", err, calls())
+	}
+	err := run("set", "--clear", "--binding-epoch", "3")
+	if err == nil || !strings.Contains(err.Error(), "wiki-agent get "+baselineTestProject+" --decision-input "+baselineTestIssueID) || len(calls()) != 1 {
+		t.Fatal("expected the original receipt lookup and no retry", err, calls())
+	}
+	if err := run("get"); err == nil || !strings.Contains(err.Error(), "receipt") {
+		t.Fatal("accepted current settings as a receipt", err)
 	}
 }

@@ -34,6 +34,11 @@ func newIssueVerdictCmd() *cobra.Command {
 		f.String("base-sha", "", "Expected linked PR base")
 		if action == "record" {
 			c.Short = "Record a review or QA verdict for the reviewed patch and contract"
+			c.Long = `Append your review or QA decision for a linked PR. Before reviewing, run
+issue verdict list --output json. Pin the reviewed head, base and contract digest
+(pass --contract-snapshot-sha256="" for an empty digest). If they change, review
+the affected scope again. On a lost response, check list before any retry.`
+			c.Example = "  multica issue verdict record ISSUE --pr 12 --stage primary_review --verdict approved --head-sha HEAD --base-sha BASE --contract-snapshot-sha256 DIGEST --patch-file reviewed.diff --output json"
 			f.String("contract-snapshot-sha256", "", "Expected contract_snapshot_sha256 from verdict list (empty for no bindings)")
 			f.String("stage", "", "admission, primary_review, re_review or qa")
 			f.String("verdict", "", "approved, changes_requested, exempted or blocked")
@@ -52,6 +57,10 @@ func newIssueVerdictCmd() *cobra.Command {
 			c.MarkFlagsOneRequired("reviewed-path", "patch-file")
 		} else {
 			c.Short = "Read verdict history, current validity and incremental recheck paths"
+			c.Long = `Read current PR comparisons, contract digest and verdict history as JSON
+with --output json. Check latest, validity, signer and evidence. For an incremental
+review, supply the previous verdict ID and the delta to the current comparison.`
+			c.Example = "  multica issue verdict list ISSUE --since VERDICT_ID --patch-file delta.diff --head-sha HEAD --base-sha BASE --output json"
 			f.String("since", "", "Verdict UUID the supplied incremental diff starts from")
 			f.String("patch-file", "", "Unified diff between the reviewed and current patches (only paths are sent)")
 			c.MarkFlagsRequiredTogether("since", "patch-file", "head-sha", "base-sha")
@@ -347,7 +356,7 @@ func printIssueVerdicts(w io.Writer, items []verdictItem, restricted int) error 
 		}
 		printReviewEvidence(out, "  ", v.SourceMismatch, v.Evidence)
 		if v.ScopeIncomplete {
-			fmt.Fprintln(out, "  Partial scope. Supply the patch delta with --since and --patch-file.")
+			fmt.Fprintln(out, "  Partial scope. Supply --since, --patch-file, --head-sha and --base-sha.")
 		}
 		for _, file := range v.IncrementalRecheckPaths {
 			fmt.Fprintln(out, "  recheck", file)

@@ -18,8 +18,14 @@ const approvalScopeHelp = "JSON scope: bound_issues (issue_ids for eligibility, 
 
 func newClauseCmd() *cobra.Command {
 	root := &cobra.Command{Use: "clause", Short: "Inspect and approve Wiki clause versions"}
-	for _, action := range []string{"list", "get", "approve-pending", "activate"} {
-		c := &cobra.Command{Use: action + " <project-id>", Args: cobra.ExactArgs(1), PreRunE: validateTextOutput, RunE: runClause}
+	for _, sub := range []struct{ name, short string }{
+		{"list", "Find clauses by page, kind or version state"},
+		{"get", "Read one clause and its versions"},
+		{"approve-pending", "Approve a version for a limited scope pending activation"},
+		{"activate", "Make an approved pending version effective"},
+	} {
+		action := sub.name
+		c := &cobra.Command{Short: sub.short, Use: action + " <project-id>", Args: cobra.ExactArgs(1), PreRunE: validateTextOutput, RunE: runClause}
 		c.Flags().String("output", "text", "text or json")
 		if action == "list" {
 			for _, key := range []string{"page", "kind", "state"} {
@@ -38,7 +44,11 @@ func newClauseCmd() *cobra.Command {
 			addWikiDecisionFlags(c)
 		}
 		if action == "approve-pending" {
+			c.Long = `Approve a version for the specified scope while the current version stays effective.
+Read the clause first. To replace pending requirements, pass the pending version
+you reviewed with --replaces-pending-version. On conflict, read the clause again.`
 			c.Flags().String("scope", "", approvalScopeHelp)
+			_ = c.MarkFlagRequired("scope")
 			c.Flags().String("replaces-pending-version", "", "Current pending version UUID when deliberately replacing its requirements")
 			c.Flags().String("activation-rule", "manual_decider", "manual_decider or on_bound_issues_done")
 		}
