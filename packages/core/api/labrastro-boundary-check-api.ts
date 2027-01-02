@@ -24,6 +24,7 @@ export const boundaryStatus = z.enum([
 ]).catch("unknown");
 
 const comparison = z.object({
+  id: z.string().nullish(),
   status: boundaryStatus,
   boundary_scope: z.object({
     repository: z.string().optional(),

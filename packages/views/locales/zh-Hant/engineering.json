@@ -767,7 +767,7 @@
     "status": {
       "missing": "缺少輸入",
       "passed": "通過",
-      "passed_with_unknowns": "待確認",
+      "passed_with_unknowns": "覆蓋不完整",
       "violated": "違規",
       "unknown": "未知",
       "not_applicable": "無需架構檢查"
@@ -817,7 +817,7 @@
     "checking": "檢查中...",
     "missing": "缺項與補齊方式",
     "conflicts": "發現 {{total}} 項架構衝突",
-    "uncertain": "有 {{total}} 項待確認",
+    "uncertain": "覆蓋缺口 · {{total}}",
     "impact": "模組間有設計未允許的相依關係，修改一處可能影響另一處。建議確認引用後重新檢查。",
     "outdated": "架構報告已過期",
     "unverified": "尚無目前的架構檢查結果",
@@ -825,7 +825,20 @@
     "evidence": "查看證據",
     "report": "報告與檢查範圍",
     "versions": "版本與關聯",
-    "assignee": "目前指派給 {{name}}",
-    "question": "待決定"
+    "question": "待決定",
+    "unmapped": "{{total}} 個檔案缺少元件歸屬",
+    "partial": "檢查範圍內未發現違規，模型覆蓋不完整。",
+    "original": "交付時報告",
+    "latest": "最新報告",
+    "atMerge": "合併時",
+    "atCompletion": "結案時",
+    "allowed": "未攔截",
+    "restricted": "無權查看放行紀錄。",
+    "failed": "無法載入放行紀錄。",
+    "unconfirmed": "缺少本次操作採信的審閱或 QA 證據。",
+    "noRecord": "找不到與此版本相符的放行紀錄。",
+    "audit": "放行依據",
+    "attested": "已採信測試確認",
+    "history": "歷史意見"
   }
 }

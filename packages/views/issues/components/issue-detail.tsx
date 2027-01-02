@@ -167,7 +167,7 @@ import { ThreadMinimap, ThreadOutlineButton, type ThreadMinimapThread } from "./
 import { collectThreadParticipants, deriveThreadResolution } from "./thread-utils";
 import { IssueAgentHeaderChip } from "./issue-agent-header-chip";
 import { tipAnchorScopeFromIssues } from "../../you-should-know/anchors/tip-anchor-scope";
-import { IssueBaselineRefsSection } from "./labrastro-issue-baseline-refs";
+import { currentHandoff, IssueBaselineRefsSection } from "./labrastro-issue-baseline-refs";
 import { YouShouldKnowArchiveSection } from "../../you-should-know/archive/archive-section";
 import { commentTimeLookup } from "../../you-should-know/archive/comment-time-lookup";
 import { IssuePresenceHeaderChip } from "./issue-presence-header-chip";
@@ -4075,7 +4075,8 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
     overrideTop: restoredScrollTop,
   });
 
-  const issueClosed = !!issue && ["done", "closed"].includes(resolveStatusCategory(issue.status));
+  const issueCategory = issue ? resolveStatusCategory(issue.status) : "unstarted";
+  const issueClosed = issueCategory === "done" || issueCategory === "closed";
   const sidebarAddables = useIssueSidebarAddables({
     issueId: id,
     closed: issueClosed,
@@ -4411,17 +4412,19 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
     metadata: <MetadataSection metadata={issue.metadata ?? {}} />,
   };
 
+  const timelineCurrent = !timelineLoading && !timelineFetching && !timelineError;
+  const handoff = !issueClosed && timelineCurrent && currentHandoff(issue, normalizedTimeline);
   // Recheck access and close stale binding editors after a transfer or completion.
   const baselineRefs = (
     <IssueBaselineRefsSection
-      key={`${id}:${issue.project_id}:${issueClosed}`}
+      key={`${id}:${issue.project_id}:${issueCategory}`}
       projectId={issue.project_id}
       issueId={id}
       variant={variant}
-      closed={issueClosed}
+      category={issueCategory}
       status={issue.status}
-      assignee={issue.assignee_type && issue.assignee_id ? getActorName(issue.assignee_type, issue.assignee_id) : undefined}
-      question={openQuestions[0]}
+      handoff={handoff ? `${resolveStatusLabel(issue.status)} · ${t(($) => $.workflows.timeline.handed_to)} ${getActorName(handoff.type, handoff.id)}` : undefined}
+      question={timelineCurrent ? openQuestions[0] : undefined}
       onQuestion={handleJumpToOpenQuestion}
     />
   );

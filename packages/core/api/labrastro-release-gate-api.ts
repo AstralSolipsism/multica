@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { ApiClient } from "./client";
 import { testPatchSchema } from "./labrastro-verdict-api";
+import { boundaryStatus } from "./labrastro-boundary-check-api";
 import { ApiError, errorCode } from "./errors";
 import { clientFetch, parseConfirmedWrite, parseRequiredResponse } from "./labrastro-api-helpers";
 
@@ -23,6 +24,17 @@ const decision = z.object({
   platform_merge_boundary_notice: z.string(),
 });
 export type ReleaseCheck = z.infer<typeof decision>;
+const history = z.array(decision.omit({ platform_merge_boundary_notice: true }).extend({
+  operation: z.string(),
+  created_at: z.string(),
+  pull_request_id: z.string().nullable(),
+  head_sha: z.string(),
+  base_sha: z.string(),
+  patches: z.array(testPatchSchema.extend({
+    check_id: z.string().optional(),
+    boundary_status: z.union([z.literal("stale_patch"), boundaryStatus]).optional(),
+  })).default([]),
+}));
 export type ReleaseTarget = { target_status: string } |
   { pull_request_id: string; expected_head_sha: string; expected_base_sha: string };
 
@@ -37,6 +49,12 @@ export const labrastroReleaseGateApi = {
     if (!update) return parseRequiredResponse<ReleasePolicy>(raw, policy, `GET ${endpoint}`);
     return parseConfirmedWrite(raw, policy, `PATCH ${endpoint}`, (saved) =>
       (Object.keys(update) as (keyof ReleasePolicy)[]).every(key => saved[key] === update[key]));
+  },
+
+  async getIssueReleaseHistory(this: ApiClient, wsId: string, issueId: string) {
+    const endpoint = `/api/issues/${encodeURIComponent(issueId)}/release-check?history=true`;
+    const raw = await clientFetch<unknown>(this, endpoint, { headers: headers(wsId), cache: "no-store" });
+    return parseRequiredResponse<z.infer<typeof history>>(raw, history, `GET ${endpoint}`);
   },
 
   async checkIssueRelease(this: ApiClient, wsId: string, issueId: string, target: ReleaseTarget, preview = false) {

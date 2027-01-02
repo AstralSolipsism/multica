@@ -767,7 +767,7 @@
     "status": {
       "missing": "Missing input",
       "passed": "Passed",
-      "passed_with_unknowns": "Needs review",
+      "passed_with_unknowns": "Incomplete coverage",
       "violated": "Violation",
       "unknown": "Unknown",
       "not_applicable": "No architecture check needed"
@@ -817,7 +817,7 @@
     "checking": "Checking...",
     "missing": "Missing items and next steps",
     "conflicts": "Architecture conflicts · {{total}}",
-    "uncertain": "Needs verification · {{total}}",
+    "uncertain": "Coverage gaps · {{total}}",
     "impact": "One component depends on another outside the design. Changes could affect both. Check the dependency and rerun the analysis.",
     "outdated": "Outdated architecture report",
     "unverified": "No current architecture result",
@@ -825,7 +825,20 @@
     "evidence": "View evidence",
     "report": "Report and scope",
     "versions": "Versions and binding",
-    "assignee": "Assigned to {{name}}",
-    "question": "Decision pending"
+    "question": "Decision pending",
+    "unmapped": "Files without a component mapping · {{total}}",
+    "partial": "No violations found in the checked scope. Coverage is incomplete.",
+    "original": "Delivery report",
+    "latest": "Latest report",
+    "atMerge": "At merge",
+    "atCompletion": "At completion",
+    "allowed": "Allowed",
+    "restricted": "No access to release history.",
+    "failed": "Couldn’t load release history.",
+    "unconfirmed": "No confirmed review or QA evidence for this action.",
+    "noRecord": "No matching release record for this version.",
+    "audit": "Release evidence",
+    "attested": "Test confirmation accepted",
+    "history": "Past decisions"
   }
 }
