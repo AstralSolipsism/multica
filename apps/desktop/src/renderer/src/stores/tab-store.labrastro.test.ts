@@ -7,9 +7,10 @@ beforeEach(() => {
 });
 
 describe("useTabStore actions", () => {
-  it("openTab updates an existing engineering tab to the requested wiki page", () => {
-    const first = "/acme/projects/p1/engineering?page=rev-1";
-    const second = "/acme/projects/p1/engineering?page=rev-2";
+  it.each([
+    ["/acme/projects/p1/engineering?page=rev-1", "/acme/projects/p1/engineering?page=rev-2"],
+    ["/acme/projects/p1?tab=wiki&check_input=one", "/acme/projects/p1?tab=wiki&check_input=two"],
+  ])("openTab updates an existing tab from %s to the requested Wiki record", (first, second) => {
     const store = useTabStore.getState();
     store.switchWorkspace("acme", first);
     const tabId = getActiveTab(useTabStore.getState())!.id;

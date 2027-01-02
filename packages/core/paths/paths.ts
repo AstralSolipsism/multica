@@ -63,6 +63,7 @@ export interface ProjectDetailTarget {
   page?: string;
   section?: string;
   thread?: string;
+  checkInput?: string;
   history?: boolean;
   rev?: number;
   focus?: string;
@@ -92,6 +93,7 @@ function workspaceScoped(slug: string) {
       if (target.page !== undefined) query.set("page", target.page);
       if (target.section !== undefined) query.set("section", target.section);
       if (target.thread !== undefined) query.set("thread", target.thread);
+      if (target.checkInput) query.set("check_input", target.checkInput);
       if (target.history) query.set("history", "1");
       if (target.rev !== undefined) query.set("rev", String(target.rev));
       if (target.focus !== undefined) query.set("focus", target.focus);

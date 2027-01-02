@@ -2903,6 +2903,10 @@ export const TaskUsageResponseSchema = z.object({
 }).loose();
 
 export const AgentTaskSchema = z.object({
+  wiki_check: z.object({
+    project_id: z.string().min(1), title: z.string(), input_id: z.string().min(1),
+    reasons: z.array(z.string()).catch([]),
+  }).optional().catch(undefined),
   wakeup_id: z.string().optional().catch(undefined),
   cancelled_by_comment_change: z.boolean().optional().catch(undefined),
   reassigned_to_task_id: z.string().optional().catch(undefined),

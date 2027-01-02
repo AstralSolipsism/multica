@@ -653,6 +653,16 @@
     "saved": "{{page}}#{{section}} 승인 완료. 해당 페이지의 조항 버전에서 결과를 확인하세요.",
     "unavailable": "적용 정보를 불러올 수 없습니다"
   },
+  "wikiActivity": {
+    "title": "Wiki 자동 조사",
+    "revision": "설계 변경",
+    "link": "잘못된 참조",
+    "delivery": "연결된 결과물",
+    "history": "이전 결과물 검토",
+    "unknown": "트리거 정보 없음",
+    "open": "조사 보기",
+    "unavailable": "이 조사를 볼 수 없습니다. 프로젝트 권한 및 현재 관리자를 확인하세요."
+  },
   "wikiAgent": {
     "name": "위키 에이전트",
     "title": "위키 에이전트에 질문",

@@ -7,10 +7,13 @@ export type { WikiAgent, WikiTurn, WikiProposal, WikiDecision, WikiSettings } fr
 export const wikiAgentKey = (wsId: string, projectId: string) =>
   [...engineeringProjectKeys.wikiRoot(wsId, projectId), "agent"] as const;
 
-export function wikiAgentOptions(wsId: string, projectId: string) {
+export function wikiAgentOptions(wsId: string, projectId: string, checkInput?: string) {
+  const key = wikiAgentKey(wsId, projectId);
   return queryOptions({
-    queryKey: wikiAgentKey(wsId, projectId),
-    queryFn: ({ signal }) => api.getWikiAgent(wsId, projectId, signal),
+    queryKey: checkInput ? [...key, "check", checkInput] : key,
+    queryFn: ({ signal }) => checkInput
+      ? api.getWikiAgent(wsId, projectId, signal, { checkInput })
+      : api.getWikiAgent(wsId, projectId, signal),
     retry: false, gcTime: 0,
     refetchInterval: (q) => q.state.data?.turns.some((t) =>
       !["completed", "failed", "cancelled"].includes(t.status)) ? 2000 : 15000,

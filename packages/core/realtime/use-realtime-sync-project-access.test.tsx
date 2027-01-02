@@ -9,6 +9,8 @@ import { ApiError, setApiInstance } from "../api";
 import type { ApiClient } from "../api/client";
 import type { WSClient } from "../api/ws-client";
 import { useRecentContextStore } from "../chat/recent-context-store";
+import { agentTaskSnapshotKeys, agentTasksKeys } from "../agents/queries";
+import { wikiAgentKey } from "../projects/wiki-agent-queries";
 import { issueKeys } from "../issues/queries";
 import { projectDetailOptions, projectKeys } from "../projects/queries";
 import { createQueryClient } from "../query-client";
@@ -137,4 +139,12 @@ it("closes an open project page without going back through its loading state", a
   expect(states).toEqual(["open", "not found"]);
   expect(getProject).toHaveBeenCalledTimes(1);
   page.unmount();
+});
+
+it("forgets cached project check sources and answers immediately on revocation", () => {
+  const keys = [agentTaskSnapshotKeys.list("ws-1"), [...agentTasksKeys.detail("ws-1", "agent"), "pages"],
+    [...wikiAgentKey("ws-1", "p1"), "check", "input"]];
+  for (const key of keys) qc.setQueryData(key, { title: "Secret" });
+  act(revoke);
+  for (const key of keys) expect(qc.getQueryData(key)).toBeUndefined();
 });

@@ -653,6 +653,16 @@
     "saved": "已批准 {{page}}#{{section}}。可在该页的\"条款版本\"中查看结果。",
     "unavailable": "无法读取条款生效信息"
   },
+  "wikiActivity": {
+    "title": "Wiki 自动调查",
+    "revision": "设计变更",
+    "link": "引用失效",
+    "delivery": "关联交付",
+    "history": "历史交付回查",
+    "unknown": "暂无触发原因",
+    "open": "查看调查",
+    "unavailable": "无法查看这次调查。请核对项目权限和当前维护者。"
+  },
   "wikiAgent": {
     "name": "Wiki 智能体",
     "title": "咨询 Wiki 智能体",
