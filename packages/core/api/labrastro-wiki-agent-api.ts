@@ -34,7 +34,9 @@ export type WikiDecision = (
   | { decision: "rejected" | "effective" }
   | ({ decision: "approved_pending" } & ClauseApproval)
 ) & { replaces_pending_version_id?: string };
-export type WikiSettings = Pick<WikiAgent, "wiki_agent_id" | "fact_sync_scope" | "checkin_enabled" | "checkin_interval_seconds">;
+export type WikiSettings = Pick<WikiAgent, "binding_epoch"> & Partial<
+  Pick<WikiAgent, "wiki_agent_id" | "fact_sync_scope" | "checkin_enabled" | "checkin_interval_seconds">
+>;
 
 function endpoint(projectId: string) {
   return `/api/projects/${encodeURIComponent(projectId)}/wiki-agent`;
