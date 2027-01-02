@@ -15,15 +15,20 @@ func newIntentChecksCmd() *cobra.Command {
 	root.PersistentFlags().String("output", "json", "Output format (json)")
 	for _, action := range []string{"request", "list", "get"} {
 		cmd := &cobra.Command{Use: action + " <project-id>", Args: cobra.ExactArgs(1), RunE: runIntentCheck}
-		if action == "request" {
+		switch action {
+		case "request":
+			cmd.Short = "Submit a scoped verification request from a Wiki Agent turn"
+			cmd.Long = `Submit a verification request. Check its phase with intent-check get.
+A queued request does not prove the checks passed. If the response is lost,
+look up the request with intent-check list before submitting again.`
 			cmd.Flags().String("file", "", "JSON request")
 			_ = cmd.MarkFlagRequired("file")
-		}
-		if action == "get" {
+		case "get":
+			cmd.Short = "Read a verification receipt, its phase and results"
 			cmd.Flags().String("check", "", "Check UUID")
 			_ = cmd.MarkFlagRequired("check")
-		}
-		if action == "list" {
+		case "list":
+			cmd.Short = "Find recorded verification requests by clause, issue or task"
 			for _, name := range []string{"clause", "issue", "task", "cursor"} {
 				cmd.Flags().String(name, "", "Filter or cursor UUID")
 			}

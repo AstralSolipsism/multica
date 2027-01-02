@@ -142,3 +142,65 @@ func TestReleaseCheckCLI(t *testing.T) {
 		t.Fatal(out.String(), err)
 	}
 }
+
+func TestReleaseCheckPreview(t *testing.T) {
+	_, calls := serveBaseline(t, func(w http.ResponseWriter, r *http.Request, _ map[string]any) {
+		if r.Method != http.MethodGet {
+			t.Error("preview wrote", r.Method, r.URL)
+		}
+		switch r.URL.Path {
+		case "/api/issues/" + baselineTestIssueID + "/verdicts":
+			fmt.Fprintf(w, `{"patches":[{"number":12,"pull_request_id":"%s","head_sha":"head","base_sha":"base"},{"number":13,"pull_request_id":"%s","head_sha":"head"}]}`, baselineTestPageID, baselineTestRevisionID)
+		case "/api/issues/" + baselineTestIssueID + "/release-check":
+			if r.URL.Query().Get("target_status") == "qa" {
+				fmt.Fprint(w, `{"allowed":true,"release_gate_mode":"observe"}`)
+				return
+			}
+			w.WriteHeader(409)
+			fmt.Fprint(w, `{"code":"release_gate_blocked","allowed":false,"missing_items":[{"code":"qa_missing"}]}`)
+		default:
+			t.Error(r.URL)
+		}
+	})
+	run := func(args ...string) (string, error) {
+		var out bytes.Buffer
+		cmd := newReleaseCheckCmd()
+		cmd.SilenceErrors, cmd.SilenceUsage = true, true
+		cmd.SetOut(&out)
+		cmd.SetArgs(append([]string{baselineTestIssueID, "--preview", "--output", "json"}, args...))
+		err := cmd.Execute()
+		return out.String(), err
+	}
+	if _, err := run("--history"); err == nil || len(calls()) != 0 {
+		t.Fatal("preview accepted history", err, calls())
+	}
+	if out, err := run("--target-status", "qa"); err != nil || baselineJSON(t, out)["allowed"] != true {
+		t.Fatal(out, err)
+	}
+	if out, err := run("--pr", "12"); err == nil || baselineJSON(t, out)["allowed"] != false || !strings.Contains(out, "qa_missing") {
+		t.Fatal(out, err)
+	}
+	got := calls()
+	if len(got) != 3 || len(got[0].Query) != 1 || got[0].Query.Get("target_status") != "qa" {
+		t.Fatal(got)
+	}
+	q := got[2].Query
+	if len(q) != 3 || q.Get("pull_request_id") != baselineTestPageID || q.Get("expected_head_sha") != "head" || q.Get("expected_base_sha") != "base" {
+		t.Fatal(q)
+	}
+	if _, err := run("--pr", "13"); err == nil || len(calls()) != 4 || calls()[3].Path != "/api/issues/"+baselineTestIssueID+"/verdicts" {
+		t.Fatal("previewed an incomplete comparison", err, calls())
+	}
+}
+
+func TestReleaseCheckUnknownOutcome(t *testing.T) {
+	_, calls := serveBaseline(t, func(w http.ResponseWriter, r *http.Request, _ map[string]any) {
+		fmt.Fprint(w, `{}`)
+	})
+	cmd := newReleaseCheckCmd()
+	cmd.SilenceUsage, cmd.SilenceErrors = true, true
+	cmd.SetArgs([]string{baselineTestIssueID})
+	if err := cmd.Execute(); err == nil || !strings.Contains(err.Error(), "--history") || len(calls()) != 1 || calls()[0].Method != "POST" {
+		t.Fatal(err, calls())
+	}
+}

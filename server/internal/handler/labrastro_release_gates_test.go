@@ -32,9 +32,10 @@ func TestReleaseReadOnlyPreview(t *testing.T) {
 	preview("target_status=done").Want(200)
 	preview("pull_request_id=" + pr + "&expected_head_sha=" + strings.Repeat("a", 40) + "&expected_base_sha=" + strings.Repeat("b", 40)).Want(200)
 	if dbfx.Count(t, "SELECT count(*) FROM project_engineering_release_audit WHERE issue_id=$1", id) != 0 ||
+		dbfx.Count(t, "SELECT count(*) FROM agent_task_queue WHERE issue_id=$1", id) != 0 ||
 		dbfx.Count(t, "SELECT count(*) FROM issue WHERE id=$1 AND status='in_progress' AND assignee_id IS NULL", id) != 1 ||
 		dbfx.Count(t, "SELECT count(*) FROM github_pull_request WHERE id=$1 AND state='open'", pr) != 1 {
-		t.Fatal("preview recorded, advanced, reassigned or merged")
+		t.Fatal("preview recorded, scheduled, advanced, reassigned or merged")
 	}
 	f.setRelease("enforce")
 	wantBaselineWikiCode(t, updateIssueForTest(t, id, map[string]any{"status": "done"}), 409, "release_gate_blocked")

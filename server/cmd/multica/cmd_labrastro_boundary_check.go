@@ -30,13 +30,17 @@ func newBoundaryCheckCmd() *cobra.Command {
 		c.Flags().String("head-sha", "", "Patch head commit")
 		c.Flags().String("worktree", "", "Repository root at or below the current directory (use its HEAD)")
 		c.Flags().String("output", "text", "Output format: text or json")
+		c.Short = "Read the boundary report, coverage gaps and candidate clause bindings"
 		if action == "run" {
+			c.Short = "Check a patch against the Wiki model and save the boundary report"
+			c.Example = "  multica issue boundary-check run ISSUE --pr 12 --worktree . --base-sha BASE"
 			c.Flags().String("base-sha", "", "Comparison commit (required with --pr and --worktree)")
 			c.Flags().String("patch-file", "", "Unified diff file")
 			c.Flags().String("changed-files", "", "JSON array of changed files with source or native import results")
 			c.MarkFlagsMutuallyExclusive("worktree", "patch-file")
 			c.MarkFlagsMutuallyExclusive("worktree", "changed-files")
 			c.Long = `Check an existing patch, a local worktree, or a native analyzer's JSON.
+This saves a report. Read it with issue boundary-check get before rerunning.
 --worktree sends changed paths, Go and .csproj sources and diffs, supporting go.mod
 files, the repository's go.work, and declared tests in affected Go packages.
 Use --base-sha to include committed changes. With --pr it compares the merge base

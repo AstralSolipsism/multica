@@ -1,6 +1,6 @@
 ---
 name: multica-platform
-description: "Use for Labrastro actions the brief does not fully cover: issue/PR contracts, sub-issues, batch changes, saved views, comment charts/files, mentions, inbox, docs, agents, squads, autopilots, projects, runtimes, local environments, connected apps, skill import, themes. Not for product code you edit."
+description: "Use for Labrastro tasks involving issue/PR contracts, sub-issues, batch changes, saved views, comment charts/files, mentions, inbox, docs, agents, squads, autopilots, projects, Wiki, release checks, runtimes, local environments, connected apps, skill import, themes. Excludes product code edits."
 user-invocable: false
 allowed-tools: Bash(multica *), Bash(git *), Bash(gh *)
 ---
@@ -19,7 +19,7 @@ Read the invariants below, then open the reference(s) your task actually needs
 
 | Open | When the task is about |
 |---|---|
-| `references/pull-requests.md` | Labrastro PR merge status and joined wakeup capability |
+| `references/pull-requests.md` | PR boundary checks, review and QA verdicts, release preview and history, merge status and joined wakeups |
 | `references/issues.md` | Issues and PRs: PR linking, code handoff, linked PR state, saved views, custom properties, status side effects, who else is running, wakeups (events, conditions, timers, check-ins), charts vs attached files in a comment |
 | `references/batch-changes.md` | Changing many issues at once (`issue batch update`, `issue delete <id>... --dry-run`): label and property operations, per-issue results, dry runs |
 | `references/dependencies.md` | Making one issue wait for another (`--blocked-by`, `--remove-blocked-by`), finding waiting work (`issue list --blocked`), blockers vs the `blocked` status |
@@ -31,7 +31,7 @@ Read the invariants below, then open the reference(s) your task actually needs
 | `references/agent-folders.md` | Agent folders (`multica agent folder`): reading the organization tree, creating, renaming, moving and deleting custom folders, placing agents and squad folders in them or back at the root |
 | `references/squads.md` | Squads: leader routing, roster, member briefs and handoff mode (`leader` / `direct`), recording leader activity, exporting `.squad` packages, and importing/reconstructing a squad from `.squad` / GitHub `SQUAD.md` blueprints |
 | `references/autopilots.md` | Autopilots: schedule / webhook / manual triggers, `create_issue` vs `run_only`, why one did not fire |
-| `references/project-baseline.md` | Project Engineering milestones (`M1..Mn`, issue bindings vs sub-issue `--stage`) and baseline Wiki: navigation, lossless reads, impact, lint, versioned writes, and page discussion replies |
+| `references/project-baseline.md` | Project Engineering milestones, issue clause bindings, Wiki Agent settings and receipts, baseline Wiki reads, impact, lint, versioned writes and discussions |
 | `references/projects.md` | Projects and their durable resources (`github_repo`, `local_directory`, worktree mode); project workflows — status columns, handoffs, a `[Project workflow]` block in your prompt, reading or changing a workflow (`multica workflow`, `multica project workflow`); progress, activity and overview (`multica project progress` / `activity` / `overview`) |
 | `references/runtimes.md` | Runtimes, daemons, `repo checkout`, and the task CLI boundary |
 | `references/connected-apps.md` | Connected Apps: `multica_apps` MCP gateway, direct remote MCP servers, `multica app list` / `multica app feishu`, and requesting missing connections or scopes |

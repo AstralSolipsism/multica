@@ -331,6 +331,10 @@ func TestLabrastroEngineeringCLIHumanRequired(t *testing.T) {
 	if code != 1 || out != "" || !strings.Contains(stderr, "only human deciders can change the current milestone") || !strings.Contains(stderr, "task agents and human deciders can update the approach and replace or clear milestones") || strings.Contains(stderr, "SECRET_RESPONSE") || len(calls()) != 1 {
 		t.Fatalf("refusal=%d %s %s %+v", code, out, stderr, calls())
 	}
+	out, stderr, code = executeEngineering(t, "release-policy", "get", baselineTestProject, "--output", "json")
+	if code != 1 || out != "" || !strings.Contains(stderr, "HTTP 403") || strings.Contains(stderr, "milestone") || strings.Contains(stderr, "SECRET_RESPONSE") {
+		t.Fatalf("policy read=%d %s %s", code, out, stderr)
+	}
 }
 
 func TestLabrastroEngineeringCLISetHelpOmitsUnusedCurrentMilestoneDefault(t *testing.T) {

@@ -22,13 +22,33 @@ multica project engineering milestone clear <project-id> --issue <id-or-key> [--
 - **Issue milestone bindings**: workspace human members with project access and valid same-workspace `task_token` agents share equal read/write access to `milestone list|set|clear`, with `--issue` accepting UUIDs or issue keys. `list` takes an optional `--milestone` or single `--issue` filter. `set` and `clear` accept 1–100 `--issue` flags per call and require every issue to belong to `<project-id>` (`422 engineering_issue_project_mismatch` / exit `2` otherwise). Each issue binds to at most one positive milestone (`N >= 1`); `set` overwrites any prior binding. The Engineering board counts only explicitly bound issue nodes themselves.
 - **Milestones vs sub-issue stages**: `project engineering milestone` (`M1..Mn`) is project-level macro delivery grouping and a human review gate; it never blocks or enqueues tasks automatically. `multica issue create/update --stage <N>` (see `references/sub-issues.md`) applies only to sibling sub-issues under one `parent_issue_id`, driving automatic serial barriers (`via: stage`) and parent wakeups. The two mechanisms do not replace or bleed into each other.
 
+## Link an issue to its requirements
+
+Check the issue's bindings and the available versions. Use `context` to
+compare today's preview with what each task received, including omitted
+clauses. Distinguish active bindings from historical links and revision
+sources. A restricted count means the list is incomplete.
+
+```bash
+multica issue baseline list ISSUE --output json
+multica issue baseline context ISSUE --output json
+multica project baseline clause list PROJECT --page SLUG --include-history --output json
+```
+
+For an authorized change, use `multica issue baseline bind ISSUE --clause KEY --relation follows`
+for a requirement or `verifies` for verification. A `changes` binding requires
+both `--basis-version` and `--target-version` (vN or UUID). Specify `--project PROJECT`
+for a different target project. Use `unbind` with the matching relation,
+clause and version filters to remove one link. Read back with `list`, including
+after a timeout. For PR checks and evidence see [pull-requests.md](pull-requests.md).
+
 ## Manage the Wiki maintainer in chat
 
 In private chat or the project's Lead chat, review the member's request,
 standing delegation and latest corrections with `multica chat history`. Ask
 only about ambiguity that changes the result. For each project run
-`multica project wiki-agent get PROJECT`. If `can_manage`, use the message
-and epoch you reviewed, including epoch zero for an initial assignment.
+`multica project wiki-agent get PROJECT --output json`. If `can_manage`, pass
+the reviewed `current_input_id` and `binding_epoch`, including zero for a first assignment.
 
 ```bash
 multica project wiki-agent set PROJECT --decision-input CURRENT_INPUT_ID --binding-epoch EPOCH --agent NAME
@@ -38,9 +58,32 @@ Use `--if-unbound` for vacancies only, `--clear` to remove, or just the
 requested `--fact-sync-scope`, `--checkin-enabled` and
 `--checkin-interval-seconds` changes. Combine changes for one project in one
 call. Replacement resets the scope and disables checks by default. Read back
-with `get`, report applied, skipped or denied projects separately and review
-conflicts before acting. Use `get PROJECT --decision-input MESSAGE_ID` for
-the original result. Keep private messages in their chat.
+with `get`. Report applied, skipped and denied projects separately. For
+`replayed`, the nested receipt describes the original result. Keep private
+messages in their chat.
+
+- On conflict (409), read current settings and recheck the member's instruction.
+  Never advance the epoch just to overwrite a concurrent change.
+- After a timeout, server failure or unreadable response, run
+  `multica project wiki-agent get PROJECT --decision-input MESSAGE_ID --output json`
+  in the original chat. Compare the recorded request and result. A 404 can mean
+  the chat is inaccessible. It does not prove the write failed. Never blindly
+  resubmit or change the intent under the same message.
+
+## Recover from a failed command
+
+Check `multica version` and the exact subcommand's `--help`. Group help lists
+inherited options such as `wiki-agent`'s `--output`. A help screen alone can
+exit zero even for an unknown subcommand. Verify the expected JSON result.
+If a required option is missing or reports `unknown flag`, stop the operation and
+report the CLI and daemon for a coordinated upgrade. Keep `--decision-input`,
+`--binding-epoch`, `--if-unbound` and reviewed version constraints intact.
+Check support again and refresh the evidence before continuing.
+
+Use the HTTP status and error code where available. For 403 verify the caller's
+authority, for 404 verify the target and visibility, and for 400/422 correct the
+input. Retry transient reads. For writes with unknown outcomes, check the
+operation's receipt first. Exit codes vary by command family.
 
 ## Read baseline Wiki
 

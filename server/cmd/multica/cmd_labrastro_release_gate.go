@@ -20,12 +20,25 @@ func init() {
 }
 
 func newReleaseCheckCmd() *cobra.Command {
-	c := &cobra.Command{Use: "release-check <issue-id>", Short: "Check a workflow transition or linked PR against the engineering policy", Args: cobra.ExactArgs(1), RunE: runReleaseCheck}
-	c.Flags().String("target-status", "", "Target status (defaults to done)")
+	c := &cobra.Command{
+		Use: "release-check <issue-id>", Short: "Preview, check or inspect past release decisions",
+		Long: `Check a transition (default done) or linked PR merge without performing it.
+The default check records an audit entry unless the policy is off. Use --preview
+to evaluate current evidence without recording it, or --history to read past decisions.
+Inspect missing_items even when allowed is true. A blocked decision prints the
+result and exits nonzero. If a check loses its response, read --history first.`,
+		Example: `  multica issue release-check ISSUE --preview --pr 12 --output json
+  multica issue release-check ISSUE --target-status qa
+  multica issue release-check ISSUE --history --output json`,
+		Args: cobra.ExactArgs(1), RunE: runReleaseCheck,
+	}
+	c.Flags().String("target-status", "", "Target status (qa, summarizing or a done status, defaults to done)")
 	c.Flags().String("pr", "", "Linked PR number or UUID to check for merge")
-	c.Flags().Bool("history", false, "List recent release decisions and external merges")
+	c.Flags().Bool("preview", false, "Evaluate the target without writing an audit entry")
+	c.Flags().Bool("history", false, "Read recent release decisions and external merges without a new check")
 	c.Flags().String("output", "text", "Output format: text or json")
 	c.MarkFlagsMutuallyExclusive("target-status", "pr", "history")
+	c.MarkFlagsMutuallyExclusive("preview", "history")
 	return c
 }
 
@@ -36,7 +49,12 @@ func newReleasePolicyCmd() *cobra.Command {
 	for _, action := range []string{"get", "set"} {
 		c := &cobra.Command{Use: action + " <project-id>", Args: cobra.ExactArgs(1), RunE: runReleasePolicy}
 		c.Flags().String("output", "text", "Output format: text or json")
+		c.Short = "Read the current release mode and required evidence"
 		if action == "set" {
+			c.Short = "Change the project release mode or evidence requirements"
+			c.Long = `Only a human project decider can change the policy. Only supplied fields change.
+Off skips checks, observe audits, warn also reports gaps, and enforce blocks
+operations with applicable gaps. Read release-policy get before and after a change.`
 			c.Flags().String("mode", "", "off, observe, warn or enforce")
 			for _, flag := range releaseRequirements {
 				c.Flags().Bool(flag, true, "Set to false to relax this requirement")
@@ -66,7 +84,9 @@ func runReleasePolicy(cmd *cobra.Command, args []string) error {
 	endpoint := "/api/projects/" + url.PathEscape(project) + "/engineering/release-policy"
 	var raw json.RawMessage
 	if cmd.Name() == "get" {
-		err = client.GetJSON(ctx, endpoint, &raw)
+		if err := client.GetJSON(ctx, endpoint, &raw); err != nil {
+			return projectRequestError(err, "")
+		}
 	} else {
 		body := map[string]any{}
 		if cmd.Flags().Changed("mode") {
@@ -77,10 +97,9 @@ func runReleasePolicy(cmd *cobra.Command, args []string) error {
 				body[strings.ReplaceAll(flag, "-", "_")], _ = cmd.Flags().GetBool(flag)
 			}
 		}
-		err = client.PatchJSON(ctx, endpoint, body, &raw)
-	}
-	if err != nil {
-		return engineeringRequestError(err, true)
+		if err := client.PatchJSON(ctx, endpoint, body, &raw); err != nil {
+			return projectRequestError(err, "Run project engineering release-policy get "+project)
+		}
 	}
 	if output == "json" {
 		return cli.PrintJSON(cmd.OutOrStdout(), raw)
@@ -97,6 +116,9 @@ func runReleasePolicy(cmd *cobra.Command, args []string) error {
 }
 
 func runReleaseCheck(cmd *cobra.Command, args []string) error {
+	if cmd.Flags().Changed("pr") && strings.TrimSpace(mustString(cmd, "pr")) == "" {
+		return fmt.Errorf("--pr requires a linked PR number or UUID")
+	}
 	output, err := engineeringOutputFormat(cmd)
 	if err != nil {
 		return err
@@ -132,6 +154,7 @@ func runReleaseCheck(cmd *cobra.Command, args []string) error {
 		}
 		return nil
 	}
+	preview, _ := cmd.Flags().GetBool("preview")
 	body := map[string]any{"target_status": mustString(cmd, "target-status")}
 	if ref := mustString(cmd, "pr"); ref != "" {
 		var list struct {
@@ -144,24 +167,38 @@ func runReleaseCheck(cmd *cobra.Command, args []string) error {
 		if err != nil {
 			return err
 		}
+		if preview && (strVal(p, "head_sha") == "" || strVal(p, "base_sha") == "") {
+			return fmt.Errorf("refresh the linked PR head and base before previewing the merge")
+		}
 		body = map[string]any{"pull_request_id": p["pull_request_id"], "expected_head_sha": p["head_sha"], "expected_base_sha": p["base_sha"]}
 	}
 	var raw json.RawMessage
-	err = client.PostJSON(ctx, endpoint, body, &raw)
-	if err != nil {
-		var conflict *cli.HTTPError
-		if !errors.As(err, &conflict) || conflict.StatusCode != http.StatusConflict {
-			return err
+	if preview {
+		query := url.Values{}
+		for key := range body {
+			query.Set(key, strVal(body, key))
 		}
-		raw = json.RawMessage(conflict.Body)
+		err = client.GetJSON(ctx, endpoint+"?"+query.Encode(), &raw)
+	} else {
+		err = client.PostJSON(ctx, endpoint, body, &raw)
+	}
+	var failure *cli.HTTPError
+	if errors.As(err, &failure) && failure.StatusCode == http.StatusConflict && cli.ServerErrorCode(err) == "release_gate_blocked" {
+		raw = json.RawMessage(failure.Body)
+		err = nil
 	}
 	var out map[string]any
-	decodeErr := json.Unmarshal(raw, &out)
-	if err != nil && out["code"] != "release_gate_blocked" {
-		return err
+	if err == nil {
+		err = json.Unmarshal(raw, &out)
+		if _, ok := out["allowed"].(bool); err == nil && !ok {
+			err = fmt.Errorf("invalid release decision")
+		}
 	}
-	if decodeErr != nil {
-		return decodeErr
+	if err != nil {
+		if !preview && (!errors.As(err, &failure) || failure.StatusCode >= 500) {
+			return cli.WithUserMessage("Check outcome unknown. Read issue release-check "+id+" --history before retrying.", err)
+		}
+		return err
 	}
 	if output == "json" {
 		if err := cli.PrintJSON(cmd.OutOrStdout(), raw); err != nil {

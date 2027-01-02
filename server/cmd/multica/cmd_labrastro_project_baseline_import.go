@@ -56,7 +56,7 @@ func baselineImportVault(ctx context.Context, cmd *cobra.Command, client *cli.AP
 			}
 			return baselineFailure(2, "%s", message)
 		}
-		return baselineRequestError(err, true)
+		return baselineRequestError(err, !dryRun)
 	}
 	if mustString(cmd, "output") == "json" {
 		if err := json.NewEncoder(cmd.OutOrStdout()).Encode(result); err != nil {
