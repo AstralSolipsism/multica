@@ -16,7 +16,7 @@ const ROW_INTENT =
   "opacity-0 transition-opacity group-hover/row:opacity-100 group-focus-within/row:opacity-100 group-data-menu-open/row:opacity-100 [@media(hover:none)]:opacity-100";
 
 // The section's caption sits over the time column, so both read these widths.
-const TIME_COLUMN = "w-20 shrink-0 text-right @min-[560px]/automation:w-36";
+const TIME_COLUMN = "w-24 shrink-0 text-right @min-[560px]/automation:w-36";
 const SWITCH_COLUMN = "w-8 shrink-0";
 
 /** The scrolling, centred column both Automation tabs draw their rows in. */
@@ -68,6 +68,7 @@ export function AutomationRow({
   href,
   meta,
   metaTone = "default",
+  detail,
   actor,
   time,
   timeTone = "default",
@@ -86,6 +87,8 @@ export function AutomationRow({
   /** The second line, joined with dots; empty parts drop out. */
   meta: ReactNode[];
   metaTone?: "default" | "warning";
+  /** Optional third line kept separate from schedule/scan metadata (e.g. investigation status). */
+  detail?: ReactNode;
   actor?: { type: string; id: string; name?: string } | null;
   time: string;
   timeTone?: "default" | "active";
@@ -111,50 +114,61 @@ export function AutomationRow({
         }}
       >
         <span className={cn("flex size-4 shrink-0 items-center justify-center", muted && "opacity-60")}>{leading}</span>
-        <div className="min-w-0 flex-1">
-          <div className="flex min-w-0 items-center gap-2">
-            <TruncatedTooltip content={title}>
-              {/* The link covers the row; its controls sit above it. */}
-              <AppLink
-                href={href}
-                newTabTitle={title}
-                className={cn(
-                  "min-w-0 truncate text-body font-medium outline-none after:absolute after:inset-0 after:rounded-lg focus-visible:after:outline-2 focus-visible:after:outline-solid focus-visible:after:outline-ring",
-                  muted && "text-muted-foreground",
-                )}
-              >
-                {titlePrefix && (
-                  <>
-                    <span className="mr-1 font-mono text-caption font-normal text-muted-foreground">{titlePrefix}</span>{" "}
-                  </>
-                )}
-                {title}
-              </AppLink>
-            </TruncatedTooltip>
-            {chip}
-          </div>
-          <p
-            className={cn(
-              "mt-0.5 truncate text-caption tabular-nums",
-              metaTone === "warning" ? "text-warning" : "text-muted-foreground",
+        <div className="flex min-w-0 flex-1 flex-col gap-1 @min-[720px]/automation:flex-row @min-[720px]/automation:items-center @min-[720px]/automation:gap-3">
+          <div className="min-w-0 flex-1">
+            <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+              <TruncatedTooltip content={title}>
+                {/* The link covers the row; its controls sit above it. */}
+                <AppLink
+                  href={href}
+                  newTabTitle={title}
+                  className={cn(
+                    "min-w-0 truncate text-body font-medium outline-none after:absolute after:inset-0 after:rounded-lg focus-visible:after:outline-2 focus-visible:after:outline-solid focus-visible:after:outline-ring",
+                    muted && "text-muted-foreground",
+                  )}
+                >
+                  {titlePrefix && (
+                    <>
+                      <span className="mr-1 font-mono text-caption font-normal text-muted-foreground">{titlePrefix}</span>{" "}
+                    </>
+                  )}
+                  {title}
+                </AppLink>
+              </TruncatedTooltip>
+              {chip}
+            </div>
+            <p
+              className={cn(
+                "mt-0.5 line-clamp-2 text-caption tabular-nums @min-[720px]/automation:truncate",
+                metaTone === "warning" ? "text-warning" : "text-muted-foreground",
+              )}
+            >
+              {parts.map((part, index) => (
+                <span key={index}>
+                  {index > 0 && <span aria-hidden="true" className="mx-1.5 text-faint-foreground">·</span>}
+                  {part}
+                </span>
+              ))}
+            </p>
+            {detail && (
+              <div className="mt-0.5 min-w-0 text-caption">
+                {detail}
+              </div>
             )}
-          >
-            {parts.map((part, index) => (
-              <span key={index}>
-                {index > 0 && <span aria-hidden="true" className="mx-1.5 text-faint-foreground">·</span>}
-                {part}
+          </div>
+          {actor && (
+            <div className="flex min-w-0 items-center gap-1.5 text-caption text-muted-foreground @min-[720px]/automation:w-32 @min-[720px]/automation:shrink-0">
+              <span className={cn("flex shrink-0", muted && "opacity-60")}>
+                <ActorAvatar actorType={actor.type} actorId={actor.id} name={actor.name} size="sm" profileLink={false} showStatusDot />
               </span>
-            ))}
-          </p>
+              <span className="min-w-0 truncate">{actor.name ?? getActorName(actor.type, actor.id)}</span>
+            </div>
+          )}
         </div>
-        {actions && <div className={cn("relative z-10 flex shrink-0 items-center gap-1", ROW_INTENT)}>{actions}</div>}
-        {control && <div className="relative z-10 flex shrink-0 items-center">{control}</div>}
-        {actor && (
-          <div className="hidden w-32 shrink-0 items-center gap-1.5 text-caption text-muted-foreground @min-[720px]/automation:flex">
-            <span className={cn("flex shrink-0", muted && "opacity-60")}>
-              <ActorAvatar actorType={actor.type} actorId={actor.id} name={actor.name} size="sm" profileLink={false} showStatusDot />
-            </span>
-            <span className="min-w-0 truncate">{actor.name ?? getActorName(actor.type, actor.id)}</span>
+        {(actions || control) && (
+          <div className="relative z-10 flex shrink-0 items-center gap-1">
+            {actions && <div className={cn("flex shrink-0 items-center gap-1", ROW_INTENT)}>{actions}</div>}
+            {control}
           </div>
         )}
         <span

@@ -6,6 +6,7 @@ import { agentTaskSnapshotKeys, agentTasksKeys } from "../agents/queries";
 import { getCurrentWsId } from "../platform/workspace-storage";
 import { projectKeys } from "../projects/queries";
 import { wikiAgentKey } from "../projects/wiki-agent-queries";
+import { dropRevokedWikiChecks } from "../projects/wiki-checks-queries";
 import { quotaSourceKeys } from "../runtimes/labrastro-quota-queries";
 import { runtimeKeys } from "../runtimes/queries";
 import { skillPackageKeys } from "../skills/package-queries";
@@ -313,6 +314,7 @@ export function createLabrastroRealtimeMessageHandler(
           for (const queryKey of [wikiAgentKey(wsId, id), agentTaskSnapshotKeys.all(wsId), agentTasksKeys.all(wsId)]) {
             void qc.resetQueries({ queryKey });
           }
+          dropRevokedWikiChecks(qc, wsId, id);
         }
         return false;
       }

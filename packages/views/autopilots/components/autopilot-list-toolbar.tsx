@@ -60,12 +60,15 @@ export function AutopilotFilterMenu({
   filters,
   onToggleFilter,
   allRows,
+  extraFilterRows = [],
 }: {
   filters: AutopilotListFilters;
   onToggleFilter: (key: keyof AutopilotListFilters, value: string) => void;
   /** Rows within the current scope, unfiltered — option lists and counts
    *  derive from this set. */
   allRows: Autopilot[];
+  /** Additional rows from project periodic work (Lead check-ins / Wiki checks). */
+  extraFilterRows?: { assignee?: { type: string; id: string } | null; triggerKind?: "schedule" }[];
 }) {
   const { t } = useT("autopilots");
   const { getActorName } = useActorName();
@@ -82,16 +85,17 @@ export function AutopilotFilterMenu({
   >();
   const modeCounts = new Map<string, number>();
   const triggerKindCounts = new Map<string, number>();
-  for (const row of allRows) {
-    const aKey = actorFilterValue(row.assignee_type, row.assignee_id);
+  const addAssignee = (type: string, id: string) => {
+    const aKey = actorFilterValue(type, id);
     const a = assigneeOptions.get(aKey);
     if (a) a.count += 1;
-    else
-      assigneeOptions.set(aKey, {
-        type: row.assignee_type,
-        id: row.assignee_id,
-        count: 1,
-      });
+    else assigneeOptions.set(aKey, { type, id, count: 1 });
+  };
+  const addTriggerKind = (kind: string) => {
+    triggerKindCounts.set(kind, (triggerKindCounts.get(kind) ?? 0) + 1);
+  };
+  for (const row of allRows) {
+    addAssignee(row.assignee_type, row.assignee_id);
     const cKey = actorFilterValue(row.created_by_type, row.created_by_id);
     const c = creatorOptions.get(cKey);
     if (c) c.count += 1;
@@ -105,9 +109,11 @@ export function AutopilotFilterMenu({
       row.execution_mode,
       (modeCounts.get(row.execution_mode) ?? 0) + 1,
     );
-    for (const kind of row.trigger_kinds ?? []) {
-      triggerKindCounts.set(kind, (triggerKindCounts.get(kind) ?? 0) + 1);
-    }
+    for (const kind of row.trigger_kinds ?? []) addTriggerKind(kind);
+  }
+  for (const extra of extraFilterRows) {
+    if (extra.assignee) addAssignee(extra.assignee.type, extra.assignee.id);
+    if (extra.triggerKind) addTriggerKind(extra.triggerKind);
   }
 
   const countBadge = (n: number) => (

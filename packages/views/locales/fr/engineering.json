@@ -880,5 +880,16 @@
     "audit": "Preuves de livraison",
     "attested": "Confirmation de test retenue",
     "history": "Décisions précédentes"
+  },
+  "wikiAutomation": {
+    "sectionTitle": "Contrôles Wiki de projet",
+    "leadSectionTitle": "Mes points de projet",
+    "chip": "Contrôle Wiki",
+    "lastScanColumn": "Dernier balayage",
+    "noInvestigation": "Aucune analyse d’agent pour l’instant · ne garantit pas l’absence d’anomalie",
+    "manageSettings": "Gérer les paramètres",
+    "openCheckin": "Ouvrir le suivi",
+    "loadError": "Impossible de charger les contrôles Wiki de projet.",
+    "leadLoadError": "Impossible de charger les points de projet."
   }
 }

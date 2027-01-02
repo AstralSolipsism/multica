@@ -1,6 +1,6 @@
 "use client";
 
-import { useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { AlarmClock, ArrowRight, ChevronDown } from "@multica/ui/icons";
 import { AnimatedHeight } from "@multica/ui/components/ui/animated-height";
 import { Button } from "@multica/ui/components/ui/button";
@@ -11,7 +11,7 @@ import { useProjectWithPendingUpdates } from "@multica/core/projects/mutations";
 import type { ChatWakeup, Project } from "@multica/core/types";
 import { openWakeups, type CheckinCard } from "../../chat/components/chat-wakeups";
 import { useLocale, useT } from "../../i18n";
-import { AppLink } from "../../navigation";
+import { AppLink, useOptionalNavigation } from "../../navigation";
 import {
   BRIEF_PAGE,
   CheckinBriefPage,
@@ -37,6 +37,9 @@ export function ProjectWakeupControl({ card, project: saved, wakeups }: WakeupPr
   const project = useProjectWithPendingUpdates(saved);
   const { t } = useT("projects");
   const locale = useLocale();
+  const triggerId = useId();
+  const navigation = useOptionalNavigation();
+  const requestedCheckin = navigation?.searchParams?.get("checkin") === "1";
   // Closing the popover to check something in the chat must not lose the text.
   const [draft, setDraft] = useState<string>();
   const open = openWakeups(wakeups);
@@ -47,10 +50,20 @@ export function ProjectWakeupControl({ card, project: saved, wakeups }: WakeupPr
   const label = [cadence, followups].filter(Boolean).join(" · ") || checkin;
   const zh = locale.startsWith("zh");
 
+  useEffect(() => {
+    if (!requestedCheckin || !project.chat_session_id || !navigation) return;
+    card.open(triggerId);
+    const params = new URLSearchParams(navigation.searchParams);
+    params.delete("checkin");
+    const qs = params.toString();
+    navigation.replace(qs ? `${navigation.pathname}?${qs}` : navigation.pathname);
+  }, [card, navigation, project.chat_session_id, requestedCheckin, triggerId]);
+
   return (
     <>
       <div className="@container/checkin min-w-6 flex-1">
         <PopoverTrigger
+          id={triggerId}
           handle={card}
           payload="start"
           aria-label={label}

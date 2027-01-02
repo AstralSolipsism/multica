@@ -112,6 +112,8 @@ export interface CollectionListProps<T> {
   loading?: boolean;
   /** Shown in place of rows when there are none, usually `CollectionNoMatches`. */
   empty?: ReactNode;
+  /** Optional content rendered below the list inside the same native scroller. */
+  footer?: ReactNode;
   hasMore?: boolean;
   loadingMore?: boolean;
   onLoadMore?: () => void;
@@ -198,6 +200,7 @@ export function CollectionList<T>({
   selection,
   loading = false,
   empty,
+  footer,
   hasMore = false,
   loadingMore = false,
   onLoadMore,
@@ -744,6 +747,7 @@ export function CollectionList<T>({
       className="min-h-0 flex-1 overflow-auto [scrollbar-gutter:stable] @container"
     >
       {grid}
+      {footer}
     </div>
   );
 }

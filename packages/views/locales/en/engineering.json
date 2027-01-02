@@ -880,5 +880,16 @@
     "audit": "Release evidence",
     "attested": "Test confirmation accepted",
     "history": "Past decisions"
+  },
+  "wikiAutomation": {
+    "sectionTitle": "Project Wiki checks",
+    "leadSectionTitle": "My project check-ins",
+    "chip": "Wiki check",
+    "lastScanColumn": "Last scan",
+    "noInvestigation": "No agent investigation yet · does not mean no issues",
+    "manageSettings": "Manage settings",
+    "openCheckin": "Open check-in",
+    "loadError": "Couldn’t load project Wiki checks.",
+    "leadLoadError": "Couldn’t load project check-ins."
   }
 }

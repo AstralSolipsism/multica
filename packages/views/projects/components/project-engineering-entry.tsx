@@ -81,13 +81,17 @@ function EngineeringWorkspaceView({ children }: { children: (workspaceSlug: stri
   return <>{children(useRequiredWorkspaceSlug())}</>;
 }
 
-const WIKI_PARAMS = ["page", "section", "thread", "check_input", "history", "rev", "view"] as const;
+const WIKI_PARAMS = ["page", "section", "thread", "check_input", "history", "rev", "view", "wiki_records"] as const;
 const STAR_MAP_PARAMS = ["focus", "intent"] as const;
 const RETIRED_PARAMS = ["stage", "group", "feed"] as const;
 
 export function cleanProjectTabParams(params: URLSearchParams, next: ProjectTab | "chat"): URLSearchParams {
   const cleaned = new URLSearchParams(params);
-  if (next !== "overview") cleaned.delete("milestone");
+  if (next !== "overview") {
+    cleaned.delete("milestone");
+    cleaned.delete("engineering_settings");
+  }
+  if (next !== "chat") cleaned.delete("checkin");
   if (next === "wiki" || next === "star_map") {
     for (const key of ["chat", "alert", "layout", "mode"]) cleaned.delete(key);
     if (params.get("tab") !== "wiki") cleaned.delete("view");
@@ -191,6 +195,15 @@ export function useProjectEngineeringShell({
   const updateEngineering = useUpdateProjectEngineering();
   const [settingsOpen, setSettingsOpen] = useState(false);
   const openSettings = useCallback(() => setSettingsOpen(true), []);
+  const requestedSettings = navigation.searchParams.get("engineering_settings") === "1";
+  const requestedWikiRecords = !checkInput && tab === "wiki" && navigation.searchParams.get("wiki_records") === "1";
+  const handleCloseWikiRecords = useCallback(() => {
+    if (!navigation.searchParams.has("wiki_records")) return;
+    const params = new URLSearchParams(navigation.searchParams);
+    params.delete("wiki_records");
+    const qs = params.toString();
+    navigation.replace(qs ? `${navigation.pathname}?${qs}` : navigation.pathname);
+  }, [navigation]);
   const wikiSettingsHost = useMemo(() => project ? {
     project, open: openSettings,
     records: <Suspense fallback={null}><WikiAgentPanel records projectId={project.id} projectTitle={project.title} /></Suspense>,
@@ -198,9 +211,17 @@ export function useProjectEngineeringShell({
   const [configError, setConfigError] = useState("");
   const agentsQuery = useQuery({
     ...agentListOptions(wsId),
-    enabled: project?.creator_type === "agent" || (enabled && (overviewActive || settingsOpen)),
+    enabled: project?.creator_type === "agent" || (enabled && (overviewActive || settingsOpen || requestedSettings)),
   });
   const { isDecider } = engineeringPermissions(userId, membersQuery.data ?? [], project, agentsQuery.data ?? []);
+  useEffect(() => {
+    if (!requestedSettings || !enabled || !config || !isDecider) return;
+    setSettingsOpen(true);
+    const params = new URLSearchParams(navigation.searchParams);
+    params.delete("engineering_settings");
+    const qs = params.toString();
+    navigation.replace(qs ? `${navigation.pathname}?${qs}` : navigation.pathname);
+  }, [config, enabled, isDecider, navigation, requestedSettings]);
   const skillBindings = useMemo(() => strixnovaSkillBindings(agentsQuery.data ?? []), [agentsQuery.data]);
 
   useEffect(() => {
@@ -467,10 +488,16 @@ export function useProjectEngineeringShell({
     ) : null,
     headerTrailing: enabled ? (
       <WikiSettingsContext.Provider value={wikiSettingsHost}>
-        {checkInput && project && <Suspense fallback={null}>
-          <WikiAgentPanel records projectId={projectId} projectTitle={project.title} checkInput={checkInput}
-            onCloseCheck={() => navigation.replace(wsPaths.projectDetail(projectId, { tab: "wiki" }))} />
-        </Suspense>}
+        {checkInput && project ? (
+          <Suspense fallback={null}>
+            <WikiAgentPanel records projectId={projectId} projectTitle={project.title} checkInput={checkInput}
+              onCloseCheck={() => navigation.replace(wsPaths.projectDetail(projectId, { tab: "wiki" }))} />
+          </Suspense>
+        ) : requestedWikiRecords && project ? (
+          <Suspense fallback={null}>
+            <WikiAgentPanel records open onOpenChange={(open) => { if (!open) handleCloseWikiRecords(); }} projectId={projectId} projectTitle={project.title} />
+          </Suspense>
+        ) : null}
         {tab !== "wiki" && project && !project.archived_at && <Suspense fallback={null}>
           <WikiAgentPanel compact projectId={projectId} projectTitle={project.title} />
         </Suspense>}

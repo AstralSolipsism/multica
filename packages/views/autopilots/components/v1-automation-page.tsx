@@ -4,10 +4,12 @@ import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Plus } from "@multica/ui/icons";
 import { Button } from "@multica/ui/components/ui/button";
+import { useAuthStore } from "@multica/core/auth";
 import { autopilotListOptions } from "@multica/core/autopilots/queries";
 import { useAutopilotsViewStore } from "@multica/core/autopilots/stores";
 import { useWorkspaceId } from "@multica/core/hooks";
 import { useWorkspacePaths } from "@multica/core/paths";
+import { projectListOptions, workspaceWikiChecksOptions } from "@multica/core/projects/queries";
 import { useT } from "../../i18n";
 import { CollectionResetButton } from "../../layout/collection-page";
 import { PageHeader } from "../../layout/page-header";
@@ -18,6 +20,7 @@ import { WorkspaceQuietHoursPopover } from "./automation-silence-sheet";
 import { AutopilotFilterMenu, countActiveFilterDimensions } from "./autopilot-list-toolbar";
 import { countFollowupFilters, DEFAULT_FOLLOWUP_FILTERS, type FollowupFilters } from "./followup-filters";
 import { useAutopilotCreate } from "./use-autopilot-create";
+import { collectProjectPeriodicFilterRows, hasCheckin } from "./project-periodic-work";
 import { FollowupFilterMenu, V1Followups } from "./v1-followups";
 import { V1Routines } from "./v1-routines";
 import { isWakeupsTab, wakeupsHref } from "./wakeups-tab";
@@ -96,16 +99,21 @@ export function V1AutomationPage() {
 
 function RoutineFilters() {
   const wsId = useWorkspaceId();
+  const viewer = useAuthStore((s) => s.user?.id ?? "");
   const { data: autopilots = [] } = useQuery({ ...autopilotListOptions(wsId), enabled: !!wsId });
+  const { data: projects = [] } = useQuery({ ...projectListOptions(wsId), enabled: !!wsId });
+  const { data: wikiChecksData } = useQuery({ ...workspaceWikiChecksOptions(wsId, viewer), enabled: !!wsId });
   const filters = useAutopilotsViewStore((s) => s.filters);
   const toggleFilter = useAutopilotsViewStore((s) => s.toggleFilter);
   const clearFilters = useAutopilotsViewStore((s) => s.clearFilters);
+  const extraFilterRows = collectProjectPeriodicFilterRows(projects.filter(hasCheckin), wikiChecksData?.items ?? []);
   return (
     <>
       <AutopilotFilterMenu
         filters={filters}
         onToggleFilter={toggleFilter}
         allRows={autopilots.filter((a) => a.status !== "archived")}
+        extraFilterRows={extraFilterRows}
       />
       {countActiveFilterDimensions(filters) > 0 && <CollectionResetButton onClick={clearFilters} />}
     </>

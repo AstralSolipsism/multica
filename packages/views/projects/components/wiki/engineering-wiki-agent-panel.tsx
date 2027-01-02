@@ -34,15 +34,17 @@ const ImpactPreview = lazy(async () => ({ default: (await import("./engineering-
 type Props = { projectId: string; request?: ImpactRequest; projectTitle?: string; initialQuestion?: string; records?: boolean };
 type Actions = ReturnType<typeof useWikiAgentActions>;
 
-export function WikiAgentPanel({ compact, checkInput, onCloseCheck, ...props }: Props & {
-  compact?: boolean; checkInput?: string; onCloseCheck?: () => void;
+export function WikiAgentPanel({ compact, checkInput, onCloseCheck, open, onOpenChange, ...props }: Props & {
+  compact?: boolean; checkInput?: string; onCloseCheck?: () => void; open?: boolean; onOpenChange?: (open: boolean) => void;
 }) {
   const { t } = useT("engineering");
   const title = t(($) => props.records ? $.wikiAgent.records : $.wikiAgent.title);
   const r = props.request;
   const ref = r && [r.page_slug, r.section, r.component_fqn, r.edge_source, r.edge_target].filter(Boolean).join(" · ");
-  return <Sheet open={checkInput ? true : undefined} onOpenChange={open => { if (!open) onCloseCheck?.(); }}>
-    {!checkInput && <SheetTrigger render={<Button type="button" variant={compact ? "ghost" : "outline"} size={compact ? "icon-xs" : "xs"} aria-label={title} title={title} />}>
+  const controlledOpen = checkInput ? true : open;
+  const hideTrigger = Boolean(checkInput) || open !== undefined;
+  return <Sheet open={controlledOpen} onOpenChange={(next) => { if (!next && checkInput) onCloseCheck?.(); onOpenChange?.(next); }}>
+    {!hideTrigger && <SheetTrigger render={<Button type="button" variant={compact ? "ghost" : "outline"} size={compact ? "icon-xs" : "xs"} aria-label={title} title={title} />}>
       <MessageSquare aria-hidden="true" />{!compact && title}
     </SheetTrigger>}
     <SheetContent className="gap-0 data-[side=right]:w-full data-[side=right]:sm:max-w-4xl">

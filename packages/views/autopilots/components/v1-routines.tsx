@@ -1,65 +1,51 @@
 "use client";
 
-import { useMemo, type ReactNode } from "react";
+import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { toast } from "sonner";
-import { AlertCircle, ExternalLink, Layers, Moon, Play, Webhook } from "@multica/ui/icons";
+import { AlertCircle } from "@multica/ui/icons";
 import { Button } from "@multica/ui/components/ui/button";
-import { DropdownMenuItem } from "@multica/ui/components/ui/dropdown-menu";
-import { Spinner } from "@multica/ui/components/ui/spinner";
-import { Switch } from "@multica/ui/components/ui/switch";
-import { cn } from "@multica/ui/lib/utils";
 import { useAuthStore } from "@multica/core/auth";
 import { isRunSkippedByLimit } from "@multica/core/billing";
 import { parseWorkspaceAutomationSettings, useUpdateAutopilot } from "@multica/core/autopilots";
 import { autopilotListOptions } from "@multica/core/autopilots/queries";
-import { useAutopilotsViewStore, type AutopilotListFilters } from "@multica/core/autopilots/stores";
+import { useAutopilotsViewStore } from "@multica/core/autopilots/stores";
 import { useWorkspaceId } from "@multica/core/hooks";
 import { useCurrentWorkspace, useWorkspacePaths } from "@multica/core/paths";
-import { useRunProjectCheckin, useUpdateProject } from "@multica/core/projects/mutations";
-import { projectListOptions } from "@multica/core/projects/queries";
+import { projectListOptions, workspaceWikiChecksOptions } from "@multica/core/projects/queries";
 import type { Autopilot, CheckinQuietHours, Project } from "@multica/core/types";
+import { cn } from "@multica/ui/lib/utils";
+import { Webhook } from "@multica/ui/icons";
+import { toast } from "sonner";
 import { useT } from "../../i18n";
 import {
   AutopilotLimitBanner,
   useAutopilotLimit,
   useFormatLimitDate,
 } from "../../billing/autopilot-limit";
-import { useNavigation } from "../../navigation";
 import { CollectionNoMatches, CollectionPageState } from "../../layout/collection-page";
-import { CollectionRowMenu } from "../../layout/collection-list";
-import { checkinErrorText, intervalOf } from "../../projects/components/project-checkin-control";
-import { formatQuietHoursWindow } from "./automation-silence-sheet";
 import { AutomationList, AutomationListSkeleton, AutomationRow, AutomationSection } from "./automation-row";
 import { useAutomationTime } from "./automation-time";
 import { AutopilotRowActions } from "./autopilot-list-actions";
-import { actorFilterValue, countActiveFilterDimensions, matchesAutopilotFilters } from "./autopilot-list-toolbar";
+import { countActiveFilterDimensions, matchesAutopilotFilters } from "./autopilot-list-toolbar";
 import type { AutopilotTemplate } from "./autopilot-templates";
 import { AutopilotsIntro } from "./autopilots-intro";
-import { quietHoursException, useScheduleReadback, useScheduleSummary } from "./routine-summary";
-import { getDefaultScheduleConfig } from "./schedule-editor/model";
+import {
+  CheckinRoutine,
+  LeadCheckinsSection,
+  QuietChip,
+  RoutineSwitch,
+  RunButton,
+  WikiChecksSection,
+  hasCheckin,
+  matchesCheckinFilters,
+  matchesWikiCheckFilters,
+} from "./project-periodic-work";
+import { useScheduleSummary } from "./routine-summary";
 import { useRunAutopilotNow } from "./use-run-autopilot-now";
 
 type Routine =
   | { kind: "autopilot"; id: string; title: string; on: boolean; nextAt: string | null; autopilot: Autopilot }
   | { kind: "checkin"; id: string; title: string; on: boolean; nextAt: string | null; project: Project };
-
-/** A project belongs in the list once its check-in was ever turned on. */
-function hasCheckin(project: Project): boolean {
-  if (project.archived_at || project.status === "completed" || project.status === "cancelled") return false;
-  return Boolean(project.checkin_enabled || project.checkin_paused_reason || project.checkin_last_checked_at);
-}
-
-// A check-in runs on a schedule under the project's lead; it has no mode or
-// creator, so filtering by either leaves it out.
-function matchesCheckinFilters(project: Project, filters: AutopilotListFilters): boolean {
-  if (filters.modes.length > 0 || filters.creators.length > 0) return false;
-  if (filters.triggerKinds.length > 0 && !filters.triggerKinds.includes("schedule")) return false;
-  return (
-    filters.assignees.length === 0 ||
-    (!!project.lead_agent_id && filters.assignees.includes(actorFilterValue("agent", project.lead_agent_id)))
-  );
-}
 
 function byNextRun(a: Routine, b: Routine): number {
   const at = (r: Routine) => (r.nextAt ? Date.parse(r.nextAt) : Number.POSITIVE_INFINITY);
@@ -69,19 +55,32 @@ function byNextRun(a: Routine, b: Routine): number {
 export function V1Routines({ onCreate }: { onCreate: (template?: AutopilotTemplate) => void }) {
   const { t } = useT("autopilots");
   const wsId = useWorkspaceId();
+  const viewer = useAuthStore((s) => s.user?.id ?? "");
   const workspaceQuiet = parseWorkspaceAutomationSettings(useCurrentWorkspace()?.settings).quietHours;
   const filters = useAutopilotsViewStore((s) => s.filters);
   const clearFilters = useAutopilotsViewStore((s) => s.clearFilters);
   const { data: autopilots, error, refetch } = useQuery({ ...autopilotListOptions(wsId), enabled: !!wsId });
-  const { data: projects = [], isPending: projectsPending } = useQuery({ ...projectListOptions(wsId), enabled: !!wsId });
+  const {
+    data: projects = [],
+    isPending: projectsPending,
+    isError: projectsError,
+    refetch: refetchProjects,
+  } = useQuery({ ...projectListOptions(wsId), enabled: !!wsId });
+  const {
+    data: wikiChecksData,
+    isPending: wikiChecksPending,
+    isError: wikiChecksError,
+    refetch: refetchWikiChecks,
+  } = useQuery({ ...workspaceWikiChecksOptions(wsId, viewer), enabled: !!wsId });
 
   const limit = useAutopilotLimit(wsId);
 
-  const { all, listed, routines } = useMemo(() => {
+  const { all, listed, routines, wikiChecks } = useMemo(() => {
     const listed = (autopilots ?? []).filter((a) => a.status !== "archived");
     const checkins = projects.filter(hasCheckin);
+    const allWiki = wikiChecksData?.items ?? [];
     return {
-      all: listed.length + checkins.length,
+      all: listed.length + checkins.length + allWiki.length,
       listed: listed.length,
       routines: [
         ...listed
@@ -105,8 +104,9 @@ export function V1Routines({ onCreate }: { onCreate: (template?: AutopilotTempla
             project: p,
           })),
       ].sort(byNextRun),
+      wikiChecks: allWiki.filter((item) => matchesWikiCheckFilters(item, filters)),
     };
-  }, [autopilots, projects, filters]);
+  }, [autopilots, projects, wikiChecksData, filters]);
 
   if (error && !autopilots) {
     return (
@@ -123,14 +123,16 @@ export function V1Routines({ onCreate }: { onCreate: (template?: AutopilotTempla
       />
     );
   }
-  // Check-ins are routines too: without them the first-run page could flash by.
-  if (!autopilots || projectsPending) return <AutomationListSkeleton label={t(($) => $.automation.routines.loading)} />;
-  if (all === 0) {
+  // Check-ins and Wiki checks are periodic work too: wait before deciding empty state.
+  if (!autopilots || projectsPending || wikiChecksPending) {
+    return <AutomationListSkeleton label={t(($) => $.automation.routines.loading)} />;
+  }
+  if (all === 0 && !projectsError && !wikiChecksError) {
     return <AutopilotsIntro onCreate={onCreate} createLabel={t(($) => $.automation.routines.new_routine)} />;
   }
-  // Project check-ins have no allowance: alone, they have nothing to say about it.
+  // Project periodic work has no allowance: alone, it has nothing to say about it.
   const banner = listed > 0 && <AutopilotLimitBanner wsId={wsId} limit={limit} />;
-  if (routines.length === 0) {
+  if (routines.length === 0 && wikiChecks.length === 0 && !projectsError && !wikiChecksError) {
     return (
       <>
         {banner}
@@ -175,89 +177,19 @@ export function V1Routines({ onCreate }: { onCreate: (template?: AutopilotTempla
             {paused.map(row)}
           </AutomationSection>
         )}
+        <LeadCheckinsSection
+          items={[]}
+          workspaceQuiet={workspaceQuiet}
+          error={projectsError}
+          onRetry={() => void refetchProjects()}
+        />
+        <WikiChecksSection
+          items={wikiChecks}
+          error={wikiChecksError}
+          onRetry={() => void refetchWikiChecks()}
+        />
       </AutomationList>
     </>
-  );
-}
-
-function Chip({ tone = "muted", children }: { tone?: "muted" | "brand"; children: ReactNode }) {
-  return (
-    <span
-      className={cn(
-        "inline-flex h-5 shrink-0 items-center gap-1 whitespace-nowrap rounded-sm px-1.5 text-micro tabular-nums",
-        tone === "brand" ? "bg-brand/10 text-brand" : "bg-muted text-muted-foreground",
-      )}
-    >
-      {children}
-    </span>
-  );
-}
-
-/** Marks a routine that does not follow the workspace's quiet hours. */
-function QuietChip({
-  override,
-  workspaceQuiet,
-}: {
-  override: CheckinQuietHours | null | undefined;
-  workspaceQuiet: CheckinQuietHours | null;
-}) {
-  const { t } = useT("autopilots");
-  const exception = quietHoursException(override, workspaceQuiet);
-  if (!exception) return null;
-  return (
-    <Chip tone="brand">
-      {exception.enabled && <Moon aria-hidden="true" className="size-3" />}
-      {exception.enabled && <span className="sr-only">{t(($) => $.automation.quiet.column)} </span>}
-      {exception.enabled ? (
-        // A narrow row keeps the moon and gives the room to the title.
-        <span className="sr-only @min-[560px]/automation:not-sr-only">{formatQuietHoursWindow(exception)}</span>
-      ) : (
-        t(($) => $.automation.quiet.always_on)
-      )}
-    </Chip>
-  );
-}
-
-function RunButton({ label, pending, onClick }: { label: string; pending: boolean; onClick: () => void }) {
-  return (
-    <Button
-      type="button"
-      variant="ghost"
-      size="xs"
-      className="hidden @min-[820px]/automation:inline-flex"
-      disabled={pending}
-      onClick={onClick}
-    >
-      {pending ? <Spinner aria-hidden="true" className="size-3.5" /> : <Play aria-hidden="true" />}
-      {label}
-    </Button>
-  );
-}
-
-/** A switch that says why it cannot be used. */
-function RoutineSwitch({
-  checked,
-  title,
-  blocked,
-  pending,
-  onChange,
-}: {
-  checked: boolean;
-  title: string;
-  /** The reason the viewer cannot change it. */
-  blocked?: string;
-  pending: boolean;
-  onChange: (checked: boolean) => void;
-}) {
-  return (
-    <span title={blocked} className="flex">
-      <Switch
-        checked={checked}
-        disabled={!!blocked || pending}
-        aria-label={blocked ? `${title} · ${blocked}` : title}
-        onCheckedChange={onChange}
-      />
-    </span>
   );
 }
 
@@ -363,99 +295,6 @@ function AutopilotRoutine({
         />
       }
       muted={!active}
-    />
-  );
-}
-
-function CheckinRoutine({
-  project,
-  workspaceQuiet,
-}: {
-  project: Project;
-  workspaceQuiet: CheckinQuietHours | null;
-}) {
-  const { t } = useT("autopilots");
-  const { t: tProjects } = useT("projects");
-  const paths = useWorkspacePaths();
-  const { push } = useNavigation();
-  const time = useAutomationTime();
-  const readback = useScheduleReadback();
-  const userId = useAuthStore((s) => s.user?.id);
-  const update = useUpdateProject();
-  const start = useRunProjectCheckin(project.id, project.chat_session_id ?? "");
-  const enabled = Boolean(project.checkin_enabled);
-  const seconds = intervalOf(project);
-  const interval = tProjects(($) => $.wakeup.intervals[seconds]);
-  const daily = seconds === 86400 ? project.checkin_daily_time : null;
-  const cadence = daily
-    ? readback({ ...getDefaultScheduleConfig(daily.timezone), time: { kind: "at", time: daily.time } })
-    : seconds === 86400
-      ? interval
-      : tProjects(($) => $.wakeup.every, { interval });
-  const blocked =
-    project.chat_session_owner_id && project.chat_session_owner_id !== userId
-      ? t(($) => $.automation.routines.checkin_owner_only)
-      : !project.lead_agent_id
-        ? t(($) => $.automation.routines.checkin_needs_lead)
-        : undefined;
-  const run = () =>
-    void start.mutateAsync().then(
-      () => toast.success(t(($) => $.automation.routines.checkin_started)),
-      (err) => toast.error(checkinErrorText(tProjects, err)),
-    );
-  return (
-    <AutomationRow
-      leading={<Layers aria-hidden="true" className={cn("size-4", enabled ? "text-brand" : "text-muted-foreground")} />}
-      title={project.title}
-      chip={
-        <>
-          <Chip>{tProjects(($) => $.wakeup.project)}</Chip>
-          <QuietChip override={project.checkin_quiet_hours} workspaceQuiet={workspaceQuiet} />
-        </>
-      }
-      href={paths.projectDetail(project.id)}
-      meta={[
-        cadence,
-        enabled && project.checkin_last_outcome === "skipped_offline" && (
-          <span className="text-warning">{tProjects(($) => $.wakeup.outcomes.skipped_offline)}</span>
-        ),
-        !enabled && project.checkin_paused_reason === "idle_paused" && tProjects(($) => $.wakeup.idle),
-      ]}
-      actor={project.lead_agent_id ? { type: "agent", id: project.lead_agent_id } : null}
-      time={enabled ? time(project.checkin_next_at) || tProjects(($) => $.wakeup.scheduled) : t(($) => $.status.paused)}
-      actions={
-        !blocked && (
-          <>
-            {enabled && (
-              <RunButton label={tProjects(($) => $.wakeup.run_now)} pending={start.isPending} onClick={run} />
-            )}
-            <CollectionRowMenu label={t(($) => $.actions.row_menu)}>
-              <DropdownMenuItem onClick={() => push(paths.projectDetail(project.id))}>
-                <ExternalLink className="size-3.5" />
-                {t(($) => $.detail.open_project)}
-              </DropdownMenuItem>
-              <DropdownMenuItem disabled={start.isPending} onClick={run}>
-                <Play className="size-3.5" />
-                {tProjects(($) => $.wakeup.run_now)}
-              </DropdownMenuItem>
-            </CollectionRowMenu>
-          </>
-        )
-      }
-      toggle={
-        <RoutineSwitch
-          checked={enabled}
-          title={`${project.title} · ${tProjects(($) => $.wakeup.project)}`}
-          blocked={blocked}
-          pending={update.isPending}
-          onChange={(checked) =>
-            void update
-              .mutateAsync({ id: project.id, checkin_enabled: checked, checkin_interval_seconds: seconds })
-              .catch(() => toast.error(tProjects(($) => $.wakeup.update_failed)))
-          }
-        />
-      }
-      muted={!enabled}
     />
   );
 }

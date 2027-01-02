@@ -28,6 +28,7 @@ vi.mock("@multica/core/api", async (importOriginal) => ({
     getWorkspaceSubscriptionSummary: vi.fn(),
     updateWorkspace: vi.fn(),
     listProjects: vi.fn(async () => []),
+    listWorkspaceWikiChecks: vi.fn(async () => ({ items: [] })),
     listMembers: vi.fn(async () => []),
     listWorkspaces: vi.fn(async () => []),
   },
