@@ -8089,7 +8089,7 @@ WITH open_signal AS MATERIALIZED (
           ELSE source_status.category
       END IN ('unstarted', 'started')
 )
-SELECT recovery.id, recovery.issue_id, recovery.author_type, recovery.author_id, recovery.content, recovery.type, recovery.created_at, recovery.updated_at, recovery.parent_id, recovery.workspace_id, recovery.resolved_at, recovery.resolved_by_type, recovery.resolved_by_id, recovery.source_task_id, recovery.quick_action_id, recovery.via_plugin_id, recovery.revision, recovery.recovery_settled_at, recovery.deleted_at, recovery.suppressed_agent_ids, recovery.pinned_at, recovery.pinned_by_type, recovery.pinned_by_id, recovery.actor_source, recovery.actor_source_label, recovery.question, recovery.question_answer, recovery.question_answered_at, recovery.question_answer_comment_id, recovery.reply_actions
+SELECT recovery.id, recovery.issue_id, recovery.author_type, recovery.author_id, recovery.content, recovery.type, recovery.created_at, recovery.updated_at, recovery.parent_id, recovery.workspace_id, recovery.resolved_at, recovery.resolved_by_type, recovery.resolved_by_id, recovery.source_task_id, recovery.quick_action_id, recovery.via_plugin_id, recovery.revision, recovery.recovery_settled_at, recovery.deleted_at, recovery.suppressed_agent_ids, recovery.pinned_at, recovery.pinned_by_type, recovery.pinned_by_id, recovery.actor_source, recovery.actor_source_label, recovery.question, recovery.question_answer, recovery.question_answered_at, recovery.question_answer_comment_id, recovery.reply_actions, recovery.review_unchanged_since
 FROM open_signal
 JOIN agent_task_queue failed ON failed.id = open_signal.source_task_id
 JOIN agent_task_queue source
@@ -8221,6 +8221,7 @@ func (q *Queries) ListPendingDelegatedFailureRecoveries(ctx context.Context, max
 			&i.QuestionAnsweredAt,
 			&i.QuestionAnswerCommentID,
 			&i.ReplyActions,
+			&i.ReviewUnchangedSince,
 		); err != nil {
 			return nil, err
 		}

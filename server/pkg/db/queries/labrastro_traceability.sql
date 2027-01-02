@@ -58,13 +58,13 @@ ORDER BY created_at DESC, id DESC;
 
 -- name: ListTraceabilityEvidence :many
 -- A comment can be edited or withdrawn after approval. Never read unrelated bodies.
-SELECT c.issue_id, c.id, c.revision,
+SELECT c.issue_id, c.id, c.revision, COALESCE(c.review_unchanged_since, c.revision)::bigint AS unchanged_since,
        CASE WHEN starts_with(c.content, '/note N/A ') THEN c.content ELSE '' END::text AS note
 FROM comment c
 WHERE c.workspace_id = $1 AND c.issue_id = ANY(sqlc.arg(issue_ids)::uuid[]) AND c.deleted_at IS NULL
   AND (c.id = ANY(sqlc.arg(ref_ids)::uuid[]) OR starts_with(c.content, '/note N/A '))
 UNION ALL
-SELECT a.issue_id, a.id, 0::bigint, ''::text
+SELECT a.issue_id, a.id, 0::bigint, 0::bigint, ''::text
 FROM attachment a
 WHERE a.workspace_id = $1 AND a.issue_id = ANY(sqlc.arg(issue_ids)::uuid[]) AND a.id = ANY(sqlc.arg(ref_ids)::uuid[])
 ORDER BY id DESC;

@@ -602,7 +602,13 @@ func TestTraceabilityVersionedEvidence(t *testing.T) {
 	if len(b.Verdicts[0].Evidence) != 2 || b.Verdicts[0].Clause.RevisionNumber != 3 {
 		t.Fatal(b)
 	}
+	resolveCommentHTTP(t, comment)
+	resolveCommentHTTP(t, dbfx.Comment(t, issue, "Answer", testutil.Cols{"parent_id": comment}))
+	read(traceability.Verified)
 	dbfx.Exec(t, "UPDATE comment SET content='Changed', revision=revision+1 WHERE id=$1", comment)
+	read(traceability.NeedsConfirmation)
+	dbfx.Exec(t, "UPDATE comment SET content='TestCheckout passed', revision=revision+1 WHERE id=$1", comment)
+	pinCommentCall(t, testHandler, "POST", comment).Want(200)
 	if b = read(traceability.NeedsConfirmation); b.Cells.Tests == traceability.Verified {
 		t.Fatal(b)
 	}
@@ -974,6 +980,9 @@ func TestTraceabilityReleaseTestSources(t *testing.T) {
 	}
 	var qa verdictItem
 	post("admin", "qa", comment).Want(201).JSON(&qa)
+	resolveCommentHTTP(t, comment)
+	pinCommentCall(t, testHandler, "POST", comment).Want(200)
+	pinCommentCall(t, testHandler, "DELETE", comment).Want(200)
 	e = check(traceability.Verified, 200)
 	if len(e) != 3 || e[1].Source != "review_attested" || !e[1].Accepted || e[1].VerdictID != qa.ID.String() || e[1].ActorID != qa.ActorID.String() || e[1].Revision != 1 {
 		t.Fatal(e)

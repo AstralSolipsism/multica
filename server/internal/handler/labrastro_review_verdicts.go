@@ -572,7 +572,7 @@ func (refs reviewReferences) resolve(ctx context.Context, q *db.Queries, ws pgty
 	}
 	for _, row := range rows {
 		for _, e := range refs[reviewRef{row.IssueID, row.ID}] {
-			e.Unavailable = e.Revision != row.Revision
+			e.Unavailable = e.Revision < row.UnchangedSince || e.Revision > row.Revision
 		}
 	}
 	return rows, nil
