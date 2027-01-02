@@ -10,6 +10,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/multica-ai/multica/server/internal/middleware"
 	"github.com/multica-ai/multica/server/internal/testutil"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
 )
@@ -206,10 +207,14 @@ func TestListWorkspaceWikiChecks(t *testing.T) {
 	f.enable()
 	f.create("session", "Rules", "rules", nil, nil, "## [BR-4] Delivery\nOriginal")
 	a := bindWikiAgent(t, f)
+	dbfx.Exec(t, "UPDATE agent SET visibility='workspace',permission_mode='public_to' WHERE id=$1", a.agent)
+	dbfx.Insert(t, "agent_invocation_target", testutil.Cols{"agent_id": a.agent, "target_type": "workspace", "target_id": testWorkspaceID})
 	adminUser := createTestUserAndMember(t, "admin")
 
 	router := chi.NewRouter()
 	testHandler.RegisterLabrastroWikiCheckSummaryRoutes(router)
+	engRouter := chi.NewRouter()
+	engRouter.Patch("/api/projects/{id}/engineering", testHandler.LabrastroPatchEngineering)
 
 	readChecks := func(userID string) []wikiCheckSummaryItem {
 		t.Helper()
@@ -220,11 +225,6 @@ func TestListWorkspaceWikiChecks(t *testing.T) {
 		testutil.Call(t, router.ServeHTTP, req).Want(200).JSON(&resp)
 		return resp.Items
 	}
-
-	// Machine/task-token credentials must be rejected with 403.
-	taskReq := newRequest(http.MethodGet, "/api/engineering/wiki-checks", nil)
-	taskReq.Header.Set("X-Actor-Source", "task_token")
-	testutil.Call(t, router.ServeHTTP, taskReq).Want(403)
 
 	// Initially bound: last_checked_at may exist, but no automatic investigation yet.
 	items := readChecks(testUserID)
@@ -250,6 +250,20 @@ func TestListWorkspaceWikiChecks(t *testing.T) {
 		t.Fatalf("expected member lead to see can_manage=true, got %+v", leadItems)
 	}
 	dbfx.Exec(t, "UPDATE project SET lead_type=NULL, lead_id=NULL WHERE id=$1", a.project)
+
+	// Archived project-creator agent: wiki-checks and PATCH /engineering must agree on decider.
+	archivedCreator := dbfx.Agent(t, "archived wiki creator", testRuntimeID, testutil.Cols{"owner_id": a.memberUser})
+	dbfx.Exec(t, "UPDATE agent SET archived_at=now() WHERE id=$1", archivedCreator)
+	dbfx.Exec(t, "UPDATE project SET lead_type=NULL, lead_id=NULL, creator_type='agent', creator_id=$1 WHERE id=$2", archivedCreator, a.project)
+	if ownerItems := readChecks(a.memberUser); len(ownerItems) != 1 || !ownerItems[0].CanManage {
+		t.Fatalf("expected owner of archived creator agent to see can_manage=true, got %+v", ownerItems)
+	}
+	if adminItems := readChecks(adminUser); len(adminItems) != 1 || adminItems[0].CanManage {
+		t.Fatalf("expected non-decider admin to see can_manage=false for archived creator project, got %+v", adminItems)
+	}
+	testutil.Call(t, engRouter.ServeHTTP, newRequestAs(a.memberUser, http.MethodPatch, "/api/projects/"+a.project+"/engineering", map[string]any{})).Want(200)
+	testutil.Call(t, engRouter.ServeHTTP, newRequestAs(adminUser, http.MethodPatch, "/api/projects/"+a.project+"/engineering", map[string]any{})).Want(403)
+	dbfx.Exec(t, "UPDATE project SET creator_type='member', creator_id=$1 WHERE id=$2", testUserID, a.project)
 
 	// Trigger a personal Q&A turn (check=false) — must never appear in workspace wiki checks.
 	private := a.ask("member")
@@ -309,4 +323,13 @@ func TestListWorkspaceWikiChecks(t *testing.T) {
 	if len(items) != 1 || items[0].LatestCheck != nil || !items[0].NeedsAttention {
 		t.Fatalf("expected empty latest_check and needs_attention after epoch bump, got %+v", items)
 	}
+
+	// Authenticated task-token request through real middleware must be rejected with 403 by RequireHumanActor.
+	a.start()
+	taskReq := newRequest(http.MethodGet, "/api/engineering/wiki-checks", nil)
+	taskReq.Header.Set("Authorization", "Bearer "+a.token)
+	authedRouter := middleware.Auth(testHandler.Queries, nil, nil)(
+		middleware.RequireWorkspaceMember(testHandler.Queries)(router),
+	)
+	testutil.Call(t, authedRouter.ServeHTTP, taskReq).Want(403)
 }

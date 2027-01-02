@@ -116,13 +116,17 @@ func (h *Handler) listWorkspaceWikiChecks(w http.ResponseWriter, r *http.Request
 	}
 	lookupAgent := func(id pgtype.UUID) (db.Agent, bool, error) {
 		if agentsByID == nil {
-			agents, aErr := h.Queries.ListAgents(ctx, wsUUID)
+			agents, aErr := h.Queries.ListAgentAccessRowsAnyKind(ctx, wsUUID)
 			if aErr != nil {
 				return db.Agent{}, false, aErr
 			}
 			agentsByID = make(map[pgtype.UUID]db.Agent, len(agents))
 			for _, a := range agents {
-				agentsByID[a.ID] = a
+				agentsByID[a.ID] = db.Agent{
+					ID:          a.ID,
+					WorkspaceID: wsUUID,
+					OwnerID:     a.OwnerID,
+				}
 			}
 		}
 		a, ok := agentsByID[id]

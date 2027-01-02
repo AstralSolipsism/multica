@@ -336,17 +336,17 @@ describe("Project periodic work in Automation (1.0 & Classic)", () => {
     mount(true);
     expect(await screen.findByText("W1")).toBeVisible();
 
-    await userEvent.click(screen.getByRole("button", { name: /Filter/i }));
+    await userEvent.click(screen.getByRole("button", { name: "Filter" }));
     await userEvent.hover(await screen.findByRole("menuitem", { name: "Assignee" }));
-    const novaItem = await screen.findByRole("menuitemcheckbox", { name: /Nova/i });
-    const atlasItem = await screen.findByRole("menuitemcheckbox", { name: /Atlas/i });
+    const novaItem = await screen.findByRole("menuitemcheckbox", { name: (label) => label.startsWith("Nova") });
+    const atlasItem = await screen.findByRole("menuitemcheckbox", { name: (label) => label.startsWith("Atlas") });
     expect(novaItem).toHaveTextContent("4");
     expect(atlasItem).toHaveTextContent("2");
 
     await userEvent.keyboard("{Escape}{Escape}");
-    await userEvent.click(screen.getByRole("button", { name: /Filter/i }));
+    await userEvent.click(screen.getByRole("button", { name: "Filter" }));
     await userEvent.hover(await screen.findByRole("menuitem", { name: "Trigger" }));
-    const scheduleItem = await screen.findByRole("menuitemcheckbox", { name: /Schedule/i });
+    const scheduleItem = await screen.findByRole("menuitemcheckbox", { name: (label) => label.startsWith("Schedule") });
     expect(scheduleItem).toHaveTextContent("6");
   });
 
