@@ -21,15 +21,13 @@ import type {
   Agent,
   Attachment,
   ChatMessage,
-  ChatPendingTask,
-  ChatQuickAction,
 } from "@multica/core/types";
+import { CHAT_DEFAULT_H, CHAT_DEFAULT_W, CHAT_MIN_H, CHAT_MIN_W } from "@multica/core/chat";
 import {
   chatKeys,
   pendingChatTaskOptions,
   usePendingChatTurnPolling,
 } from "@multica/core/chat/queries";
-import { enqueuePendingChatTask } from "@multica/core/chat/pending";
 import { upsertChatMessageToCaches } from "@multica/core/chat/message-cache";
 import { resolvePublicFileUrl } from "@multica/core/workspace/avatar-url";
 import { ActorAvatar } from "@multica/ui/components/common/actor-avatar";
@@ -51,14 +49,18 @@ import {
   BookOpen,
   Check,
   ChevronDown,
-  GripVertical,
   Play,
   Plus,
   Undo2,
   X,
 } from "@multica/ui/icons";
 import { ChatInput } from "../chat/components/chat-input";
+import { ChatResizeHandles } from "../chat/components/chat-resize-handles";
 import { ChatWindowMessages } from "../chat/components/chat-window-messages";
+import { seedAcceptedPendingTask } from "../chat/components/use-chat-conversation";
+import { useChatDraftRestore } from "../chat/components/use-chat-draft-restore";
+import { useChatTaskActions } from "../chat/components/use-chat-task-actions";
+import { useAppForeground } from "../common/use-app-foreground";
 import { InspirationCover } from "./item-cover";
 import { inspirationErrorMessage } from "./errors";
 import { useInspirationPlayer } from "./player";
@@ -358,10 +360,8 @@ function clampLayout(layout: ChatLayout): ChatLayout {
   const viewportHeight = window.innerHeight;
   const maxWidth = Math.max(1, viewportWidth - 16);
   const maxHeight = Math.max(1, viewportHeight - 16);
-  const minWidth = Math.min(340, maxWidth);
-  const minHeight = Math.min(380, maxHeight);
-  const width = Math.min(maxWidth, Math.max(minWidth, layout.width));
-  const height = Math.min(maxHeight, Math.max(minHeight, layout.height));
+  const width = Math.min(maxWidth, Math.max(CHAT_MIN_W, layout.width));
+  const height = Math.min(maxHeight, Math.max(CHAT_MIN_H, layout.height));
   return {
     ...layout,
     width,
@@ -371,16 +371,23 @@ function clampLayout(layout: ChatLayout): ChatLayout {
   };
 }
 
+function resizeLayout(layout: ChatLayout, dw: number, dh: number, dockLeft: boolean): ChatLayout {
+  // Keep the opposite edges fixed, including when a drag reaches the viewport.
+  const right = layout.x + layout.width;
+  const bottom = layout.y + layout.height;
+  const availableWidth = (dockLeft ? window.innerWidth - layout.x : right) - 8;
+  const width = Math.min(availableWidth, Math.max(CHAT_MIN_W, layout.width + dw));
+  const height = Math.min(bottom - 8, Math.max(CHAT_MIN_H, layout.height + dh));
+  return { x: dockLeft ? layout.x : right - width, y: bottom - height, width, height, moved: true };
+}
+
 function defaultChatLayout(left: boolean): ChatLayout {
-  if (typeof window === "undefined") {
-    return { x: 16, y: 16, width: 392, height: 560, moved: false };
-  }
+  const size = { width: CHAT_DEFAULT_W, height: CHAT_DEFAULT_H, moved: false };
+  if (typeof window === "undefined") return { ...size, x: 20, y: 20 };
   return clampLayout({
-    x: left ? 16 : window.innerWidth - 392 - 20,
-    y: window.innerHeight - 560 - 20,
-    width: 392,
-    height: 560,
-    moved: false,
+    ...size,
+    x: left ? 20 : window.innerWidth - size.width - 20,
+    y: window.innerHeight - size.height - 20,
   });
 }
 
@@ -402,7 +409,7 @@ type Gesture = {
   startX: number;
   startY: number;
   layout: ChatLayout;
-  kind: "move" | "resize";
+  kind: "move" | "left" | "top" | "corner";
 };
 
 export function InspirationChat({
@@ -421,17 +428,20 @@ export function InspirationChat({
   onRequestAgentPicker: () => void;
 }) {
   const { t } = useT("inspiration");
+  const { t: tAgents } = useT("agents");
   const agent = managementAgent.agent;
   const agentId = managementAgent.agent_id;
   const queryClient = useQueryClient();
   const [open, setOpen] = useState(false);
   const [sessionId, setSessionId] = useState<string | null>(null);
-  const [sending, setSending] = useState(false);
+  const [action, setAction] = useState<"sending" | "stopping" | null>(null);
+  const stopRequested = useRef(false);
   const [sendError, setSendError] = useState<string | null>(null);
   const [sendScrollNonce, setSendScrollNonce] = useState(0);
   const [undoneOperations, setUndoneOperations] = useState<Record<string, ReadonlySet<string>>>({});
-  const storageKey = `inspiration-chat:${workspaceId}:window`;
+  const draftKey = `inspiration-chat:${workspaceId}`;
   const dockLeft = isAdmin && focus.view === "review";
+  const storageKey = `${draftKey}:window${dockLeft ? ":review" : ""}`;
   const [layout, setLayout] = useState<ChatLayout>(() => readChatLayout(storageKey, dockLeft));
   const layoutRef = useRef(layout);
   layoutRef.current = layout;
@@ -458,15 +468,39 @@ export function InspirationChat({
   }, [agentId]);
 
   useEffect(() => {
-    const onResize = () => setLayout((current) => clampLayout(current));
+    const onResize = () => setLayout((current) =>
+      current.moved ? clampLayout(current) : defaultChatLayout(dockLeft),
+    );
     window.addEventListener("resize", onResize);
     return () => window.removeEventListener("resize", onResize);
-  }, []);
+  }, [dockLeft]);
 
   const pendingQuery = useQuery(pendingChatTaskOptions(sessionId ?? ""));
   const pendingTask = pendingQuery.data;
   const pendingTaskId = pendingTask?.task_id ?? null;
   usePendingChatTurnPolling(workspaceId, sessionId ?? "", pendingTaskId);
+  const appForeground = useAppForeground();
+  const { restoreDraftRequest, enqueueLocalRestore, handleRestoreDraftApplied } =
+    useChatDraftRestore(sessionId, open && appForeground);
+  const { cancelChatTask } = useChatTaskActions(sessionId, enqueueLocalRestore);
+  const cancelTurn = useCallback(async (taskId: string, targetSessionId: string) => {
+    const result = await cancelChatTask(taskId, targetSessionId, {
+      restoreDraftToInput: true,
+      source: "inspiration-chat",
+    });
+    if (!result) toast.error(tAgents(($) => $.row_actions.cancel_failed_toast));
+  }, [cancelChatTask, tAgents]);
+
+  const stop = useCallback(() => {
+    if (action === "sending") {
+      // A first send may still be creating the session or awaiting its task id.
+      stopRequested.current = true;
+      setAction("stopping");
+    } else if (!action && pendingTaskId && sessionId) {
+      setAction("stopping");
+      void cancelTurn(pendingTaskId, sessionId).finally(() => setAction(null));
+    }
+  }, [action, cancelTurn, pendingTaskId, sessionId]);
 
   const persistLayout = useCallback((next: ChatLayout) => {
     try {
@@ -476,22 +510,16 @@ export function InspirationChat({
     }
   }, [storageKey]);
 
-  const finishGesture = useCallback((event: PointerEvent<HTMLButtonElement>) => {
+  const finishGesture = useCallback((event: PointerEvent) => {
     if (gestureRef.current?.pointerId !== event.pointerId) return;
     gestureRef.current = null;
-    const next = { ...layoutRef.current, moved: true };
-    layoutRef.current = next;
-    setLayout(next);
-    persistLayout(next);
-    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
-      event.currentTarget.releasePointerCapture(event.pointerId);
-    }
+    persistLayout(layoutRef.current);
   }, [persistLayout]);
 
-  const startGesture = useCallback((event: PointerEvent<HTMLButtonElement>, kind: Gesture["kind"]) => {
+  const startGesture = useCallback((event: PointerEvent, kind: Gesture["kind"]) => {
     if (event.button !== 0 || gestureRef.current) return;
     event.preventDefault();
-    event.currentTarget.focus();
+    if (event.currentTarget instanceof HTMLButtonElement) event.currentTarget.focus();
     event.currentTarget.setPointerCapture(event.pointerId);
     gestureRef.current = {
       pointerId: event.pointerId,
@@ -502,19 +530,24 @@ export function InspirationChat({
     };
   }, []);
 
-  const moveGesture = useCallback((event: PointerEvent<HTMLButtonElement>) => {
+  const moveGesture = useCallback((event: PointerEvent) => {
     const gesture = gestureRef.current;
     if (!gesture || gesture.pointerId !== event.pointerId) return;
     const dx = event.clientX - gesture.startX;
     const dy = event.clientY - gesture.startY;
-    const next = clampLayout(gesture.kind === "move"
-      ? { ...gesture.layout, x: gesture.layout.x + dx, y: gesture.layout.y + dy, moved: true }
-      : { ...gesture.layout, width: gesture.layout.width + dx, height: gesture.layout.height + dy, moved: true });
+    const next = gesture.kind === "move"
+      ? clampLayout({ ...gesture.layout, x: gesture.layout.x + dx, y: gesture.layout.y + dy, moved: true })
+      : resizeLayout(
+          gesture.layout,
+          gesture.kind === "top" ? 0 : dockLeft ? dx : -dx,
+          gesture.kind === "left" ? 0 : -dy,
+          dockLeft,
+        );
     layoutRef.current = next;
     setLayout(next);
-  }, []);
+  }, [dockLeft]);
 
-  const nudge = useCallback((event: KeyboardEvent<HTMLButtonElement>, kind: Gesture["kind"]) => {
+  const nudge = useCallback((event: KeyboardEvent<HTMLButtonElement>, kind: "move" | "resize") => {
     const directions: Record<string, [number, number]> = {
       ArrowLeft: [-1, 0],
       ArrowRight: [1, 0],
@@ -526,13 +559,15 @@ export function InspirationChat({
     event.preventDefault();
     const distance = event.shiftKey ? 48 : 16;
     const current = layoutRef.current;
-    const next = clampLayout(kind === "move"
-      ? { ...current, x: current.x + direction[0] * distance, y: current.y + direction[1] * distance, moved: true }
-      : { ...current, width: current.width + direction[0] * distance, height: current.height + direction[1] * distance, moved: true });
+    const dx = direction[0] * distance;
+    const dy = direction[1] * distance;
+    const next = kind === "move"
+      ? clampLayout({ ...current, x: current.x + dx, y: current.y + dy, moved: true })
+      : resizeLayout(current, dx, dy, dockLeft);
     layoutRef.current = next;
     setLayout(next);
     persistLayout(next);
-  }, [persistLayout]);
+  }, [dockLeft, persistLayout]);
 
   const sendMessage = useCallback(async (
     content: string,
@@ -541,8 +576,9 @@ export function InspirationChat({
     draftAttachments: Attachment[] = [],
   ): Promise<boolean> => {
     const text = content.trim();
-    if (!text || !agentId || sending || pendingTaskId) return false;
-    setSending(true);
+    if (!text || !agentId || action || pendingTaskId) return false;
+    stopRequested.current = false;
+    setAction("sending");
     setSendError(null);
     try {
       let targetSessionId = sessionId;
@@ -553,6 +589,7 @@ export function InspirationChat({
         );
         targetSessionId = session.id;
         setSessionId(targetSessionId);
+        if (stopRequested.current) return false;
       }
       const wireContent = appendKbContext(text, focus);
       const result = await api.sendChatMessage(
@@ -572,37 +609,22 @@ export function InspirationChat({
       };
       upsertChatMessageToCaches(queryClient, targetSessionId, message, { seedIfMissing: true });
       if (result.steered !== true) {
-        queryClient.setQueryData<ChatPendingTask | undefined>(
-          chatKeys.pendingTask(targetSessionId),
-          (old) => {
-            const next = enqueuePendingChatTask(old, {
-              task_id: result.task_id,
-              status: "queued",
-              created_at: result.created_at,
-              message_id: result.message_id,
-              content: wireContent,
-            }, result.queued);
-            if (result.supports_queue === true || old?.supports_queue === true) {
-              next.supports_queue = true;
-            }
-            return next;
-          },
-        );
-        void queryClient.invalidateQueries({ queryKey: chatKeys.pendingTask(targetSessionId) });
+        seedAcceptedPendingTask(queryClient, targetSessionId, { ...result, content: wireContent });
       }
       void queryClient.invalidateQueries({ queryKey: chatKeys.messages(targetSessionId) });
       void queryClient.invalidateQueries({ queryKey: chatKeys.messagesPage(targetSessionId) });
       void queryClient.invalidateQueries({ queryKey: chatKeys.sessions(workspaceId) });
       commitInput?.();
+      if (stopRequested.current) await cancelTurn(result.task_id, targetSessionId);
       if (!result.queued) setSendScrollNonce((nonce) => nonce + 1);
       return true;
     } catch (error) {
       setSendError(inspirationErrorMessage(error, t(($) => $.chat.send_failed), t(($) => $.common.admin_required)));
       return false;
     } finally {
-      setSending(false);
+      setAction(null);
     }
-  }, [agentId, focus, pendingTaskId, queryClient, sending, sessionId, t, workspaceId]);
+  }, [action, agentId, cancelTurn, focus, pendingTaskId, queryClient, sessionId, t, workspaceId]);
 
   const renderContent = useCallback((
     content: string,
@@ -646,7 +668,7 @@ export function InspirationChat({
 
   if (!open || !agent) {
     return (
-      <div className="fixed bottom-5 right-5 z-50">
+      <div className={cn("fixed bottom-5 z-50", dockLeft ? "left-5" : "right-5")}>
         {agent ? (
           <button
             type="button"
@@ -678,78 +700,78 @@ export function InspirationChat({
     <section
       role="dialog"
       aria-label={t(($) => $.chat.conversation_label, { name: agent.name })}
-      className="fixed z-50 flex min-h-0 flex-col overflow-hidden rounded-xl border border-border bg-background shadow-floating"
+      className="fixed z-50 flex flex-col overflow-hidden rounded-2xl bg-surface-raised shadow-floating ring-1 ring-floating-border @container"
+      onPointerMove={moveGesture}
+      onPointerUp={finishGesture}
+      onPointerCancel={finishGesture}
       style={{ left: layout.x, top: layout.y, width: layout.width, height: layout.height }}
     >
-      <header className="flex h-12 shrink-0 items-center gap-1 border-b border-border bg-muted/35 pr-2">
+      <div className={cn(
+        "pointer-events-none absolute inset-0 z-20 touch-none [&>div]:pointer-events-auto",
+        dockLeft && "-scale-x-100 [&>.cursor-nw-resize]:cursor-ne-resize",
+      )}>
+        <ChatResizeHandles onDragStart={startGesture} />
+      </div>
+      <header className="flex shrink-0 items-center gap-2 border-b border-border/60 px-4 py-3">
         <button
           type="button"
           aria-label={t(($) => $.chat.move_window)}
-          className="flex min-w-0 flex-1 cursor-grab touch-none items-center gap-2 self-stretch px-3 text-left outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring active:cursor-grabbing"
+          className="flex min-w-0 flex-1 cursor-grab touch-none items-center gap-2 self-stretch text-left outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring active:cursor-grabbing"
           onPointerDown={(event) => startGesture(event, "move")}
-          onPointerMove={moveGesture}
-          onPointerUp={finishGesture}
-          onPointerCancel={finishGesture}
           onKeyDown={(event) => nudge(event, "move")}
         >
-          <AgentAvatar name={agent.name} avatarUrl={agent.avatar_url} size="lg" />
+          <AgentAvatar name={agent.name} avatarUrl={agent.avatar_url} size="md" />
           <span className="min-w-0 flex-1 truncate font-medium">{agent.name}</span>
-          <GripVertical className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+        </button>
+        <button
+          type="button"
+          className="sr-only focus:not-sr-only focus:text-caption"
+          onKeyDown={(event) => nudge(event, "resize")}
+        >
+          {t(($) => $.chat.resize_window)}
         </button>
         <IconButton label={t(($) => $.chat.collapse)} size="icon-sm" onClick={() => setOpen(false)}>
           <X aria-hidden />
         </IconButton>
       </header>
 
-      <div className="flex min-h-0 flex-1 flex-col @container">
-        <ChatWindowMessages
-          sessionId={sessionId}
-          pendingTask={pendingTask}
-          pendingTaskLoading={!!sessionId && pendingQuery.isLoading}
-          availability={undefined}
-          onQuickAction={(action: ChatQuickAction) => sendMessage(action.prompt)}
-          quickActionsDisabled={sending || !!pendingTaskId}
-          quickActionsPendingMessageId={null}
-          sendScrollNonce={sendScrollNonce}
-          transformContent={stripKbContext}
-          transformUserContent={stripKbContext}
-          renderContent={renderContent}
-        >
-          <div className="flex flex-1 items-center justify-center px-8 text-center text-caption leading-6 text-muted-foreground">
-            {t(($) => $.chat.empty_hint, { name: agent.name })}
-          </div>
-        </ChatWindowMessages>
-        {sendError ? (
-          <div role="alert" className="mx-3 mb-2 rounded-lg bg-destructive/10 px-3 py-2 text-caption text-destructive">
-            {sendError}
-          </div>
-        ) : null}
-      </div>
-
-      <div className="shrink-0 border-t border-border">
-        <ChatInput
-          onSend={(content, attachmentIds, commitInput, draftAttachments) =>
-            sendMessage(content, attachmentIds, commitInput, draftAttachments)
-          }
-          uploadEnabled
-          disabled={sending || !!pendingTaskId}
-          agentName={agent.name}
-          draftKeyOverride={`inspiration-chat:${workspaceId}`}
-          editorKeyOverride={`inspiration-chat:${workspaceId}`}
-        />
-      </div>
-      <button
-        type="button"
-        aria-label={t(($) => $.chat.resize_window)}
-        className="absolute bottom-0 right-0 z-10 size-5 cursor-nwse-resize touch-none rounded-tl-md text-muted-foreground outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
-        onPointerDown={(event) => startGesture(event, "resize")}
-        onPointerMove={moveGesture}
-        onPointerUp={finishGesture}
-        onPointerCancel={finishGesture}
-        onKeyDown={(event) => nudge(event, "resize")}
+      <ChatWindowMessages
+        sessionId={sessionId}
+        pendingTask={pendingTask}
+        pendingTaskLoading={!!sessionId && pendingQuery.isLoading}
+        availability={undefined}
+        onQuickAction={({ prompt }) => sendMessage(prompt)}
+        quickActionsDisabled={!!action || !!pendingTaskId}
+        quickActionsPendingMessageId={null}
+        sendScrollNonce={sendScrollNonce}
+        transformContent={stripKbContext}
+        transformUserContent={stripKbContext}
+        renderContent={renderContent}
       >
-        <GripVertical className="ml-auto size-3 rotate-45" aria-hidden />
-      </button>
+        <div className="flex flex-1 items-center justify-center px-8 text-center text-caption leading-6 text-muted-foreground">
+          {t(($) => $.chat.empty_hint, { name: agent.name })}
+        </div>
+      </ChatWindowMessages>
+      {sendError ? (
+        <div role="alert" className="mx-3 mb-2 rounded-lg bg-destructive/10 px-3 py-2 text-caption text-destructive">
+          {sendError}
+        </div>
+      ) : null}
+      <ChatInput
+        onSend={sendMessage}
+        uploadEnabled
+        disabled={!!action}
+        isRunning={!!pendingTaskId && !action}
+        canStopSubmitting={action === "sending"}
+        onStop={stop}
+        agentName={agent.name}
+        draftKeyOverride={draftKey}
+        editorKeyOverride={draftKey}
+        restoreDraftRequest={restoreDraftRequest && restoreDraftRequest.sessionId === sessionId
+          ? { ...restoreDraftRequest, sessionId: draftKey, content: stripKbContext(restoreDraftRequest.content) }
+          : null}
+        onRestoreDraftApplied={handleRestoreDraftApplied}
+      />
     </section>
   );
 }

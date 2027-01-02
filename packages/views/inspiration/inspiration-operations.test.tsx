@@ -3,7 +3,10 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import userEvent, { type UserEvent } from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createQueryClient } from "@multica/core";
+import { createAuthStore, registerAuthStore } from "@multica/core/auth";
+import { createChatStore, registerChatStore, useChatStore } from "@multica/core/chat";
 import { I18nProvider } from "@multica/core/i18n/react";
+import { getTestResources } from "../test/i18n";
 import zhHansInspiration from "../locales/zh-Hans/inspiration.json";
 import {
   api,
@@ -39,7 +42,7 @@ const { openItem, toast } = vi.hoisted(() => ({
 
 vi.mock("sonner", () => ({ toast }));
 vi.mock("./player", () => ({ useInspirationPlayer: () => ({ openItem }) }));
-vi.mock("../chat/components/chat-input", () => ({ ChatInput: () => null }));
+vi.mock("@multica/core/hooks", () => ({ useWorkspaceId: () => "ws-1" }));
 vi.mock("../chat/components/chat-window-messages", () => ({
   ChatWindowMessages: ({ renderContent }: {
     renderContent: (content: string, renderDefault: (value: string) => ReactNode) => ReactNode;
@@ -49,6 +52,17 @@ vi.mock("@multica/core/api", async (importOriginal) => ({
   ...(await importOriginal<typeof CoreApi>()),
   api: {
     getBaseUrl: vi.fn(() => ""),
+    createChatSession: vi.fn(async () => ({ id: "session" })),
+    sendChatMessage: vi.fn(),
+    getPendingChatTask: vi.fn(async () => ({})),
+    listChatDraftRestores: vi.fn(async () => ({ restores: [] })),
+    cancelTaskById: vi.fn(async () => ({
+      id: "task",
+      cancelled_chat_message: {
+        chat_session_id: "session", message_id: "message", restore_to_input: true,
+        content: 'hello\n<!--kb-ctx:{"view":"gallery"}-->',
+      },
+    })),
     ingestInspiration: vi.fn(),
     listInspirationItems: vi.fn(),
     listInspirationIngestJobs: vi.fn(),
@@ -87,7 +101,7 @@ function renderWithQuery(ui: ReactElement, client = new QueryClient({
   return {
     client,
     ...render(
-      <I18nProvider locale="zh-Hans" resources={{ "zh-Hans": { inspiration: zhHansInspiration } }}>
+      <I18nProvider locale="zh-Hans" resources={getTestResources("zh-Hans")}>
         <QueryClientProvider client={client}>{ui}</QueryClientProvider>
       </I18nProvider>,
     ),
@@ -953,16 +967,69 @@ describe("InspirationChat", () => {
     caller: { user_id: "user-1", name: "User", role: "member" },
   });
 
-  function chat(workspaceId: string) {
+  beforeEach(() => {
+    registerAuthStore(createAuthStore({ api, storage: localStorage, cookieAuth: true }));
+    registerChatStore(createChatStore({ storage: localStorage }));
+  });
+
+  function chat(workspaceId: string, review = false) {
     return <InspirationChat
       workspaceId={workspaceId}
       managementAgent={managementAgent}
-      isAdmin={false}
-      focus={{ view: "gallery" }}
+      isAdmin={review}
+      focus={{ view: review ? "review" : "gallery" }}
       onOpenConcept={vi.fn()}
       onRequestAgentPicker={vi.fn()}
     />;
   }
+
+  it("docks the launcher and window on the left in review and caps the composer against the dialog", () => {
+    localStorage.setItem("inspiration-chat:ws-1:window", JSON.stringify({
+      x: 600, y: 40, width: 380, height: 600, moved: true,
+    }));
+    renderWithQuery(chat("ws-1", true));
+    const launcher = screen.getByRole("button", { name: "打开与KB Agent的对话" });
+    expect(launcher.parentElement).toHaveClass("left-5");
+    fireEvent.click(launcher);
+    const dialog = screen.getByRole("dialog");
+    expect(dialog).toHaveStyle({ left: "20px" });
+    expect(dialog).toHaveClass("@container", "flex-col");
+    expect(dialog.querySelector('[data-mc="chat-input"]')?.parentElement?.parentElement).toBe(dialog);
+    const width = parseFloat(dialog.style.width);
+    fireEvent.keyDown(screen.getByRole("button", { name: "调整对话窗口大小，使用方向键" }), { key: "ArrowRight" });
+    expect(dialog).toHaveStyle({ left: "20px", width: `${width + 16}px` });
+  });
+
+  it.each(["running", "submitting"])("stops a turn (%s) and restores the draft without its focus marker", async (phase) => {
+    vi.spyOn(document, "hasFocus").mockReturnValue(true);
+    const sent = { task_id: "task", message_id: "message", created_at: "2026-01-01T00:00:00Z" };
+    const request = Promise.withResolvers<typeof sent>();
+    vi.mocked(api.sendChatMessage).mockReturnValueOnce(request.promise);
+    useChatStore.getState().setInputDraft("inspiration-chat:ws-1", "hello");
+    const user = userEvent.setup();
+    renderWithQuery(chat("ws-1"));
+    await user.click(screen.getByRole("button", { name: "打开与KB Agent的对话" }));
+    await waitFor(() => expect(document.querySelector(".tiptap")).toHaveTextContent("hello"));
+    await user.click(screen.getByRole("button", { name: "发送" }));
+    await waitFor(() => expect(api.sendChatMessage).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(api.sendChatMessage).mock.calls[0]?.[1]).toBe('hello\n<!--kb-ctx:{"view":"gallery"}-->');
+    if (phase === "running") {
+      vi.mocked(api.getPendingChatTask).mockResolvedValueOnce({ task_id: "task", status: "running" });
+      request.resolve(sent);
+      await waitFor(() => expect(document.querySelector(".tiptap")?.textContent).toBe(""));
+    }
+    const stop = await screen.findByRole("button", { name: "停止" });
+    if (phase === "running") {
+      stop.focus();
+      await user.keyboard("{Enter}");
+    } else {
+      await user.click(stop);
+    }
+    if (phase === "submitting") request.resolve(sent);
+    await waitFor(() => expect(api.cancelTaskById).toHaveBeenCalledWith("task", { workspace: { workspaceId: "ws-1" } }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "发送" })).toBeEnabled());
+    expect(document.querySelector(".tiptap")?.textContent).toBe("hello");
+  });
 
   async function undoAndCollapse(user: UserEvent) {
     await user.click(screen.getByRole("button", { name: "打开与KB Agent的对话" }));
@@ -1016,7 +1083,7 @@ describe("InspirationChat", () => {
     await waitFor(() => expect(screen.getByRole("button", { name: "已撤销" })).toBeDisabled());
 
     view.rerender(
-      <I18nProvider locale="zh-Hans" resources={{ "zh-Hans": { inspiration: zhHansInspiration } }}>
+      <I18nProvider locale="zh-Hans" resources={getTestResources("zh-Hans")}>
         <QueryClientProvider client={client}>{chat("ws-2")}</QueryClientProvider>
       </I18nProvider>,
     );
@@ -1025,7 +1092,7 @@ describe("InspirationChat", () => {
     await waitFor(() => expect(api.undoInspirationOperation).toHaveBeenCalledWith("ws-2", "chat-op"));
 
     view.rerender(
-      <I18nProvider locale="zh-Hans" resources={{ "zh-Hans": { inspiration: zhHansInspiration } }}>
+      <I18nProvider locale="zh-Hans" resources={getTestResources("zh-Hans")}>
         <QueryClientProvider client={client}>{chat("ws-1")}</QueryClientProvider>
       </I18nProvider>,
     );
