@@ -140,6 +140,12 @@ PR 是怎么关联上的，不影响结果：标题、分支名和正文里的 `
 
 新 QA 结论会记录签署时的资格依据。换人只影响今后谁能签署。缺少这项依据的旧记录仍按当前工作流核验。
 
+审阅前运行 `multica issue verdict list <issue-id> --output json`。登记时用 `--pr`、`--head-sha`、`--base-sha` 和 `--contract-snapshot-sha256` 指明本次审阅的 PR、提交对和契约摘要。摘要为空时传 `--contract-snapshot-sha256=""`。提交对或契约变化后，重新核对受影响的范围。
+
+登记后再次查询。遇到 `verdict_outcome_unknown` 时，对照新增记录的签署人、阶段、结论、版本、路径和证据，只有确认未写入才能重试。已写入的结论也可能过期，需核对 `latest`、`validity` 和 `source_mismatch`。
+
+置顶或折叠评论时保留原有的测试确认。编辑正文后需要重新确认。
+
 指定的 QA 或项目拍板人可以对特定文件提出重验。用 `multica issue verdict list <issue-id>` 查询请求 ID。独立 QA 通过时须引用该请求并覆盖全部指定路径。多个文件可重复使用 `--reviewed-path`。每次重验和整体验收分别记录。
 
 ```sh

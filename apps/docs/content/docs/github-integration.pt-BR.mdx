@@ -140,6 +140,12 @@ A matriz de rastreabilidade e a verificação de liberação mostram as fontes p
 
 Os novos pareceres de QA registram a autorização no momento da assinatura. A troca de responsável afeta apenas as próximas assinaturas. Os registros antigos sem essa informação ainda seguem o fluxo atual.
 
+Antes da revisão, execute `multica issue verdict list <issue-id> --output json`. Ao registrar o parecer, informe os valores revisados com `--pr`, `--head-sha`, `--base-sha` e `--contract-snapshot-sha256`. Se o hash do contrato estiver vazio, use `--contract-snapshot-sha256=""`. Se a comparação ou o contrato mudar, revise o escopo afetado.
+
+Consulte a lista após o registro. Se receber `verdict_outcome_unknown`, compare o autor, a etapa, o parecer, as versões, os caminhos e as evidências dos novos registros com o que você enviou. Só tente de novo após confirmar que a gravação não ocorreu. Um parecer salvo já pode estar desatualizado. Confira `latest`, `validity` e `source_mismatch`.
+
+Fixar ou resolver um comentário preserva a evidência assinada. Editar o texto exige uma nova confirmação.
+
 A pessoa designada para QA ou quem tem poder de decisão no projeto pode solicitar nova verificação de arquivos específicos. Consulte o ID da solicitação com `multica issue verdict list <issue-id>`. A aprovação independente de QA deve citar a solicitação e cobrir todos os caminhos indicados. Repita `--reviewed-path` para cada arquivo. Cada solicitação é acompanhada separadamente do parecer geral de QA.
 
 ```sh
