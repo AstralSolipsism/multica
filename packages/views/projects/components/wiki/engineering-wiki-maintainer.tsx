@@ -300,7 +300,8 @@ function ReceiptScope({ project, base, value, onChange, disabled }: {
         const found = sections.some(s => matchesReceiptRule(rule, s.anchor, s.key));
         return <label key={rule} className="flex items-start gap-2 py-1">
           <Checkbox checked={selected.has(rule)} disabled={disabled} onCheckedChange={checked => toggle(rule, checked)} />
-          <span><code className="whitespace-pre-wrap">{rule}</code> · {t(($) => rule.endsWith("*") ? $.wikiAgent.prefix : $.wikiAgent.legacy)}
+          <span><code className="whitespace-pre-wrap">{rule.trim() === rule ? rule : JSON.stringify(rule)}</code>
+            {rule.endsWith("*") ? <> · {t(($) => $.wikiAgent.prefix)}</> : found && <> · {t(($) => $.wikiAgent.crossPage)}</>}
             {!found && <span className="text-warning"> · {t(($) => $.wikiAgent.unmatched)}</span>}
           </span>
         </label>;

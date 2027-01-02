@@ -400,6 +400,7 @@ it("selects one exact section and preserves unmatched, cross-page and prefix rul
   const base = ["API-*", "gone#old", "a,b", " BR-4 ", "BR-4"];
   const { getWikiAgent, setWikiAgent } = renderEditor({ ...assigned, fact_sync_scope: base });
   expect(await screen.findByText("gone#old")).toBeVisible();
+  expect(screen.getByRole("checkbox", { name: "BR-4 · All pages with this anchor" })).toBeChecked();
   expect(screen.getByRole("checkbox", { name: name => name.startsWith("Integration · Public endpoints") })).toBeChecked();
   expect(screen.getByRole("checkbox", { name: name => name.startsWith("Orders · Returns") })).toBeChecked();
   const add = screen.getByRole("checkbox", { name: "Orders · Refund notice" });
@@ -419,6 +420,19 @@ it("selects one exact section and preserves unmatched, cross-page and prefix rul
   await waitFor(() => expect(setWikiAgent).toHaveBeenLastCalledWith("ws", "shop", {
     binding_epoch: 2, base_fact_sync_scope: next, fact_sync_scope: [],
   }));
+});
+
+it("drops a conflicting draft on cancel without restoring permissions cleared by another editor", async () => {
+  const { getWikiAgent, setWikiAgent } = renderEditor();
+  fireEvent.click(await screen.findByRole("checkbox", { name: "Orders · Refund notice" }));
+  getWikiAgent.mockResolvedValue({ ...assigned, fact_sync_scope: [] });
+  setWikiAgent.mockRejectedValueOnce(new ApiError("Conflict", 409, "Conflict", { code: "wiki_settings_conflict" }));
+  fireEvent.click(button("Save"));
+  await screen.findByRole("alert");
+  expect(button("Save")).toBeDisabled();
+  fireEvent.click(button("Cancel"));
+  expect(await screen.findByRole("checkbox", { name: "Orders · Returns" })).not.toBeChecked();
+  expect(setWikiAgent).toHaveBeenCalledTimes(1);
 });
 
 it("retries a paused scan without resending the binding, scope or cadence", async () => {
