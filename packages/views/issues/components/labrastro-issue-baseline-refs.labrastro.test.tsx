@@ -5,6 +5,7 @@ import { ApiError, IssueClauseBindingSchema, setApiInstance, WikiIssueRefSchema,
 import { WorkspaceSlugProvider } from "@multica/core/paths";
 import { projectKeys, wikiIssueRefsOptions } from "@multica/core/projects/queries";
 import { createQueryClient } from "@multica/core/query-client";
+import type { TimelineEntry } from "@multica/core/types";
 import { DropdownMenu, DropdownMenuContent } from "@multica/ui/components/ui/dropdown-menu";
 import { EngineeringViewsProvider } from "../../layout/dashboard-layout";
 import { NavigationProvider } from "../../navigation";
@@ -87,15 +88,18 @@ beforeEach(() => {
 
 afterEach(() => { cleanup(); client.clear(); });
 
-function renderRefs(projectId: string | null, variant?: "page" | "peek", closed: boolean | "cancelled" = false) {
+function renderRefs(projectId: string | null, variant?: "page" | "peek", closed: boolean | "cancelled" = false,
+  activity?: { timeline?: TimelineEntry[]; question?: TimelineEntry; onQuestion: (id: string) => void }) {
+  const status = closed === true ? "done" : closed || "qa";
   return renderWithI18n(<QueryClientProvider client={client}>
     <EngineeringViewsProvider>
       <WorkspaceSlugProvider slug="dev">
         <NavigationProvider value={{ push: vi.fn(), replace: vi.fn(), back: vi.fn(),
           pathname: "/", searchParams: new URLSearchParams(), hash: "", getShareableUrl: (path) => path }}>
-          <IssueBaselineRefsSection projectId={projectId} issueId="task" variant={variant}
+          <IssueBaselineRefsSection variant={variant}
+            issue={{ project_id: projectId, id: "task", status, assignee_type: "agent", assignee_id: "inspector" }}
             category={closed === "cancelled" ? "closed" : closed ? "done" : "started"}
-            status={closed === true ? "done" : closed || "qa"} />
+            resolveStatusLabel={key => key.toUpperCase()} getActorName={(_, id) => id} {...activity} />
         </NavigationProvider>
       </WorkspaceSlugProvider>
     </EngineeringViewsProvider>
@@ -227,15 +231,33 @@ const snapshot = {
 };
 const merge = { ...merged, operation: "managed_merge", allowed: true, patches: [snapshot], missing_items: [], release_gate_mode: "observe" };
 
+const activity: TimelineEntry = { type: "activity", action: "status_changed", id: "change", created_at: "now", actor_type: "member", actor_id: "member",
+  details: { to: "qa", handoff_to_type: "agent", handoff_to_id: "inspector" } };
+
 it("only identifies a recipient for a matching workflow handoff that still applies", () => {
   const issue = { status: "qa", assignee_type: "agent", assignee_id: "inspector" } as const;
-  const activity = { type: "activity", action: "status_changed", id: "change", created_at: "now", actor_type: "member", actor_id: "member",
-    details: { to: "qa", handoff_to_type: "agent", handoff_to_id: "inspector" } } as const;
   expect(currentHandoff(issue, [])).toBeUndefined();
   expect(currentHandoff(issue, [activity])).toEqual({ type: "agent", id: "inspector" });
   expect(currentHandoff({ ...issue, status: "reopened" }, [activity])).toBeUndefined();
   expect(currentHandoff({ ...issue, assignee_id: "archivist" }, [activity])).toBeUndefined();
   expect(currentHandoff(issue, [activity, { ...activity, action: "assignee_changed" }])).toBeUndefined();
+});
+
+it("only shows the handoff and question when the host has a current timeline", async () => {
+  const question: TimelineEntry = { type: "comment", id: "ask", actor_type: "agent", actor_id: "inspector", created_at: "now",
+    question: { questions: [{ id: "choice", type: "single", title: "Which target?", options: [], allow_other: true }] } };
+  const onQuestion = vi.fn();
+  renderRefs("project", "peek", false, { question, onQuestion });
+  await screen.findByRole("button", { name: "Delivery details" });
+  expect(screen.queryByText("QA · Handed to inspector")).toBeNull();
+  expect(screen.queryByText("Decision pending · Which target?")).toBeNull();
+  cleanup();
+  renderRefs("project", "page", false, { timeline: [activity, question], question, onQuestion });
+  expect(await screen.findByText("QA · Handed to inspector")).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Decision pending · Which target?" }));
+  expect(onQuestion).toHaveBeenCalledExactlyOnceWith("ask");
+  expect(within(await openDetails()).getByText("QA · Handed to inspector")).toBeVisible();
+  expect(preview).not.toHaveBeenCalled();
 });
 
 it("shows a missing review once across both operations while preserving QA accepted at merge", async () => {

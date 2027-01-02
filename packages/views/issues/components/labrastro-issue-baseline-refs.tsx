@@ -72,15 +72,18 @@ export function currentHandoff(issue: Pick<Issue, "status" | "assignee_type" | "
 }
 
 type IssueContext = {
-  projectId: string | null; issueId: string; category: IssueStatusCategory; status: string;
-  handoff?: string;
+  issue: Pick<Issue, "id" | "project_id" | "status" | "assignee_type" | "assignee_id">;
+  category: IssueStatusCategory;
+  timeline?: TimelineEntry[];
+  resolveStatusLabel: (status: string) => string;
+  getActorName: (type: string, id: string) => string;
   question?: TimelineEntry; onQuestion?: (commentId: string) => void;
 };
 
 export function IssueBaselineRefsSection({ variant, ...context }: IssueContext & { variant?: "page" | "peek" }) {
   const { t } = useT("engineering");
   const wsId = useWorkspaceId();
-  const { projectId, issueId } = context;
+  const { project_id: projectId, id: issueId } = context.issue;
   const guest = useIsGuest(wsId);
   const [sectionOpen, setSectionOpen] = useState(true);
   const project = projectId ?? "";
@@ -297,9 +300,10 @@ function DeliveryDialog({ open, setOpen, children, wide }: {
   );
 }
 
-function IssueDelivery({ projectId, issueId, category, status, handoff, question, onQuestion, refs, readOnly }: IssueContext & {
+function IssueDelivery({ issue: task, category, timeline, resolveStatusLabel, getActorName, question: openQuestion, onQuestion, refs, readOnly }: IssueContext & {
   refs?: WikiIssueRef[]; readOnly?: boolean;
 }) {
+  const { project_id: projectId, id: issueId, status } = task;
   const { t } = useT("engineering");
   const wsId = useWorkspaceId();
   const paths = useWorkspacePaths();
@@ -319,6 +323,9 @@ function IssueDelivery({ projectId, issueId, category, status, handoff, question
   const hasBindings = bindings.length || restrictedCount || query.isError;
   const hasReviews = reviews?.items.length || reviews?.restricted_cross_project_count || verdicts.query.isError;
   if (readOnly && !open && !hasBindings && !hasReviews) return null;
+  const recipient = !closed && timeline && currentHandoff(task, timeline);
+  const handoff = recipient && `${resolveStatusLabel(status)} · ${issues(($) => $.workflows.timeline.handed_to)} ${getActorName(recipient.type, recipient.id)}`;
+  const question = timeline && openQuestion;
   const pending = !closed && question?.question?.questions.map(q => q.title).join(" · ");
   const showOverview = !closed && (!readOnly || !!pending || !!handoff);
   const cancelled = category === "closed" && <p className="text-muted-foreground">
