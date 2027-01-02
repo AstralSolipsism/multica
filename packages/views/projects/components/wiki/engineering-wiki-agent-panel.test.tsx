@@ -26,16 +26,16 @@ vi.mock("@multica/core/permissions", async (load) => ({
 vi.mock("@multica/core/hooks", () => ({ useWorkspaceId: () => "ws" }));
 vi.mock("../../../common/actor-avatar", () => ({ ActorAvatar: () => null }));
 vi.mock("../../../modals/issue-picker-modal", () => ({
-  IssuePickerModal: ({ open, onSelect }: { open: boolean; onSelect: (item: object) => void }) =>
-    open ? <button onClick={() => onSelect({ id: "issue", identifier: "EX-4" })}>EX-4</button> : null,
+  IssuePickerModal: ({ open, onSelect, onOpenChange }: { open: boolean; onSelect: (item: object) => void; onOpenChange: (open: boolean) => void }) =>
+    open ? <button onClick={() => { onSelect({ id: "issue", identifier: "EX-4" }); onOpenChange(false); }}>EX-4</button> : null,
 }));
 
-it("pins the selected section and posts only the confirmed conclusion with its original sources", async () => {
+it.each([false, true])("pins the section and preserves the draft, target and sources across filters (check %s)", async check => {
   const askWikiAgent = vi.fn(async () => ({ task_id: "task" }));
   const createComment = vi.fn(async () => ({ id: "comment" }));
   const getWikiAgent = vi.fn(async () => ({
     wiki_agent_id: "agent", binding_epoch: 1, fact_sync_scope: [], turns: [{
-      id: "turn", question: "Private question", answer: "Full answer", status: "completed",
+      id: "turn", check, question: "Private question", answer: "Full answer", status: "completed",
       created_at: new Date().toISOString(), sources: ["rules#BR-4@v2", "shop.ledger"],
     }],
   }));
@@ -55,6 +55,19 @@ it("pins the selected section and posts only the confirmed conclusion with its o
   fireEvent.change(screen.getByLabelText("Conclusion"), { target: { value: "Only this" } });
   fireEvent.click(screen.getByRole("button", { name: "Choose project issue" }));
   fireEvent.click(screen.getByRole("button", { name: "EX-4" }));
+  const select = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
+  const expectDraft = () => {
+    expect(screen.getByLabelText("Conclusion")).toHaveValue("Only this");
+    expect(screen.getByRole("button", { name: "EX-4" })).toBeVisible();
+    expect(screen.getByText("Sources · rules#BR-4@v2 · shop.ledger")).toBeVisible();
+  };
+  select(check ? "Automatic checks" : "My questions");
+  expectDraft();
+  select(check ? "My questions" : "Automatic checks");
+  expect(screen.queryByLabelText("Conclusion")).toBeNull();
+  select("All");
+  expectDraft();
+  expect(askWikiAgent).toHaveBeenCalledOnce();
   expect(createComment).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole("button", { name: "Post comment" }));
   await waitFor(() => expect(createComment).toHaveBeenCalledOnce());
@@ -213,6 +226,114 @@ it("submits only the corrected project question through the same text and dictat
 });
 
 const project = { id: "shop", workspace_id: "ws" };
+
+const scan = "2026-01-01T10:30:00Z";
+const investigation = {
+  id: "retry", input_id: "input", check: true, status: "completed", created_at: "2026-01-01T10:15:00Z",
+  question: "Review changes", answer: "Broken link in policy", sources: ["rules#BR-4@v2", "delivery"],
+};
+const question = { ...investigation, id: "ask", input_id: "ask", check: false, question: "My question", answer: "Private reply", sources: ["project:shop"] };
+const binding = { wiki_agent_id: "atlas", can_manage: false, binding_epoch: 2, last_checked_at: scan, checkin_enabled: false };
+
+function renderRecords(getWikiAgent: ApiClient["getWikiAgent"], request?: { page_slug: string; to_revision: number }) {
+  const write = vi.fn();
+  setApiInstance({ getWikiAgent, askWikiAgent: write, setWikiAgent: write, wikiAgentProposals: async () => [],
+    listAgents: async () => [{ id: "atlas", name: "Atlas" }], listMembers: async () => [], listAgentNames: async () => [],
+    listSquads: async () => [], listRuntimes: async () => [],
+  } as unknown as ApiClient);
+  const records = <WikiAgentPanel projectId="shop" records />;
+  renderWithI18n(<QueryClientProvider client={new QueryClient()}>
+    <WorkspaceSlugProvider slug="shop">
+      <WikiSettingsContext.Provider value={{ project, open: write, records }}>
+        {request ? <WikiAgentPanel projectId="shop" request={request} /> : <WikiMaintainer />}
+      </WikiSettingsContext.Provider>
+    </WorkspaceSlugProvider>
+  </QueryClientProvider>);
+  return write;
+}
+
+it.each([true, false])("filters checks from any source without broadening private questions (Wiki page %s)", async page => {
+  const get = vi.fn().mockResolvedValue({ ...binding, turns: [question, investigation,
+    { ...question, id: "other", input_id: "other", question: "Page question", sources: ["rules@v2"] }] });
+  const write = renderRecords(get, page ? { page_slug: "rules", to_revision: 2 } : undefined);
+  if (!page) {
+    await screen.findByText(investigation.answer);
+    expect(screen.queryByText(question.answer)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Manage" })).toBeNull();
+  }
+  fireEvent.click(await screen.findByRole("button", { name: page ? "Ask Wiki Agent" : "View records" }));
+  const log = within(await screen.findByRole("dialog"));
+  expect(await log.findByText(investigation.answer)).toBeVisible();
+  expect(log.getByText("Sources · rules#BR-4@v2 · delivery")).toBeVisible();
+  expect(!!log.queryByText("My question")).toBe(page);
+  const select = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
+  select("My questions");
+  expect(log.queryByText(investigation.answer)).toBeNull();
+  expect(log.getByText("My question")).toBeVisible();
+  expect(!!log.queryByText("Page question")).toBe(page);
+  select("Automatic checks");
+  expect(log.queryByText(question.answer)).toBeNull();
+  expect(log.getByText(investigation.answer)).toBeVisible();
+  select("All");
+  expect(log.getByText("My question")).toBeVisible();
+  expect(log.getByText(investigation.answer)).toBeVisible();
+  expect(write).not.toHaveBeenCalled();
+});
+
+const fullPage = Array.from({ length: 40 }, (_, i) => ({ ...question, id: "attempt-" + i, input_id: "input-" + i }));
+
+it("shows a scan with history off and loads older checks past a full page of questions", async () => {
+  const get = vi.fn().mockImplementation(async (_ws, _project, _signal, before) => ({
+    ...binding, turns: before ? [investigation] : fullPage,
+  }));
+  const write = renderRecords(get);
+  expect((await screen.findByText(text => text.includes("Last system scan"))).querySelector("time")).toHaveAttribute("dateTime", scan);
+  expect(screen.getByText("No automatic investigations visible in these records.")).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "View records" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Load older records" }));
+  await screen.findByText(investigation.answer);
+  expect(get).toHaveBeenLastCalledWith("ws", "shop", expect.any(AbortSignal), "input-39");
+  expect(screen.queryByRole("button", { name: "Load older records" })).toBeNull();
+  expect(screen.queryByText("Private reply")).toBeNull();
+  expect(write).not.toHaveBeenCalled();
+});
+
+it("refreshes the current binding instead of appending history from a different epoch", async () => {
+  let latest = { ...binding, turns: fullPage };
+  const get = vi.fn().mockImplementation(async (_ws, _project, _signal, before) => {
+    if (!before) return latest;
+    latest = { ...binding, binding_epoch: 3, turns: [] };
+    return { ...latest, turns: [investigation] };
+  });
+  renderRecords(get);
+  fireEvent.click(await screen.findByRole("button", { name: "View records" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Load older records" }));
+  await waitFor(() => expect(screen.queryByRole("button", { name: "Load older records" })).toBeNull());
+  expect(within(await screen.findByRole("log")).queryByText(investigation.answer)).toBeNull();
+  expect(get).toHaveBeenLastCalledWith("ws", "shop", expect.any(AbortSignal));
+});
+
+it("does not substitute an older conclusion when the tracked check is outside the current window", async () => {
+  renderRecords(vi.fn().mockResolvedValue({ ...binding, check_task_id: "other", turns: [question, investigation] }));
+  await screen.findByText("The current check is outside the recent records.");
+  expect(screen.queryByText(investigation.answer)).toBeNull();
+  expect(screen.queryByText(question.answer)).toBeNull();
+});
+
+it("keeps a completed task without an answer distinct from a conclusion", async () => {
+  renderRecords(vi.fn().mockResolvedValue({ ...binding, turns: [{ ...investigation, answer: "" }] }));
+  await screen.findByText("No answer received");
+  expect(screen.getByText("Finished")).toBeVisible();
+});
+
+it("shows paused checks and a failed retry without publishing a partial answer as the conclusion", async () => {
+  renderRecords(vi.fn().mockResolvedValue({ ...binding, check_task_id: "input", failures: 3, needs_attention: true,
+    turns: [question, { ...investigation, status: "failed", attempt: 2 }] }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("Checks paused after three consecutive failures.");
+  expect(screen.getByText("Failed")).toBeVisible();
+  expect(screen.queryByText(investigation.answer)).toBeNull();
+  expect(screen.queryByText(question.answer)).toBeNull();
+});
 
 it("keeps the project binding separate from consultation and resets the previous agent's grants", async () => {
   const askWikiAgent = vi.fn();

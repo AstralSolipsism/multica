@@ -190,7 +190,10 @@ export function useProjectEngineeringShell({
   const updateEngineering = useUpdateProjectEngineering();
   const [settingsOpen, setSettingsOpen] = useState(false);
   const openSettings = useCallback(() => setSettingsOpen(true), []);
-  const wikiSettingsHost = useMemo(() => project ? { project, open: openSettings } : null, [project, openSettings]);
+  const wikiSettingsHost = useMemo(() => project ? {
+    project, open: openSettings,
+    records: <Suspense fallback={null}><WikiAgentPanel records projectId={project.id} projectTitle={project.title} /></Suspense>,
+  } : null, [project, openSettings]);
   const [configError, setConfigError] = useState("");
   const agentsQuery = useQuery({
     ...agentListOptions(wsId),

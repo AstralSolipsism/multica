@@ -5,7 +5,7 @@ import { ApprovalReceiptSchema, type ClauseApproval } from "./labrastro-engineer
 import type { ImpactRequest } from "./labrastro-impact-preview-api";
 
 const turn = z.object({
-  id: z.string(), question: z.string(), status: z.string(), answer: z.string().default(""),
+  id: z.string(), input_id: z.string().optional(), question: z.string(), status: z.string(), answer: z.string().default(""),
   sources: z.array(z.string().min(1)).min(1), check: z.boolean().default(false),
   created_at: z.string(), attempt: z.number().default(1),
 });
@@ -15,7 +15,7 @@ const settings = z.object({
   can_manage: z.boolean().default(false), fact_sync_scope: z.array(z.string()).default([]),
   checkin_enabled: z.boolean().default(false), checkin_interval_seconds: z.number().default(14400),
   failures: z.number().default(0), needs_attention: z.boolean().default(false),
-  last_checked_at: z.string().nullish(), turns: z.array(turn).default([]),
+  last_checked_at: z.string().nullish(), check_task_id: z.string().nullish(), turns: z.array(turn).default([]),
 });
 const proposal = z.object({
   task_id: z.string().optional(),
@@ -43,8 +43,8 @@ function headers(wsId: string) {
   return { "X-Workspace-ID": wsId, "X-Workspace-Slug": "" };
 }
 const methods = {
-  async getWikiAgent(this: ApiClient, wsId: string, projectId: string, signal: AbortSignal) {
-    const path = endpoint(projectId);
+  async getWikiAgent(this: ApiClient, wsId: string, projectId: string, signal: AbortSignal, before?: string) {
+    const path = endpoint(projectId) + (before ? "?before=" + encodeURIComponent(before) : "");
     const raw = await clientFetch(this, path, { headers: headers(wsId), signal });
     return parseRequiredResponse<WikiAgent>(raw, settings, path);
   },

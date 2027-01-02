@@ -28,7 +28,7 @@ export function intentConversation(request: ImpactRequest, turns: WikiTurn[]) {
   const messages: WikiTurn[] = [];
   const leads: Lead[] = [];
   for (const turn of turns) {
-    const discussion = turn.status === "completed" && parseIntentDiscussion(turn.answer);
+    const discussion = !turn.check && turn.status === "completed" && parseIntentDiscussion(turn.answer);
     if (!discussion) messages.push(turn);
     else if (revision !== undefined && turn.sources[0] === ref &&
       (!request.component_fqn || turn.sources.includes(request.component_fqn))) {
