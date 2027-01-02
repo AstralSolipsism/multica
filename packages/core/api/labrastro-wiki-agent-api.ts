@@ -34,7 +34,9 @@ export type WikiDecision = (
   | { decision: "rejected" | "effective" }
   | ({ decision: "approved_pending" } & ClauseApproval)
 ) & { replaces_pending_version_id?: string };
-export type WikiSettings = Pick<WikiAgent, "wiki_agent_id" | "fact_sync_scope" | "checkin_enabled" | "checkin_interval_seconds">;
+export type WikiSettings = Pick<WikiAgent, "binding_epoch"> & Partial<
+  Pick<WikiAgent, "wiki_agent_id" | "fact_sync_scope" | "checkin_enabled" | "checkin_interval_seconds">
+>;
 
 function endpoint(projectId: string) {
   return `/api/projects/${encodeURIComponent(projectId)}/wiki-agent`;
@@ -43,8 +45,10 @@ function headers(wsId: string) {
   return { "X-Workspace-ID": wsId, "X-Workspace-Slug": "" };
 }
 const methods = {
-  async getWikiAgent(this: ApiClient, wsId: string, projectId: string, signal: AbortSignal, before?: string) {
-    const path = endpoint(projectId) + (before ? "?before=" + encodeURIComponent(before) : "");
+  async getWikiAgent(this: ApiClient, wsId: string, projectId: string, signal: AbortSignal, filter?: string | { checkInput: string }) {
+    const query = typeof filter === "object" ? "?check_input=" + encodeURIComponent(filter.checkInput)
+      : filter ? "?before=" + encodeURIComponent(filter) : "";
+    const path = endpoint(projectId) + query;
     const raw = await clientFetch(this, path, { headers: headers(wsId), signal });
     return parseRequiredResponse<WikiAgent>(raw, settings, path);
   },

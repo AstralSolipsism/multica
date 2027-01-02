@@ -2,8 +2,10 @@ import type { QueryClient } from "@tanstack/react-query";
 import { parseWithFallback } from "../api/schema";
 import { TaskMessagePayloadSchema } from "../api/schemas";
 import { invalidateAgentFolderQueries } from "../agents/folder-queries";
+import { agentTaskSnapshotKeys, agentTasksKeys } from "../agents/queries";
 import { getCurrentWsId } from "../platform/workspace-storage";
 import { projectKeys } from "../projects/queries";
+import { wikiAgentKey } from "../projects/wiki-agent-queries";
 import { quotaSourceKeys } from "../runtimes/labrastro-quota-queries";
 import { runtimeKeys } from "../runtimes/queries";
 import { skillPackageKeys } from "../skills/package-queries";
@@ -299,6 +301,18 @@ export function createLabrastroRealtimeMessageHandler(
             queryKey: projectKeys.engineeringRoot(wsId),
             predicate: ({ queryKey }) => queryKey[4] === "boundary-check" && queryKey[5] === issue.id,
           });
+        }
+        return false;
+      }
+      case "project:access_revoked": {
+        const wsId = getCurrentWsId();
+        const id = (msg.payload as WSEventPayload<typeof msg.type>).project_id;
+        if (wsId && id) {
+          // These caches live outside the project detail prefix. Discard check
+          // titles and answers immediately, even if the next read fails.
+          for (const queryKey of [wikiAgentKey(wsId, id), agentTaskSnapshotKeys.all(wsId), agentTasksKeys.all(wsId)]) {
+            void qc.resetQueries({ queryKey });
+          }
         }
         return false;
       }

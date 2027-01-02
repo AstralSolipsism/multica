@@ -653,6 +653,16 @@
     "saved": "{{page}}#{{section}} approuvé. Consultez les versions de la clause sur cette page.",
     "unavailable": "Détails d’activation indisponibles"
   },
+  "wikiActivity": {
+    "title": "Enquête Wiki automatique",
+    "revision": "Modification de conception",
+    "link": "Référence invalide",
+    "delivery": "Livraison liée",
+    "history": "Revue des livraisons passées",
+    "unknown": "Déclencheur inconnu",
+    "open": "Voir l’enquête",
+    "unavailable": "Enquête indisponible. Vérifiez vos droits sur le projet et le responsable actuel."
+  },
   "wikiAgent": {
     "name": "Agent du wiki",
     "title": "Interroger l’agent du wiki",
@@ -661,6 +671,11 @@
     "assign": "Désigner un responsable",
     "settings": "Gérer",
     "projectScope": "Ces réglages s’appliquent à tout le projet. Votre agent principal reste le même.",
+    "change": "Changer",
+    "handover": "Les anciennes autorisations expirent. Les tâches du wiki en attente sont annulées et les tâches en cours perdent le droit d’écrire. Les propositions envoyées sont conservées.",
+    "newSettings": "Le nouveau responsable démarre sans périmètre de synchronisation ni revue périodique. Les changements en suspens peuvent déclencher une nouvelle enquête.",
+    "stopChecks": "Le périmètre de synchronisation est effacé. Les revues périodiques et les vérifications automatiques s’arrêtent.",
+    "conflict": "Le responsable a changé. Réglages non enregistrés. Vérifiez l’attribution actuelle.",
     "confirmRemove": "Confirmer le retrait",
     "scope": "Synchronisation des faits · clauses séparées par des virgules, vide pour la lecture seule",
     "off": "Non",
@@ -676,7 +691,7 @@
     "rejected": "Refuser",
     "approved_pending": "Approuver pour plus tard",
     "effective": "Approuver et activer",
-    "checkScope": "Une fois le responsable désigné, le système détecte les modifications de conception, les livraisons liées et les références rompues. Il demande à l’agent d’enquêter si nécessaire. Désactiver la revue périodique arrête uniquement la recherche des livraisons passées non enregistrées.",
+    "checkScope": "Le responsable vérifie et explique les règles du projet et applique les décisions selon ses droits. Le système lui signale si nécessaire les changements de conception, les livraisons liées et les références rompues à examiner. Désactiver la revue périodique arrête uniquement la recherche de livraisons passées non enregistrées.",
     "changes": "Suivi des changements actif",
     "history": "Revue des livraisons passées",
     "scan": "Dernière analyse du système",

@@ -12,6 +12,7 @@ import issues from "../../locales/en/issues.json";
 import projects from "../../locales/en/projects.json";
 import {
   LeadAgentSelectorList,
+  readRecentLeadAgentIds,
   recordRecentLeadAgentId,
   type WorkbenchLeadAgentOption,
 } from "./lead-agent-selector-list";
@@ -37,8 +38,9 @@ vi.mock("@multica/core/paths", () => ({
     projects: () => "/ws-1/projects",
   }),
 }));
+const push = vi.fn();
 vi.mock("../../navigation", () => ({
-  useNavigation: () => ({ push: vi.fn(), replace: vi.fn() }),
+  useNavigation: () => ({ push, replace: vi.fn() }),
   AppLink: ({ children, ...props }: { children: React.ReactNode; href: string }) => (
     <a {...props}>{children}</a>
   ),
@@ -243,6 +245,20 @@ describe("Project Workbench 4-block redesign", () => {
     fireEvent.click(trigger);
     expect(screen.queryByTestId("lead-agent-option-agent-3")).toBeNull();
     expect(screen.getByText(/belong to people who aren’t members of this project/)).toBeTruthy();
+  });
+
+  it("keeps recent leads and agent creation wired through the workbench picker", () => {
+    const project = { id: "p1", visibility: "workspace", lead_agent_id: "agent-1" } as const;
+    const onSelect = vi.fn();
+    render(wrap(<ProjectWorkbenchLeadPicker project={project} onSelect={onSelect} />, leadClient([makeAgent(1), makeAgent(2)])));
+    const trigger = screen.getByTestId("project-lead-agent-trigger");
+    fireEvent.click(trigger);
+    fireEvent.click(screen.getByTestId("lead-agent-option-agent-2"));
+    expect(onSelect).toHaveBeenCalledExactlyOnceWith("agent-2");
+    expect(readRecentLeadAgentIds("ws-1")).toEqual(["agent-2"]);
+    fireEvent.click(trigger);
+    fireEvent.click(screen.getByTestId("lead-agent-create-new"));
+    expect(push).toHaveBeenCalledExactlyOnceWith("/ws-1/agents/new");
   });
 
   it("Block 2: the first-entry chooser preselects nothing, even with one agent and a recent pick", () => {

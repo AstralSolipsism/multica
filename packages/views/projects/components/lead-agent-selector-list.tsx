@@ -3,8 +3,10 @@
 import { useId, useMemo, useRef, useState } from "react";
 import { isImeComposing } from "@multica/core/utils";
 import { useQuery } from "@tanstack/react-query";
-import { Check, Plus, Search } from "@multica/ui/icons";
+import { Check, ChevronDown, Plus, Search } from "@multica/ui/icons";
 import { Button } from "@multica/ui/components/ui/button";
+import { Popover, PopoverContent, PopoverTrigger } from "@multica/ui/components/ui/popover";
+import { Skeleton } from "@multica/ui/components/ui/skeleton";
 import { cn } from "@multica/ui/lib/utils";
 import { matchesPinyin } from "../../editor/extensions/pinyin-match";
 import { deriveAgentPresenceDetail } from "@multica/core/agents";
@@ -15,7 +17,8 @@ import { runtimeListOptions } from "@multica/core/runtimes";
 import { projectMembersOptions } from "@multica/core/projects/queries";
 import type { Agent, Project } from "@multica/core/types";
 import { ActorAvatar } from "../../common/actor-avatar";
-import { useT } from "../../i18n";
+import type { TourAnchor } from "@multica/core/layout-tour";
+import { useLocale, useT } from "../../i18n";
 
 const RECENT_LEAD_AGENTS_STORAGE_PREFIX = "multica_recent_project_lead_agents:";
 const MAX_RECENT_LEAD_AGENTS = 3;
@@ -140,6 +143,120 @@ export function LeadAgentLoadError({ onRetry }: { onRetry: () => void }) {
         {tProjects(($) => $.access.retry)}
       </Button>
     </div>
+  );
+}
+
+export function ProjectAgentPicker({
+  wsId, project, current, label, hint, listLabel, disabled, onSelect, personalLead,
+}: {
+  wsId: string;
+  project: Pick<Project, "id" | "visibility">;
+  current?: { id: string; name: string };
+  label: string;
+  hint: string;
+  listLabel?: string;
+  disabled: boolean;
+  onSelect: (agentId: string) => void;
+  personalLead?: { compact: boolean; create: () => void };
+}) {
+  const { t } = useT("projects");
+  const zh = useLocale().startsWith("zh");
+  const { options, onlyOutsideProject, isLoading, isPending, retryLoad } = useProjectLeadAgents(wsId, project);
+  const [open, setOpen] = useState(false);
+  const compact = personalLead?.compact;
+  if (personalLead && options.length === 0 && !onlyOutsideProject) return null;
+
+  return (
+    <Popover
+      open={open}
+      onOpenChange={(next, details) => {
+        if (
+          !next &&
+          details.reason === "escape-key" &&
+          details.event instanceof KeyboardEvent &&
+          isImeComposing(details.event)
+        ) {
+          details.cancel();
+          return;
+        }
+        setOpen(next);
+      }}
+    >
+      <PopoverTrigger
+        disabled={disabled}
+        data-testid={personalLead && "project-lead-agent-trigger"}
+        data-tour-anchor={personalLead && ("lead" satisfies TourAnchor)}
+        aria-label={current ? `${label} · ${current.name}` : label}
+        title={current?.name}
+        render={
+          <button
+            type="button"
+            className={cn(
+              "inline-flex h-7 items-center gap-1.5 rounded-md px-1 text-caption text-muted-foreground transition-colors hover:bg-surface-hover hover:text-foreground disabled:opacity-50 cursor-pointer",
+              personalLead ? "focus-visible:outline-none" : "min-w-0 focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring",
+              compact && "@min-[568px]:px-2",
+            )}
+          />
+        }
+      >
+        {current ? (
+          <>
+            <ActorAvatar
+              actorType="agent"
+              actorId={current.id}
+              size="xs"
+              profileLink={personalLead ? undefined : false}
+              showStatusDot
+            />
+            <span
+              className={cn(
+                "truncate font-medium text-foreground",
+                personalLead && "hidden",
+                // Single-pane headers use the workbench width, as before.
+                compact && "max-w-[96px] @min-[568px]:max-w-[120px]",
+                compact && (zh ? "@min-[485px]:inline" : "@min-[545px]:inline"),
+                // Leave the compact check-in label (68/99px) and the
+                // avatar, gaps and chevron (48px) in the same budget.
+                personalLead && !compact && (zh
+                  ? "@min-[160px]/tools:inline max-w-[min(120px,100cqw-116px)]"
+                  : "@min-[191px]/tools:inline max-w-[min(120px,100cqw-147px)]"),
+              )}
+            >
+              {current.name}
+            </span>
+            {!personalLead && <span className="shrink-0">{label}</span>}
+          </>
+        ) : (
+          <span className="font-medium text-foreground">{label}</span>
+        )}
+        <ChevronDown className={cn("size-3 text-faint-foreground @max-[66px]/tools:hidden", !personalLead && "shrink-0")} />
+      </PopoverTrigger>
+      <PopoverContent align="end" sideOffset={6} collisionPadding={12} className="w-[min(320px,calc(100vw-24px))] max-h-[min(360px,var(--available-height))] gap-0 overflow-hidden p-0">
+        <div className="shrink-0 border-b border-border/70 px-4 py-2 text-micro font-medium text-muted-foreground">
+          {hint}
+        </div>
+        {retryLoad ? <LeadAgentLoadError onRetry={retryLoad} /> :
+          !personalLead && (isPending || isLoading) ? <Skeleton className="h-16" aria-busy="true" /> :
+          <LeadAgentSelectorList
+            wsId={wsId}
+            options={options}
+            selectedId={current?.id}
+            autoFocusSearch
+            listLabel={listLabel}
+            recentLeads={!!personalLead}
+            emptyHint={t(($) => onlyOutsideProject ? $.workbench.lead_chooser_none_in_project : $.workbench.lead_chooser_no_agents)}
+            listMaxHeightClassName="max-h-[240px]"
+            onSelect={(id) => {
+              setOpen(false);
+              if (id !== current?.id) onSelect(id);
+            }}
+            onCreateAgent={personalLead && (() => {
+              setOpen(false);
+              personalLead.create();
+            })}
+          />}
+      </PopoverContent>
+    </Popover>
   );
 }
 

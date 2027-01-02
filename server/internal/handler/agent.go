@@ -438,6 +438,7 @@ type TaskCancellationActor struct {
 }
 
 type AgentTaskResponse struct {
+	WikiCheck     *wikiCheckSource               `json:"wiki_check,omitempty"`
 	YouShouldKnow *protocol.YouShouldKnowContext `json:"you_should_know,omitempty"`
 	// Engineering scope for the claim delivery transaction. Never sent on the wire.
 	engineeringClaim
@@ -708,8 +709,8 @@ type AgentTaskResponse struct {
 	// Usage is this run's own token consumption, one entry per (provider, model)
 	// it used — the same grain `task_usage` stores and the same grain the client
 	// prices at. Hydrated on issue execution logs and explicit agent-history
-	// accounting requests; normal UI history and daemon claims leave it nil so
-	// those payloads do not carry accounting they do not use.
+	// accounting requests, and on visible Wiki checks. Other UI history and
+	// daemon claims leave it nil.
 	//
 	// nil and [] are both "no usage recorded" and the UI renders an em dash for
 	// them — a run that predates usage reporting, or one that died before any
@@ -3578,7 +3579,7 @@ func (h *Handler) ListAgentTasks(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.hydrateTaskSupplementMetadata(r.Context(), r, agent.WorkspaceID, tasks, resp)
-	if err := h.redactHiddenProjectTasks(r, workspaceID, tasks, resp); err != nil {
+	if err := h.applyProjectTaskVisibility(r, workspaceID, tasks, resp, includeUsage); err != nil {
 		if writeQueryCancellation(w, r, err) {
 			return
 		}
@@ -3973,7 +3974,7 @@ func (h *Handler) ListWorkspaceAgentTaskSnapshot(w http.ResponseWriter, r *http.
 		writeError(w, http.StatusInternalServerError, "failed to list agent task snapshot")
 		return
 	}
-	if err := h.redactHiddenProjectTasks(r, workspaceID, kept, resp); err != nil {
+	if err := h.applyProjectTaskVisibility(r, workspaceID, kept, resp, false); err != nil {
 		slog.Warn("agent task snapshot: resolve project access failed", append(logger.RequestAttrs(r), "error", err)...)
 		writeError(w, http.StatusInternalServerError, "failed to list agent task snapshot")
 		return

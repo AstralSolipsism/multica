@@ -30,6 +30,7 @@ export function isEngineeringWikiPath(path: string): boolean {
   );
   const params = new URLSearchParams(search);
   if (projectPath && params.get("tab") !== "wiki") return false;
+  if (projectPath && params.get("check_input")) return true;
   return ["page", "section", "thread"].some((key) => (params.get(key) ?? "").length > 0);
 }
 

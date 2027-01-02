@@ -395,12 +395,6 @@ export function ProjectDetail({ projectId }: { projectId: string }) {
     if (currentTab === "overview") router.replace(nextPath);
     else router.push(nextPath);
   }, [router]);
-  const handleCheckinOpened = useCallback(() => {
-    if (!router.searchParams.has("checkin")) return;
-    const params = new URLSearchParams(router.searchParams);
-    params.delete("checkin");
-    router.replace(currentPath({ ...router, searchParams: params }));
-  }, [router]);
 
   // Sidebar panel
   const { defaultLayout, onLayoutChanged } = useDefaultLayout({
@@ -810,8 +804,6 @@ export function ProjectDetail({ projectId }: { projectId: string }) {
         engineering={engineering}
         linkedStore={linkedStore}
         openConversation={!!target || tabParam === "chat"}
-        openCheckin={!target && tabParam === "chat" && router.searchParams.get("checkin") === "1"}
-        onCheckinOpened={handleCheckinOpened}
         initialTasks={!target && tabParam !== "chat" && (linkedIssues || tabParam === "issues")}
         openTasks={!target && tabParam !== "chat" && (tabParam === "issues" || (linkedIssues && !tabParam))}
         openPanel={!target && (tabParam === "overview" || tabParam === "activity") ? tabParam : undefined}
