@@ -42,6 +42,7 @@ func TestIssueVerdictRecordAndRecheck(t *testing.T) {
 
 func testVerdictPaths(t *testing.T, patch, path string) {
 	t.Chdir(t.TempDir())
+	digest := strings.Repeat("ab", 32)
 	if err := os.WriteFile("delta.diff", []byte(patch), 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -66,10 +67,10 @@ func testVerdictPaths(t *testing.T, patch, path string) {
 			json.NewEncoder(w).Encode(body)
 			return
 		}
-		fmt.Fprintf(w, `{"patches":[{"number":42,"pull_request_id":"%s","head_sha":"head","base_sha":"base"}],"contract_snapshot_sha256":"digest","items":[]}`, baselineTestPageID)
+		fmt.Fprintf(w, `{"patches":[{"number":42,"pull_request_id":"%s","head_sha":"head","base_sha":"base"}],"contract_snapshot_sha256":"%s","items":[]}`, baselineTestPageID, digest)
 	})
 	record := []string{"record", baselineTestIssueID, "--stage", "qa", "--verdict", "approved", "--patch-file", "delta.diff", "--summary-file", "summary.txt"}
-	out, err := executeVerdict(append(record, "--pr", "42", "--evidence-ref", baselineTestIssueID, "--test-passed-ref", baselineTestRevisionID)...)
+	out, err := executeVerdict(append(record, "--pr", "42", "--contract-snapshot-sha256", digest, "--evidence-ref", baselineTestIssueID, "--test-passed-ref", baselineTestRevisionID)...)
 	if err != nil || !strings.Contains(out, "approved") || !strings.Contains(out, "attachment log revision=0 unavailable=false test_passed") || strings.Count(out, "test_passed") != 1 {
 		t.Fatalf("record: %q %v", out, err)
 	}
@@ -77,7 +78,7 @@ func testVerdictPaths(t *testing.T, patch, path string) {
 	if fmt.Sprint(body["evidence_refs"]) != "["+baselineTestIssueID+"]" || fmt.Sprint(body["test_passed_refs"]) != "["+baselineTestRevisionID+"]" {
 		t.Fatal(body)
 	}
-	if body["pull_request_id"] != baselineTestPageID || body["head_sha"] != "head" || body["base_sha"] != "base" || body["contract_snapshot_sha256"] != "digest" ||
+	if body["pull_request_id"] != baselineTestPageID || body["head_sha"] != "head" || body["base_sha"] != "base" || body["contract_snapshot_sha256"] != digest ||
 		body["stage_kind"] != "qa" || body["summary"] != "Reviewed" || fmt.Sprint(body["reviewed_paths"]) != "["+path+"]" || strings.Contains(fmt.Sprint(body), "private change") {
 		t.Fatal(body)
 	}
@@ -109,7 +110,8 @@ func testVerdictPaths(t *testing.T, patch, path string) {
 	if q.Get("since") != baselineTestRevisionID || q.Get("base_sha") != "base" || q.Get("head_sha") != "head" || len(q) != 3 {
 		t.Fatal(q)
 	}
-	out, err = executeVerdict("record", baselineTestIssueID, "--stage", "primary_review", "--verdict", "approved", "--reviewed-path", "api.go", "--output", "json")
+	out, err = executeVerdict("record", baselineTestIssueID, "--stage", "primary_review", "--pr", baselineTestPageID,
+		"--verdict", "approved", "--reviewed-path", "api.go", "--test-passed-ref", strings.ToUpper(verdictTestRef), "--output", "json")
 	var receipt verdictItem
 	if err != nil || json.Unmarshal([]byte(out), &receipt) != nil || receipt.ID != baselineTestRevisionID {
 		t.Fatalf("JSON receipt: %q %v", out, err)
@@ -140,19 +142,25 @@ func executeVerdict(args ...string) (string, error) {
 	return out.String(), err
 }
 
+const verdictTestRef = "a0000000-0000-4000-8000-000000000001"
+
 func TestReviewInvalidInputNeverSubmitted(t *testing.T) {
 	_, calls := serveBaseline(t, func(w http.ResponseWriter, r *http.Request, body map[string]any) {
 		t.Errorf("unexpected %s %s", r.Method, r.URL)
 	})
 	record := []string{"record", baselineTestIssueID, "--stage", "primary_review", "--verdict", "approved", "--reviewed-path", "api.go"}
+	wrongSeparator := strings.ReplaceAll(verdictTestRef, "-", "_")
 	for _, flags := range [][]string{
 		{"--output", "jsno"}, {"--stage", "review"}, {"--verdict", "pass"}, {"--reviewed-path", "../api.go"},
 		{"--head-sha", ""}, {"--pr", ""}, {"--pr", "bad"}, {"--contract-snapshot-sha256", "bad"}, {"--request-recheck"}, {"--recheck-of", baselineTestPageID},
 		{"--stage", "qa", "--verdict", "blocked", "--request-recheck"},
 		{"--stage", "admission", "--test-passed-ref", baselineTestPageID}, {"--evidence-ref", "broken"},
-		{"--test-passed-ref", baselineTestPageID, "--evidence-ref", baselineTestPageID},
+		{"--test-passed-ref", wrongSeparator}, {"--test-passed-ref", compactUUID(verdictTestRef)},
+		{"--test-passed-ref", verdictTestRef, "--evidence-ref", strings.ToUpper(verdictTestRef)},
+		{"--pr", wrongSeparator}, {"--pr", compactUUID(baselineTestPageID)}, {"--pr", strings.Repeat("0", 31) + "1"},
+		{"--stage", "qa", "--recheck-of", wrongSeparator}, {"--contract-snapshot-sha256", "deadbeef"},
 	} {
-		if out, err := executeVerdict(append(record, flags...)...); err == nil || out != "" {
+		if out, err := executeVerdict(append(record, flags...)...); cli.ExitCodeFor(err) == 0 || out != "" {
 			t.Errorf("%v: %q %v", flags, out, err)
 		}
 	}
@@ -168,11 +176,15 @@ func TestReviewInvalidInputNeverSubmitted(t *testing.T) {
 }
 
 func TestVerdictWriteOutcome(t *testing.T) {
+	wrongScope := fmt.Sprintf(`{"id":"%s","pull_request_id":"%s","head_sha":"head","base_sha":"base",
+		"contract_snapshot_sha256":"","stage_kind":"re_review","verdict":"approved","validity":"valid",
+		"latest":true,"reviewed_paths":["other.go"]}`, baselineTestRevisionID, baselineTestPageID)
 	for _, tc := range []struct {
 		status     int
 		body, want string
 		exit       int
 	}{
+		{401, "{}", "verdict_rejected (HTTP 401):", cli.ExitAuth},
 		{403, `{"code":"review_source_mismatch"}`, "review_source_mismatch", cli.ExitAuth},
 		{409, `{"code":"stale_contract"}`, "stale_contract", cli.ExitGeneric},
 		{422, `{"code":"invalid_review_evidence"}`, "invalid_review_evidence", cli.ExitValidation},
@@ -180,6 +192,7 @@ func TestVerdictWriteOutcome(t *testing.T) {
 		{0, "", "verdict_outcome_unknown", cli.ExitNetwork},
 		{201, "{}", "verdict_outcome_unknown", cli.ExitGeneric},
 		{201, "invalid", "verdict_outcome_unknown", cli.ExitGeneric},
+		{201, wrongScope, "verdict_outcome_unknown", cli.ExitGeneric},
 	} {
 		_, calls := serveBaseline(t, func(w http.ResponseWriter, r *http.Request, body map[string]any) {
 			if r.Method == "GET" {

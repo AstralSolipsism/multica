@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -77,9 +78,18 @@ func linkedVerdictPatch(patches []map[string]any, ref string) (map[string]any, e
 	return byID[id], err
 }
 
+func verdictUUID(raw string) ([16]byte, bool) {
+	id, err := util.ParseUUID(raw)
+	// Scan accepts compact IDs and skips separator positions. Require the wire format.
+	return id.Bytes, err == nil && strings.EqualFold(raw, id.String())
+}
+
 func verdictBody(cmd *cobra.Command, paths []string) (map[string]any, error) {
-	if pr := strings.TrimSpace(mustString(cmd, "pr")); pr != "" && !isAllDigits(strings.TrimPrefix(pr, "#")) {
-		if _, err := util.ParseUUID(pr); err != nil {
+	if pr := strings.TrimSpace(mustString(cmd, "pr")); pr != "" {
+		// Linked PR numbers are positive int32s matched by their decimal text.
+		number := strings.TrimPrefix(pr, "#")
+		_, err := strconv.ParseUint(number, 10, 31)
+		if _, ok := verdictUUID(pr); !ok && (err != nil || strings.HasPrefix(number, "0")) {
 			return nil, fmt.Errorf("--pr requires a linked PR number or UUID")
 		}
 	}
@@ -115,11 +125,11 @@ func verdictBody(cmd *cobra.Command, paths []string) (map[string]any, error) {
 	}
 	seen := make(map[[16]byte]bool)
 	for _, ref := range slices.Concat(refs, passed) {
-		id, err := util.ParseUUID(ref)
-		if err != nil || seen[id.Bytes] {
+		id, ok := verdictUUID(ref)
+		if !ok || seen[id] {
 			return nil, fmt.Errorf("invalid_review_evidence: use each comment or attachment UUID once")
 		}
-		seen[id.Bytes] = true
+		seen[id] = true
 	}
 	body := map[string]any{"stage_kind": d.Stage, "verdict": d.Verdict, "reviewed_paths": paths, "evidence_refs": refs}
 	if len(passed) > 0 {
@@ -150,7 +160,7 @@ func runIssueVerdict(cmd *cobra.Command, args []string) error {
 	}
 	for _, flag := range []string{"decision-input", "recheck-of", "since"} {
 		if cmd.Flags().Changed(flag) {
-			if _, err := util.ParseUUID(mustString(cmd, flag)); err != nil {
+			if _, ok := verdictUUID(mustString(cmd, flag)); !ok {
 				return fmt.Errorf("--%s requires a UUID", flag)
 			}
 		}
@@ -234,14 +244,19 @@ func submitVerdict(ctx context.Context, cmd *cobra.Command, client *cli.APIClien
 	raw, _, err := client.PostJSONRaw(ctx, endpoint, body)
 	var failure *cli.HTTPError
 	if errors.As(err, &failure) && failure.StatusCode < 500 {
-		return cli.WithUserMessage(fmt.Sprintf("verdict_rejected (HTTP %d) %s: %s", failure.StatusCode, cli.ServerErrorCode(err), cli.UserMessage(err)), err)
+		code := cli.ServerErrorCode(err)
+		if code != "" {
+			code = " " + code
+		}
+		return cli.WithUserMessage(fmt.Sprintf("verdict_rejected (HTTP %d)%s: %s", failure.StatusCode, code, cli.UserMessage(err)), err)
 	}
 	var receipt verdictItem
 	if err == nil {
 		err = json.Unmarshal(raw, &receipt)
 		if err == nil && (receipt.ID == "" || receipt.PR != body["pull_request_id"] || receipt.Head != body["head_sha"] ||
 			receipt.Base != body["base_sha"] || receipt.Digest == nil || *receipt.Digest != body["contract_snapshot_sha256"] ||
-			receipt.Stage != body["stage_kind"] || receipt.Verdict != body["verdict"] || receipt.Validity != "valid" || !receipt.Latest) {
+			receipt.Stage != body["stage_kind"] || receipt.Verdict != body["verdict"] || receipt.Validity != "valid" || !receipt.Latest ||
+			!slices.Equal(receipt.ReviewedPaths, body["reviewed_paths"].([]string))) {
 			err = fmt.Errorf("missing or mismatched verdict receipt")
 		}
 	}
