@@ -231,7 +231,7 @@ function Editor({ project, data, records, children }: {
       </div>
     </fieldset>}
     <AlertDialog open={confirming} onOpenChange={setConfirming}>
-      <AlertDialogContent className="max-h-[90dvh] overflow-y-auto">
+      <AlertDialogContent className="max-h-[90%] overflow-y-auto">
         <AlertDialogHeader>
           <AlertDialogTitle>{project.title} · {t(($) => $.wikiAgent.maintainer)}</AlertDialogTitle>
           <AlertDialogDescription>
