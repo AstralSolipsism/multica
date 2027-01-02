@@ -26,6 +26,7 @@ func TestWikiSettingsConversation(t *testing.T) {
 	for _, entry := range []string{"private", "lead", "member-lead"} {
 		t.Run(entry, func(t *testing.T) {
 			a := newWikiSettingsProject(t)
+			a.create("session", "Rules", "rules", nil, nil, "## [BR-4] Delivery\nKeep the source.")
 			h, _ := newWorkbenchHandler(t, true)
 			executor, runtime, daemon := createRuntimeGuardAgent(t, t.Context())
 			session := dbfx.ChatSession(t, executor, testutil.Cols{"explicitly_created_at": testutil.Raw("now()")})

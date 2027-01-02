@@ -197,8 +197,51 @@ type wikiAgentSettings struct {
 	IfUnbound bool            `json:"if_unbound"`
 	Agent     json.RawMessage `json:"wiki_agent_id,omitempty"`
 	Scope     *[]string       `json:"fact_sync_scope"`
+	BaseScope *[]string       `json:"base_fact_sync_scope,omitempty"`
 	Enabled   *bool           `json:"checkin_enabled"`
 	Interval  *int32          `json:"checkin_interval_seconds"`
+}
+
+// The project lock covers this comparison and SaveWikiAgent. The binding
+// epoch alone cannot detect a concurrent edit to the same maintainer.
+func (a *wikiAgentRequest) checkFactScope(ctx context.Context, req wikiAgentSettings, changed bool) error {
+	var current []string
+	if err := json.Unmarshal(a.binding.FactSyncScope, &current); err != nil {
+		return err
+	}
+	if req.BaseScope != nil {
+		if !slices.Equal(*req.BaseScope, current) {
+			return baselineError(409, "wiki_settings_conflict")
+		}
+	} else if !changed && req.Agent != nil && !slices.Equal(*req.Scope, current) {
+		// Older whole-form saves echo the agent even when only the interval
+		// was edited. Never restore a revoked scope from such a snapshot.
+		return baselineError(409, "wiki_settings_conflict")
+	}
+	if changed {
+		current = nil
+	}
+	// Keep existing rules byte-for-byte, even if their sections disappeared.
+	var catalog c4Catalog
+	for _, key := range *req.Scope {
+		if slices.Contains(current, key) {
+			continue
+		}
+		if catalog.refs == nil {
+			var err error
+			catalog, err = a.c4Catalog(ctx)
+			if err != nil {
+				return err
+			}
+		}
+		if !slices.ContainsFunc(catalog.clauses, func(row db.ProjectBaselineClause) bool {
+			c := catalog.refs[row.ID.String()]
+			return row.ClauseKind == "markdown_section" && !c.Retired && followup.InFactScope([]string{key}, c.Page, c.Anchor)
+		}) {
+			return baselineError(422, "invalid_fact_sync_scope")
+		}
+	}
+	return nil
 }
 
 func (h *Handler) setWikiAgent(w http.ResponseWriter, r *http.Request, a *wikiAgentRequest) error {
@@ -254,10 +297,8 @@ func (h *Handler) setWikiAgent(w http.ResponseWriter, r *http.Request, a *wikiAg
 		next.CheckinEnabled = false
 	}
 	if req.Scope != nil {
-		for _, key := range *req.Scope {
-			if strings.TrimSpace(key) == "" || key == "*" {
-				return baselineError(422, "invalid_fact_sync_scope")
-			}
+		if err := a.checkFactScope(ctx, req, changed); err != nil {
+			return err
 		}
 		next.FactSyncScope, _ = json.Marshal(*req.Scope)
 	}

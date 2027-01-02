@@ -134,7 +134,13 @@ func TestWikiRestrictedTurns(t *testing.T) {
 	scan := a.scan()
 	a.runInput(scan)
 	assertRestricted(scan)
-	dbfx.Exec(t, "UPDATE agent_task_queue SET status='completed' WHERE id=$1", scan)
+	a.finish(scan)
+	page := a.call("session", "POST", "/sessions", map[string]any{
+		"page_slug": "rules", "section": "RF-1", "to_revision": 1, "question": "Explain the rule.",
+	}).Want(202).Map()["task_id"].(string)
+	a.runInput(page)
+	assertRestricted(page)
+	a.finish(page)
 	a.runInput(a.say("What is still pending?"))
 	a.rejectInstruction(proposal, scan)
 	a.rejectInstruction(proposal, input)
@@ -385,6 +391,15 @@ func TestWikiConversationImpactReplay(t *testing.T) {
 	a.call("session", "POST", path, map[string]any{"decision": "approved_pending"}).Want(200)
 	var plan impactPlan
 	a.execute(base+"impact-preview", map[string]any{"page_slug": "rules", "from_revision": 1, "to_revision": 2}).Want(200).JSON(&plan)
+	a.finish(task)
+	task = a.say("Revoke the standing grant.")
+	a.runInput(task)
+	a.permission(task, 1, false, false).Want(200)
+	a.finish(task)
+	task = a.say("Create just the approved billing task.")
+	a.runInput(task)
+	wantBaselineWikiCode(t, a.execute(base+"impact-apply", plan), 403, "wiki_execution_denied")
+	plan.DecisionInput = parseUUID(task)
 	var result impactResult
 	for _, repeat := range []bool{false, true} {
 		a.execute(base+"impact-apply", plan).Want(200).JSON(&result)

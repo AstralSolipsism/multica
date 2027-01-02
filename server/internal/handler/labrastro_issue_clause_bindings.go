@@ -76,12 +76,13 @@ type issueBaselineRevisionSourceItem struct {
 }
 
 type issueBaselineBindingRequest struct {
-	ID                    string  `json:"id"`
-	ProjectID             string  `json:"project_id"`
-	ClauseID              string  `json:"clause_id"`
-	RelationKind          string  `json:"relation_kind"`
-	BasisClauseVersionID  *string `json:"basis_clause_version_id"`
-	TargetClauseVersionID *string `json:"target_clause_version_id"`
+	DecisionInput         pgtype.UUID `json:"decision_input_id"`
+	ID                    string      `json:"id"`
+	ProjectID             string      `json:"project_id"`
+	ClauseID              string      `json:"clause_id"`
+	RelationKind          string      `json:"relation_kind"`
+	BasisClauseVersionID  *string     `json:"basis_clause_version_id"`
+	TargetClauseVersionID *string     `json:"target_clause_version_id"`
 }
 
 // issueBaselineHiddenProjects resolves every current run principal even when
@@ -575,10 +576,13 @@ func (h *Handler) writeIssueBaselineBinding(w http.ResponseWriter, r *http.Reque
 			writeEngineeringError(w, baselineError(403, "wiki_binding_out_of_scope"))
 			return
 		}
-		if err = h.authorizeWikiBinding(r, q, issue, actor); err != nil {
+		if err = h.authorizeWikiBinding(r, q, issue, actor, input.DecisionInput); err != nil {
 			writeEngineeringError(w, err)
 			return
 		}
+	} else if input.DecisionInput.Valid {
+		writeEngineeringError(w, baselineError(400, "invalid_request"))
+		return
 	}
 	// A retry in a later turn must retain the original execution receipt.
 	if !bindingID.Valid && clause.BindingID.Valid && clause.BasisClauseVersionID == basisID && clause.TargetClauseVersionID == targetID {

@@ -36,7 +36,7 @@ func newWikiAgentCmd() *cobra.Command {
 		return c
 	}
 	get := add("get", "Show binding, permissions, check progress and cited answers")
-	get.Long = `Read the current binding, permissions and progress. Use --decision-input in
+	get.Long = `Read the current binding, standing permissions and progress. Use --decision-input in
 the original chat to look up a settings receipt. A missing receipt can also
 mean the chat is no longer visible. Do not infer that the write failed.`
 	get.Example = "  multica project wiki-agent get PROJECT --decision-input MESSAGE_ID --output json"
@@ -44,7 +44,7 @@ mean the chat is no longer visible. Do not infer that the write failed.`
 	get.Flags().Int64("permission-revision", 0, "Show the recorded permission change at this revision")
 	get.Flags().String("decision-input", "", "Show the settings receipt for a message in the original chat")
 	get.MarkFlagsMutuallyExclusive("before", "permission-revision", "decision-input")
-	permissions := add("permissions", "Replace decision and execution rights for the current Wiki Agent")
+	permissions := add("permissions", "Replace standing decision and execution rights for the current Wiki Agent")
 	permissions.Flags().String("file", "", "JSON with binding_epoch, base_revision, can_decide, can_execute. Wiki turns must cite the project decider's current input_id")
 	_ = permissions.MarkFlagRequired("file")
 	settings := add("set", "Assign, replace or remove the Wiki maintainer, or change scope and checks")
@@ -65,7 +65,9 @@ a coordinated CLI and daemon upgrade. Keep the authorization and concurrency fla
 	set.Bool("if-unbound", false, "Skip projects with a maintainer, even if assigned since the read")
 	set.String("agent", "", "Agent name or ID")
 	set.Bool("clear", false, "Unbind and revoke the current agent")
-	set.StringSlice("fact-sync-scope", nil, "Authorized clause keys, e.g. rules#BR-4 or BR-* (empty disables)")
+	set.StringSlice("fact-sync-scope", nil, "Sections for merged delivery receipts only. Resolve names with baseline map. Empty disables receipt writes")
+	set.String("base-fact-sync-scope", "", "Original fact_sync_scope JSON array from get to guard against concurrent edits")
+
 	set.Bool("checkin-enabled", false, "Periodically look for unregistered deliveries")
 	set.Int32("checkin-interval-seconds", 0, "1800, 3600, 14400 or 86400")
 	ask := add("ask", "Start a cited investigation. Read the answer with get.").Flags()
@@ -80,7 +82,7 @@ a coordinated CLI and daemon upgrade. Keep the authorization and concurrency fla
 	decide := add("decide", "Review a pending proposal as a project decider").Flags()
 	decide.String("proposal", "", "Proposal UUID")
 	decide.String("decision", "", "effective, approved_pending or rejected")
-	decide.String("file", "", "JSON with applies_to_scope and activation_rule. Agents also supply base_revision_number and either decision_input_id or decision_reason")
+	decide.String("file", "", "JSON with applies_to_scope and activation_rule. Agents also supply base_revision_number and decision_input_id for a current project decider instruction or decision_reason for their own authorized decision")
 	return root
 }
 
@@ -171,6 +173,13 @@ func runWikiAgent(cmd *cobra.Command, args []string) error {
 		if flags.Changed("fact-sync-scope") {
 			scope, _ := flags.GetStringSlice("fact-sync-scope")
 			body["fact_sync_scope"] = append([]string{}, scope...)
+		}
+		if flags.Changed("base-fact-sync-scope") {
+			var base []string
+			if !flags.Changed("fact-sync-scope") || json.Unmarshal([]byte(mustString(cmd, "base-fact-sync-scope")), &base) != nil || base == nil {
+				return baselineFailure(2, "use --base-fact-sync-scope with the original JSON array and --fact-sync-scope")
+			}
+			body["base_fact_sync_scope"] = base
 		}
 		if flags.Changed("checkin-enabled") {
 			body["checkin_enabled"], _ = flags.GetBool("checkin-enabled")
