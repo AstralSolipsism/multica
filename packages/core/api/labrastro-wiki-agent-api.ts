@@ -34,7 +34,7 @@ export type WikiDecision = (
   | { decision: "rejected" | "effective" }
   | ({ decision: "approved_pending" } & ClauseApproval)
 ) & { replaces_pending_version_id?: string };
-export type WikiSettings = Pick<WikiAgent, "binding_epoch"> & Partial<
+export type WikiSettings = Pick<WikiAgent, "binding_epoch"> & { base_fact_sync_scope?: string[] } & Partial<
   Pick<WikiAgent, "wiki_agent_id" | "fact_sync_scope" | "checkin_enabled" | "checkin_interval_seconds">
 >;
 
