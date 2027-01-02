@@ -192,6 +192,16 @@ func TestLabrastroEngineeringCLIMilestoneErrors(t *testing.T) {
 		t.Fatalf("config credential refusal=%d %s", code, stderr)
 	}
 
+	status, errCode = 500, "internal_error"
+	_, stderr, code = executeEngineering(t, "set", baselineTestProject, "--mode-summary", "Pilot")
+	if code != 1 || !strings.Contains(stderr, "write outcome unknown") || !strings.Contains(stderr, "project engineering get "+baselineTestProject) {
+		t.Fatalf("config write=%d %s", code, stderr)
+	}
+	_, stderr, code = executeEngineering(t, "get", baselineTestProject)
+	if code != 1 || !strings.Contains(stderr, "read failed") {
+		t.Fatalf("config read=%d %s", code, stderr)
+	}
+
 	// Issue key lookup preserves HTTP exit codes (403/500 -> 1, 404 -> 2) and never prints raw response bodies.
 	var lookupStatus int
 	var lookupBody string

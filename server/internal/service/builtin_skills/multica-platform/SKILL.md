@@ -1,6 +1,6 @@
 ---
 name: multica-platform
-description: "Use for Labrastro tasks involving issue/PR contracts, sub-issues, batch changes, saved views, comment charts/files, mentions, inbox, docs, agents, squads, autopilots, projects, Wiki, release checks, runtimes, local environments, connected apps, skill import, themes. Excludes product code edits."
+description: "Use for Labrastro actions the brief does not fully cover: issue/PR contracts, sub-issues, batch changes, saved views, comment charts/files, mentions, inbox, docs, agents, squads, autopilots, projects, runtimes, local environments, connected apps, skill import, themes. Not for product code you edit."
 user-invocable: false
 allowed-tools: Bash(multica *), Bash(git *), Bash(gh *)
 ---
