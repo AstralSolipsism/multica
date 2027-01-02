@@ -289,11 +289,17 @@ export function InspirationPlayerSurface({
   const originalUrl = externalHttpUrl(detail?.url);
   const { list, index = 0, wiki, closing } = selection ?? {};
   const canNavigate = list && list.length > 1;
-  const move = (offset: number) => {
+  const move = (offset: number, keyEvent?: SyntheticEvent) => {
+    // Base UI marks the parent before focus moves from the thumbnail into the preview.
+    if (container.current?.hasAttribute("data-nested-dialog-open")) return;
+    keyEvent?.preventDefault();
     const next = list?.[index + offset];
     if (next) openItem(next, { list, autoplay: next.content_type === "video" });
   };
-  const arrowClass = "max-[900px]:size-9 min-[900px]:absolute min-[900px]:top-1/2 min-[900px]:size-11 min-[900px]:-translate-y-1/2 min-[900px]:rounded-full min-[900px]:bg-card min-[900px]:shadow-floating";
+  const arrowClass = cn(
+    "max-[900px]:size-9 min-[900px]:absolute min-[900px]:top-1/2 min-[900px]:size-11 min-[900px]:-translate-y-1/2",
+    "min-[900px]:rounded-full min-[900px]:bg-card min-[900px]:shadow-floating min-[900px]:in-data-nested-dialog-open:invisible",
+  );
 
   return (
     <>
@@ -331,8 +337,7 @@ export function InspirationPlayerSurface({
                 const target = event.target as HTMLElement;
                 if (isEditableShortcutTarget(target) || target.closest("video,audio,[role=slider],[role=tab]")) return;
                 if (target.closest("[role=dialog]") !== event.currentTarget) return;
-                event.preventDefault();
-                move(event.key === "ArrowLeft" ? -1 : 1);
+                move(event.key === "ArrowLeft" ? -1 : 1, event);
               }}
             >
               {activeItem ? (
@@ -531,7 +536,9 @@ function ActiveMedia({ item, visible }: { item: InspirationCard; visible: boolea
   const mediaHandlers = {
     onLoadedMetadata: (event: SyntheticEvent<HTMLMediaElement>) => {
       const media = event.currentTarget;
-      if (media instanceof HTMLVideoElement && media.videoHeight) setRatio(media.videoWidth / media.videoHeight);
+      if (media instanceof HTMLVideoElement && media.videoWidth > 0 && media.videoHeight > 0) {
+        setRatio(media.videoWidth / media.videoHeight);
+      }
       const position = seekRequest?.seconds ?? resumeTime.current;
       if (position !== null && position !== undefined) {
         if (media.currentTime !== position) {

@@ -1237,7 +1237,15 @@ describe("InspirationPlayerSurface", () => {
     expect(screen.queryByRole("region", { name: "正在播放" })).toBeNull();
   });
 
-  it("navigates the supplied anchors and leaves media and tab arrow keys alone", async () => {
+  it("hides both navigation buttons for a single list item", () => {
+    render(playerTree(card, undefined, "ws-1", false, { list: [card] }));
+    fireEvent.click(screen.getByText("open"));
+    const dialog = within(screen.getByRole("dialog"));
+    expect(dialog.queryByRole("button", { name: "上一条" })).toBeNull();
+    expect(dialog.queryByRole("button", { name: "下一条" })).toBeNull();
+  });
+
+  it("navigates the supplied anchors and leaves media, tabs and nested previews in control", async () => {
     const user = userEvent.setup();
     const first = InspirationItemDetailSchema.parse(contract.comments_ready);
     const second = { ...first, slice: { start_seconds: 5, end_seconds: 12, preferred_media: "video" as const } };
@@ -1252,9 +1260,20 @@ describe("InspirationPlayerSurface", () => {
     act(() => tab.focus());
     await user.keyboard("{ArrowRight}");
     await user.click(screen.getByRole("button", { name: "修改用途" }));
-    await user.click(screen.getByRole("button", { name: "评论配图 1/1" }));
-    await user.keyboard("{ArrowRight}{Escape}");
-    await waitFor(() => expect(screen.getByRole("button", { name: "评论配图 1/1" })).toHaveFocus());
+    const dialog = screen.getByRole("dialog");
+    const thumb = screen.getByRole("button", { name: "评论配图 1/1" });
+    const nextButton = screen.getByRole("button", { name: "下一条" });
+    // Dispatch before the next animation frame moves focus into the preview.
+    act(() => thumb.focus());
+    fireEvent.click(thumb);
+    expect(dialog).toHaveAttribute("data-nested-dialog-open");
+    expect(thumb).toHaveFocus();
+    expect(fireEvent.keyDown(thumb, { key: "ArrowRight" })).toBe(true);
+    fireEvent.click(nextButton);
+    expect(screen.getByRole("dialog", { name: "评论配图 1/1" })).toBeVisible();
+    fireEvent.keyDown(thumb, { key: "Escape" });
+    await waitFor(() => expect(dialog).not.toHaveAttribute("data-nested-dialog-open"));
+    await waitFor(() => expect(thumb).toHaveFocus());
     await user.keyboard("{Escape}");
     expect(screen.getByRole("button", { name: "修改用途" })).toBeVisible();
     expect(document.querySelector("video")).toBe(video);
